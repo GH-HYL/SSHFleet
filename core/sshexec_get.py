@@ -17,6 +17,12 @@ from core.sshexec_config import (
 )
 from core.sshexec_utils import read_nodes
 
+
+def debug_print(message):
+    """调试输出函数"""
+    print(f"{COLOR_CYAN}[DEBUG] {message}{COLOR_RESET}")
+
+
 class DownloadResult:
     def __init__(self):
         self.start_time = datetime.now()
@@ -30,8 +36,10 @@ class DownloadResult:
         self.dirs_created = []
         self.download_timeout = DOWNLOAD_TIMEOUT
 
+
 class Downloader:
     def __init__(self, remote_path, local_dir, nodes, conn_timeout=DEFAULT_CONN_TIMEOUT, download_timeout=DOWNLOAD_TIMEOUT):
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         self.remote_path = remote_path
         self.local_dir = local_dir
         self.nodes = nodes
@@ -41,6 +49,24 @@ class Downloader:
         self.active_clients = []
         self.client_lock = threading.Lock()
         self.use_rsync = self.check_rsync_available() 
+        self.report_path = None
+        self.report_dir = None
+        self.report_dir = os.path.join("historys", f"download_report_{timestamp}")
+        self.report_path = os.path.join(self.report_dir, "download_report.txt")
+
+
+    def log(self, message, level="info"):
+        """同时输出到屏幕和日志文件"""
+        colors = {"info": COLOR_CYAN, "warning": COLOR_YELLOW, "error": COLOR_RED}
+        print(f"{colors.get(level, COLOR_RESET)}[{level.upper()}] {message}{COLOR_RESET}")
+        
+        if level in ("warning", "error"):
+            try:
+                with open(self.report_path, "a", encoding="utf-8") as f:
+                    f.write(f"[{level.upper()}] {message}\n")
+            except Exception as e:
+                print(f"{COLOR_RED}日志写入失败: {str(e)}{COLOR_RESET}")
+
 
     def is_windows(self):
         return sys.platform.startswith('win')
@@ -134,8 +160,10 @@ class Downloader:
             try:
                 remote_attr = sftp.stat(remote_path)
                 if remote_attr.st_uid == 0 and remote_attr.st_mode & 0o77 != 0:
-                    self.log(f"警告: {ip} 下载root文件 {remote_path} (权限:{oct(remote_attr.st_mode)})")
-                
+                    warning_msg = f"警告: {ip} 下载root文件 {remote_path} (权限:{oct(remote_attr.st_mode)})"
+                    self.log(warning_msg, level="warning") 
+
+
                 if not os.path.exists(os.path.dirname(local_path)):
                     os.makedirs(os.path.dirname(local_path), exist_ok=True)
                     
@@ -308,9 +336,14 @@ class Downloader:
             if user_input != 'y':
                 print("操作已被用户取消")
                 sys.exit(0)
-        except KeyboardInterrupt:
-            print("\n操作已被用户取消。")
-            sys.exit(0)
+
+            os.makedirs(self.report_dir, exist_ok=True)
+            with open(self.report_path, "w", encoding="utf-8") as f:
+                f.write("下载开始\n")  
+            
+        except Exception as e:
+            print(f"创建报告文件失败: {e}")
+            sys.exit(1)
         
         results = []
         success_count = 0
@@ -349,35 +382,24 @@ class Downloader:
         print(f"总耗时: {COLOR_CYAN}{(datetime.now() - results[0].start_time).total_seconds():.2f}{COLOR_RESET}秒\n")
         
     def generate_report(self, results, success_count, failure_count):
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-
-        history_dir = "historys"
-        if not os.path.exists(history_dir):
-            os.makedirs(history_dir, exist_ok=True)
-        
-        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-        report_dir = os.path.join(history_dir, f"download_report_{timestamp}")
-        os.makedirs(report_dir, exist_ok=True)
-
-
-        os.makedirs(report_dir, exist_ok=True)
-        
-        report_path = os.path.join(report_dir, "download_report.txt")
-        
-        with open(report_path, "w", encoding="utf-8") as f:
+                
+        with open(self.report_path, "w", encoding="utf-8") as f:
             f.write(f"{'='*40} 下载报告 {'='*40}\n")
             f.write(f"远程路径: {self.remote_path}\n")
             f.write(f"本地目录: {self.local_dir}\n")
-
-            if results:
-                start_time = results[0].start_time.strftime('%Y-%m-%d %H:%M:%S')
-            else:
-                start_time = "无数据"
             
             f.write(f"开始时间: {results[0].start_time.strftime('%Y-%m-%d %H:%M:%S')}\n")
             f.write(f"结束时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
             f.write(f"节点总数: {len(results)}\n")
             f.write(f"成功: {success_count} | 失败: {failure_count}\n\n")
+
+            # 新增：警告信息章节
+            f.write(f"{'='*40} 警告信息 {'='*40}\n")
+            for result in results:
+                if hasattr(result, 'warnings') and result.warnings:
+                    for warning in result.warnings:
+                        f.write(f"{warning}\n")
+            f.write("\n")
             
             f.write(f"{'='*40} 成功下载 {'='*40}\n")
             for result in results:
@@ -416,4 +438,4 @@ class Downloader:
             f.write(f"总文件数: {sum(len(r.files_downloaded) for r in results)}\n")
             f.write(f"总目录数: {sum(len(r.dirs_created) for r in results if hasattr(r, 'dirs_created'))}\n")
         
-        print(f"\n下载报告已保存至：{COLOR_GREEN}{report_path}{COLOR_RESET}")
+        print(f"\n下载报告已保存至：{COLOR_GREEN}{self.report_path}{COLOR_RESET}")
