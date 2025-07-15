@@ -338,7 +338,7 @@ class Downloader:
                 sys.exit(0)
 
             os.makedirs(self.report_dir, exist_ok=True)
-            with open(self.report_path, "w", encoding="utf-8") as f:
+            with open(self.report_path, "a", encoding="utf-8") as f:
                 f.write("下载开始\n")  
             
         except Exception as e:
@@ -383,7 +383,7 @@ class Downloader:
         
     def generate_report(self, results, success_count, failure_count):
                 
-        with open(self.report_path, "w", encoding="utf-8") as f:
+        with open(self.report_path, "a", encoding="utf-8") as f:
             f.write(f"{'='*40} 下载报告 {'='*40}\n")
             f.write(f"远程路径: {self.remote_path}\n")
             f.write(f"本地目录: {self.local_dir}\n")
