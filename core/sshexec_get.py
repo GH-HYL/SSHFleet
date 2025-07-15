@@ -9,13 +9,7 @@ import threading
 import traceback
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
-from core.sshexec_config import (
-    COLOR_GREEN, COLOR_RED, COLOR_CYAN, 
-    COLOR_YELLOW, COLOR_RESET,
-    DEFAULT_CONN_TIMEOUT,
-    DOWNLOAD_TIMEOUT
-)
-from core.sshexec_utils import read_nodes
+from core.sshexec_config import ( COLOR_GREEN, COLOR_RED, COLOR_CYAN, COLOR_YELLOW, COLOR_RESET, DEFAULT_CONN_TIMEOUT, DOWNLOAD_TIMEOUT)
 
 
 def debug_print(message):
@@ -38,10 +32,9 @@ class DownloadResult:
 
 
 class Downloader:
-    def __init__(self, remote_path, local_dir, nodes, conn_timeout=DEFAULT_CONN_TIMEOUT, download_timeout=DOWNLOAD_TIMEOUT):
+    def __init__(self, remote_path, nodes, conn_timeout=DEFAULT_CONN_TIMEOUT, download_timeout=DOWNLOAD_TIMEOUT):
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         self.remote_path = remote_path
-        self.local_dir = local_dir
         self.nodes = nodes
         self.conn_timeout = conn_timeout
         self.download_timeout = DOWNLOAD_TIMEOUT
@@ -49,10 +42,9 @@ class Downloader:
         self.active_clients = []
         self.client_lock = threading.Lock()
         self.use_rsync = self.check_rsync_available() 
-        self.report_path = None
-        self.report_dir = None
         self.report_dir = os.path.join("historys", f"download_report_{timestamp}")
         self.report_path = os.path.join(self.report_dir, "download_report.txt")
+        self.download_dir = os.path.join(self.report_dir, "downloads")
 
 
     def log(self, message, level="info"):
@@ -186,7 +178,6 @@ class Downloader:
                     return False, "用户终止操作"
                     
                 remote_item = os.path.join(remote_path, item.filename).replace("\\", "/")
-                local_item = os.path.join(local_dir, item.filename)
                 
                 if not item.filename.startswith('.'): 
                     if self.is_sftp_directory(sftp, remote_item):
@@ -241,7 +232,7 @@ class Downloader:
                 
             if is_directory:
                 success, error = self.download_directory(
-                    sftp, self.remote_path, self.local_dir, ip, result
+                    sftp, self.remote_path, self.download_dir, ip, result
                 )
                 if success:
                     result.success = True
@@ -253,7 +244,7 @@ class Downloader:
                 file_ext = os.path.splitext(self.remote_path)[1]
                 file_name = os.path.splitext(os.path.basename(self.remote_path))[0]
                 new_filename = f"{file_name}_{ip}{file_ext}"
-                local_path = os.path.join(self.local_dir, new_filename)
+                local_path = os.path.join(self.download_dir, new_filename)
                 
                 success, error = self.download_file(
                     sftp, self.remote_path, local_path, ip
@@ -303,32 +294,11 @@ class Downloader:
         return result, ip
 
     def download_all(self, max_workers=5):
-        self.local_dir = os.path.abspath(self.local_dir)
-        
-        if not os.path.isabs(self.local_dir):
-            abs_path = os.path.abspath(self.local_dir)
-            print(f"{COLOR_YELLOW}转换为绝对路径: {abs_path}{COLOR_RESET}")
-            self.local_dir = abs_path
-        if not os.path.exists(self.local_dir):
-            try:
-                os.makedirs(self.local_dir, exist_ok=True)
-                print(f"{COLOR_GREEN}已创建本地目录: {self.local_dir}{COLOR_RESET}")
-            except Exception as e:
-                print(f"{COLOR_RED}创建本地目录失败: {str(e)}{COLOR_RESET}")
-                return
-        self.local_dir = os.path.normpath(self.local_dir).replace("\\", "/")   
-        try:
-            test_file = os.path.join(self.local_dir, "write_test.tmp")
-            with open(test_file, 'w') as f:
-                f.write("test")
-            os.remove(test_file)
-        except Exception as e:
-            print(f"{COLOR_RED}本地目录不可写: {self.local_dir} - {str(e)}{COLOR_RESET}")
-            return
+        self.download_dir = os.path.abspath(self.download_dir)
         
         print(f"\n{COLOR_CYAN}配置信息确认{COLOR_RESET}")
         print(f"远程路径: {COLOR_YELLOW}{self.remote_path}{COLOR_RESET}")
-        print(f"本地目录: {COLOR_YELLOW}{self.local_dir}{COLOR_RESET}")
+        print(f"下载目录: {COLOR_YELLOW}{self.download_dir}{COLOR_RESET}")
         print(f"节点数量: {COLOR_CYAN}{len(self.nodes)}{COLOR_RESET}")
 
         try:
@@ -337,10 +307,14 @@ class Downloader:
                 print("操作已被用户取消")
                 sys.exit(0)
 
+            os.makedirs(self.download_dir, exist_ok=True)
             os.makedirs(self.report_dir, exist_ok=True)
+            
+            print(f"下载开始\n")
+
             with open(self.report_path, "a", encoding="utf-8") as f:
                 f.write("下载开始\n")  
-            
+                
         except Exception as e:
             print(f"创建报告文件失败: {e}")
             sys.exit(1)
@@ -386,7 +360,7 @@ class Downloader:
         with open(self.report_path, "a", encoding="utf-8") as f:
             f.write(f"{'='*40} 下载报告 {'='*40}\n")
             f.write(f"远程路径: {self.remote_path}\n")
-            f.write(f"本地目录: {self.local_dir}\n")
+            f.write(f"下载目录: {self.download_dir}\n")
             
             f.write(f"开始时间: {results[0].start_time.strftime('%Y-%m-%d %H:%M:%S')}\n")
             f.write(f"结束时间: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")

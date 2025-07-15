@@ -1553,7 +1553,6 @@ def main():
                     
                 downloader = Downloader(
                     remote_path=args.g,
-                    local_dir=args.l,
                     nodes=nodes,
                     conn_timeout=DEFAULT_CONN_TIMEOUT,
                     download_timeout= DOWNLOAD_TIMEOUT

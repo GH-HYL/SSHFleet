@@ -16,7 +16,7 @@ def parse_args():
                     "示例：\n"
                     "  执行命令: python sshexec.py -c \"ls -l\" -f nodes.csv\n"
                     "  执行脚本: python sshexec.py -s script.sh -f nodes.csv\n"
-                    "  下载文件: python sshexec.py -g \"/path/to/remote\" -f nodes.csv -l ./downloads\n"
+                    "  下载文件: python sshexec.py -g \"/path/to/remote\" -f nodes.csv\n"
                     "  打包日志: python sshexec.py -z",
         formatter_class=argparse.RawTextHelpFormatter,
         usage=f"usage: {TOOL_NAME}.py [-h] (-c COMMAND | -s SCRIPT | -g REMOTE_PATH) -f FILE [可选参数]"
@@ -32,7 +32,6 @@ def parse_args():
 
     parser.add_argument('-t', metavar='TIMEOUT', default=DEFAULT_TIMEOUT, help=f'  （选填）  [默认值: {DEFAULT_TIMEOUT}]   设置连接和执行超时时间（秒），格式：连接超时-命令超时 ')
     parser.add_argument('-d', metavar='DELETE', choices=['y', 'n'], default=DEFAULT_DELETE, help=f'  （选填）  [默认值: {DEFAULT_DELETE}]       需与 -p 一起使用，表示执行命令后是否删除上传的文件，y 为删除，n 为保留')
-    parser.add_argument('-l', '--local-dir', dest='l', metavar='LOCAL_DIR', help='  （必填）（仅用于-g模式）  指定下载文件的本地存放目录')
     parser.add_argument('-z', action='store_true', help='  （独立功能，仅支持Linux）   打包最新日志，不可与其他参数一起使用，打包前会删除当前旧打包文件')
     parser.add_argument('--disinteractive', action='store_true', help='                              取消交互确认，直接执行命令')
 
@@ -47,12 +46,11 @@ def parse_args():
     if args.f:
         args.f = args.f.replace("\\", "/")
     if args.g:
-        if not args.f or not args.l:  
-            parser.error("错误: -g 模式必须同时提供 -f 和 -l 参数")
+        if not args.f :  
+            parser.error("错误: -g 模式必须同时提供 -f 参数")
         if args.c or args.s or args.p:
             parser.error("错误: -g 模式不能与 -c、-s 或 -p 参数同时使用")
         args.g = args.g.replace("\\", "/")
-        args.l = args.l.replace("\\", "/")
     return parser, args
 
 def read_nodes(csv_path):
