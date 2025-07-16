@@ -128,66 +128,100 @@ class Downloader:
             return False
 
     def download_with_rsync(self, remote_path, local_path, ip, port, user, pwd):
-        import subprocess
-        """完全非交互式rsync下载（借鉴-p模式实现）"""
-        if not self.check_rsync_available():
-            print(f"{COLOR_RED}错误：需要安装rsync和ssh-askpass工具{COLOR_RESET}")
-            sys.exit(1)
+        """基于SSH连接的rsync下载实现"""
         try:
-            # 创建临时密码助手（与-p模式相同）
-            helper_script = '/tmp/ssh-askpass-helper'
-            with open(helper_script, 'w') as f:
-                f.write('#!/bin/sh\necho "${PASSWORD}"')
-            os.chmod(helper_script, 0o755)
+            # 使用paramiko建立的连接通道
+            transport = paramiko.Transport((ip, port))
+            transport.connect(username=user, password=pwd)
             
-            # 配置环境变量（关键）
-            env = os.environ.copy()
-            env.update({
-                'DISPLAY': ':0',  # 绕过SSH的终端检测
-                'SSH_ASKPASS': helper_script,
-                'PASSWORD': pwd
-            })
+            # 获取临时目录路径（跨平台）
+            temp_dir = os.environ.get('TEMP', '/tmp')
+            control_path = os.path.join(temp_dir, f"ssh_mux_{ip}_{port}")
             
-            # 构建rsync命令（方向改为下载）
-            cmd = [
+            # 建立SSH控制主连接
+            ssh_cmd = [
+                "ssh", "-N", "-f",
+                "-M", "-S", control_path,
+                "-p", str(port),
+                f"{user}@{ip}"
+            ]
+            
+            # 执行SSH主连接
+            import subprocess
+            ssh_proc = subprocess.run(
+                ssh_cmd,
+                input=f"{pwd}\n",
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=self.conn_timeout
+            )
+            
+            if ssh_proc.returncode != 0:
+                return False, f"SSH主连接建立失败: {ssh_proc.stderr.strip()}"
+            
+            # 执行rsync命令
+            rsync_cmd = [
                 "rsync", "-avz",
-                "--rsh", f"ssh -p {port} -o StrictHostKeyChecking=no",
+                "--rsh", f"ssh -S {control_path}",
                 "--timeout", str(self.download_timeout),
                 f"{user}@{ip}:{remote_path}",
                 local_path
             ]
             
-            # 执行命令（非交互式）
-            result = subprocess.run(
-                cmd,
-                env=env,
-                stdin=subprocess.DEVNULL,  # 禁止终端输入
+            rsync_proc = subprocess.run(
+                rsync_cmd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 timeout=self.download_timeout
             )
             
-            # 清理临时文件
-            os.unlink(helper_script)
+            # 关闭SSH主连接
+            close_cmd = ["ssh", "-S", control_path, "-O", "exit", f"{user}@{ip}"]
+            subprocess.run(close_cmd, timeout=5)
             
-            if result.returncode != 0:
-                error_msg = result.stderr.decode('utf-8', errors='ignore')
-                return False, f"rsync失败: {error_msg}"
+            if rsync_proc.returncode != 0:
+                return False, f"rsync失败: {rsync_proc.stderr.strip()}"
                 
             return True, None
-            
+
         except subprocess.TimeoutExpired:
             return False, f"操作超时（>{self.download_timeout}秒）"
         except Exception as e:
             return False, f"系统错误: {str(e)}"
-        
+        finally:
+            try:
+                transport.close()
+            except:
+                pass
+
+
+    def _check_sshpass_available(self):
+        """检查sshpass是否可用"""
+        try:
+            import subprocess
+            result = subprocess.run(
+                ["sshpass", "-V"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=5
+            )
+            return result.returncode == 0
+        except:
+            return False     
             
     def download_file(self, sftp, remote_path, local_path, ip, port, user, pwd):
         if self.use_rsync:
-            print(f"正在使用 rsync 下载文件: {remote_path} 到 {local_path}")
-            return self.download_with_rsync(remote_path, local_path, ip, port, user, pwd)
+            print(f"正在使用 rsync 下载文件: {remote_path} ")
+            success, error = self.download_with_rsync(remote_path, local_path, ip, port, user, pwd)
+            if not success and "No such file or directory" in error:
+                # 如果是路径问题，回退到SFTP尝试
+                print(f"{COLOR_YELLOW}rsync失败，尝试SFTP: {error}{COLOR_RESET}")
+                self.use_rsync = False
+                return self.download_file(sftp, remote_path, local_path, ip, port, user, pwd)
+            return success, error
         else:
-            print(f"正在使用 SFTP 下载文件: {remote_path} 到 {local_path}")
+            print(f"正在使用 SFTP 下载文件: {remote_path}")
             try:
                 remote_attr = sftp.stat(remote_path)
                 if remote_attr.st_uid == 0 and remote_attr.st_mode & 0o77 != 0:
@@ -209,10 +243,15 @@ class Downloader:
             return False
 
     def process_node(self, node):
+        """处理单个节点的下载任务"""
         ip, port, user, pwd = node
-        if not pwd and not self.shutdown_event.is_set():
-            print(f"{COLOR_RED}错误：节点 {ip} 密码为空{COLOR_RESET}")
-            return DownloadResult(error_type="empty_password"), ip
+
+        if not pwd:
+            result = DownloadResult()
+            result.error_type = "empty_password"
+            result.status = "密码为空"
+            return result, ip
+        
         result = DownloadResult()
         
         if self.shutdown_event.is_set():
@@ -225,57 +264,58 @@ class Downloader:
             result.error_type = "connection_error"
             result.status = error
             return result, ip
-            
+        
         try:
-            sftp = client.open_sftp()
-            
-            try:
-                remote_stat = sftp.stat(self.remote_path)
-            except FileNotFoundError:
-                result.error_type = "file_not_found"
-                result.status = f"远程路径不存在: {self.remote_path}"
-                return result, ip
-            
+            # 定义本地路径（在两种下载方式前定义）
             file_ext = os.path.splitext(self.remote_path)[1]
             file_name = os.path.splitext(os.path.basename(self.remote_path))[0]
-            new_filename = f"{file_name}_{ip}{file_ext}"
-            local_path = os.path.join(self.download_dir, new_filename)
-            
-            success, error = self.download_file(sftp, self.remote_path, local_path, ip, port, user, pwd) 
-            
+            local_path = os.path.join(self.download_dir, f"{file_name}_{ip}{file_ext}")
+
+            # 确保本地目录存在
+            os.makedirs(os.path.dirname(local_path), exist_ok=True)
+
+            if self.use_rsync:
+                print(f"正在使用 rsync 下载文件: {self.remote_path} 到 {local_path}")
+                success, error = self.download_with_rsync(
+                    self.remote_path, local_path, ip, port, user, pwd
+                )
+            else:
+                print(f"正在使用 SFTP 下载文件: {self.remote_path} 到 {local_path}")
+                sftp = client.open_sftp()
+                try:
+                    remote_stat = sftp.stat(self.remote_path)
+                    if remote_stat.st_uid == 0 and remote_stat.st_mode & 0o77 != 0:
+                        warning_msg = f"警告: {ip} 下载root文件 {self.remote_path} (权限:{oct(remote_stat.st_mode)})"
+                        self.log(warning_msg, level="warning")
+                    
+                    sftp.get(self.remote_path, local_path)
+                    success, error = True, None
+                except FileNotFoundError:
+                    success, error = False, f"远程路径不存在: {self.remote_path}"
+                except Exception as e:
+                    success, error = False, f"文件下载失败: {str(e)}"
+                finally:
+                    sftp.close()
+
             if success:
                 result.success = True
                 result.status = f"文件下载成功: {self.remote_path}"
                 result.files_downloaded.append({
                     'remote': self.remote_path,
                     'local': local_path,
-                    'size': remote_stat.st_size
+                    'size': os.path.getsize(local_path) if os.path.exists(local_path) else 0
                 })
             else:
                 result.error_type = "download_error"
                 result.status = error
-                    
+                
         except Exception as e:
-            if "timed out" in str(e).lower():
-                result.error_type = "timeout"
-                result.status = f"操作超时: {str(e)}"
-            elif "authentication" in str(e).lower():
-                result.error_type = "auth_error"
-                result.status = "认证失败"
-            elif "EOF" in str(e):
-                result.error_type = "connection_reset"
-                result.status = "连接意外终止"
-            else:
-                result.error_type = "unknown_error"
-                result.status = f"未知错误: {str(e)}"
+            result.error_type = "unknown_error"
+            result.status = f"未知错误: {str(e)}"
             traceback.print_exc()
         finally:
             result.end_time = datetime.now()
             result.duration = result.end_time - result.start_time
-            try:
-                sftp.close()
-            except:
-                pass
             try:
                 client.close()
             except:
@@ -285,6 +325,7 @@ class Downloader:
                     self.active_clients.remove(client)
                     
         return result, ip
+
 
     def download_all(self, max_workers=5):
         
