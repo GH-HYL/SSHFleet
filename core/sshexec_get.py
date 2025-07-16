@@ -12,11 +12,6 @@ from datetime import datetime
 from core.sshexec_config import ( COLOR_GREEN, COLOR_RED, COLOR_CYAN, COLOR_YELLOW, COLOR_RESET, DEFAULT_CONN_TIMEOUT, DOWNLOAD_TIMEOUT)
 
 
-def debug_print(message):
-    """调试输出函数"""
-    print(f"{COLOR_CYAN}[DEBUG] {message}{COLOR_RESET}")
-
-
 class DownloadResult:
     def __init__(self):
         self.start_time = datetime.now()
@@ -62,20 +57,6 @@ class Downloader:
 
     def is_windows(self):
         return sys.platform.startswith('win')
-    
-    def graceful_shutdown(self, signum, frame):
-        print(f"\n{COLOR_RED}接收到终止信号，正在终止下载...{COLOR_RESET}")
-        self.shutdown_event.set()
-        with self.client_lock:
-            for client in self.active_clients[:]:
-                try:
-                    transport = client.get_transport()
-                    if transport and transport.is_active():
-                        transport.close()
-                except Exception:
-                    pass
-                self.active_clients.remove(client)
-        sys.exit(1)
 
     def connect_ssh(self, ip, port, user, pwd):
         if self.shutdown_event.is_set():
@@ -147,8 +128,10 @@ class Downloader:
     def download_file(self, sftp, remote_path, local_path, ip):
 
         if self.use_rsync:
+            print(f"正在使用 rsync 下载文件: {remote_path} 到 {local_path}")
             return self.download_with_rsync(remote_path, local_path, ip)
         else:
+            print(f"正在使用 SFTP 下载文件: {remote_path} 到 {local_path}")
             try:
                 remote_attr = sftp.stat(remote_path)
                 if remote_attr.st_uid == 0 and remote_attr.st_mode & 0o77 != 0:
@@ -163,40 +146,6 @@ class Downloader:
                 return True, None
             except Exception as e:
                 return False, f"文件下载失败: {str(e)}"
-
-    def download_directory(self, sftp, remote_path, local_base, ip, result):
-        try:
-            remote_items = sftp.listdir_attr(remote_path)
-            
-            local_dir = os.path.join(local_base, os.path.basename(remote_path) + f"_{ip}")
-            if not os.path.exists(local_dir):
-                os.makedirs(local_dir, exist_ok=True)
-                result.dirs_created.append(local_dir)
-            
-            for item in remote_items:
-                if self.shutdown_event.is_set():
-                    return False, "用户终止操作"
-                    
-                remote_item = os.path.join(remote_path, item.filename).replace("\\", "/")
-                
-                if not item.filename.startswith('.'): 
-                    if self.is_sftp_directory(sftp, remote_item):
-                        self.download_directory(sftp, remote_item, local_dir, ip, result)
-                    else:
-                        file_ext = os.path.splitext(item.filename)[1]
-                        file_name = os.path.splitext(item.filename)[0]
-                        new_filename = f"{file_name}_{ip}{file_ext}"
-                        new_local_path = os.path.join(local_dir, new_filename)
-                        
-                        sftp.get(remote_item, new_local_path)
-                        result.files_downloaded.append({
-                            'remote': remote_item,
-                            'local': new_local_path,
-                            'size': item.st_size
-                        })
-            return True, None
-        except Exception as e:
-            return False, f"目录下载失败: {str(e)}"
 
     def is_sftp_directory(self, sftp, path):
         try:
@@ -224,43 +173,31 @@ class Downloader:
             
             try:
                 remote_stat = sftp.stat(self.remote_path)
-                is_directory = stat.S_ISDIR(remote_stat.st_mode)
             except FileNotFoundError:
                 result.error_type = "file_not_found"
                 result.status = f"远程路径不存在: {self.remote_path}"
                 return result, ip
-                
-            if is_directory:
-                success, error = self.download_directory(
-                    sftp, self.remote_path, self.download_dir, ip, result
-                )
-                if success:
-                    result.success = True
-                    result.status = f"目录下载成功: {self.remote_path}"
-                else:
-                    result.error_type = "download_error"
-                    result.status = error
+            
+            file_ext = os.path.splitext(self.remote_path)[1]
+            file_name = os.path.splitext(os.path.basename(self.remote_path))[0]
+            new_filename = f"{file_name}_{ip}{file_ext}"
+            local_path = os.path.join(self.download_dir, new_filename)
+            
+            success, error = self.download_file(
+                sftp, self.remote_path, local_path, ip
+            )
+            
+            if success:
+                result.success = True
+                result.status = f"文件下载成功: {self.remote_path}"
+                result.files_downloaded.append({
+                    'remote': self.remote_path,
+                    'local': local_path,
+                    'size': remote_stat.st_size
+                })
             else:
-                file_ext = os.path.splitext(self.remote_path)[1]
-                file_name = os.path.splitext(os.path.basename(self.remote_path))[0]
-                new_filename = f"{file_name}_{ip}{file_ext}"
-                local_path = os.path.join(self.download_dir, new_filename)
-                
-                success, error = self.download_file(
-                    sftp, self.remote_path, local_path, ip
-                )
-                
-                if success:
-                    result.success = True
-                    result.status = f"文件下载成功: {self.remote_path}"
-                    result.files_downloaded.append({
-                        'remote': self.remote_path,
-                        'local': local_path,
-                        'size': remote_stat.st_size
-                    })
-                else:
-                    result.error_type = "download_error"
-                    result.status = error
+                result.error_type = "download_error"
+                result.status = error
                     
         except Exception as e:
             if "timed out" in str(e).lower():
@@ -367,7 +304,6 @@ class Downloader:
             f.write(f"节点总数: {len(results)}\n")
             f.write(f"成功: {success_count} | 失败: {failure_count}\n\n")
 
-            # 新增：警告信息章节
             f.write(f"{'='*40} 警告信息 {'='*40}\n")
             for result in results:
                 if hasattr(result, 'warnings') and result.warnings:
