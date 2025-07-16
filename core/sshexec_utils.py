@@ -46,11 +46,12 @@ def parse_args():
     if args.f:
         args.f = args.f.replace("\\", "/")
     if args.g:
-        if not args.f :  
+        if not args.f:
             parser.error("错误: -g 模式必须同时提供 -f 参数")
         if args.c or args.s or args.p:
             parser.error("错误: -g 模式不能与 -c、-s 或 -p 参数同时使用")
-        args.g = args.g.replace("\\", "/")
+        if not args.g.startswith('/'):
+            parser.error("错误: 远程路径必须是绝对路径(以/开头)")
     return parser, args
 
 def read_nodes(csv_path):
