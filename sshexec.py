@@ -35,9 +35,7 @@ sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
 from core.sshexec_config import (
     TOOL_NAME, DEFAULT_SUDO_MODE, DEFAULT_DELETE,
     DEFAULT_CONN_TIMEOUT, DEFAULT_CMD_TIMEOUT, DEFAULT_UPLOAD_TIMEOUT,
-    CLEANUP_TIMEOUT, DEFAULT_CONCURRENT,DOWNLOAD_TIMEOUT,
-    COLOR_GREEN, COLOR_RED, COLOR_CYAN, 
-    COLOR_YELLOW, COLOR_RESET
+    CLEANUP_TIMEOUT, DEFAULT_CONCURRENT,DOWNLOAD_TIMEOUT
 )
 
 from core.sshexec_rules import (
@@ -52,6 +50,13 @@ from core.sshexec_utils import convert_combined_log_to_xlsx
 from core.sshexec_utils import merge_nodelogs_to_combined
 from core.sshexec_utils import read_nodes
 from core.sshexec_utils import parse_args
+
+# 颜色
+COLOR_GREEN = "\033[32m"                # 绿色
+COLOR_RED = "\033[31m"                  # 红色
+COLOR_CYAN = "\033[36m"                 # 青色
+COLOR_YELLOW = "\033[33m"               # 黄色
+COLOR_RESET = "\033[0m"                 # 重置颜色
 
 
 # 全局变量

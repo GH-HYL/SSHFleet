@@ -2,15 +2,20 @@
 
 import os
 import sys
-import stat
 import paramiko
 import socket
 import threading
 import traceback
+import base64
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
-from core.sshexec_config import ( COLOR_GREEN, COLOR_RED, COLOR_CYAN, COLOR_YELLOW, COLOR_RESET, DEFAULT_CONN_TIMEOUT, DOWNLOAD_TIMEOUT)
+from core.sshexec_config import (DEFAULT_IP_PORT, DEFAULT_USER, DEFAULT_PASSWORD, DEFAULT_CONN_TIMEOUT, DOWNLOAD_TIMEOUT)
 
+COLOR_GREEN = "\033[32m"                # 绿色
+COLOR_RED = "\033[31m"                  # 红色
+COLOR_CYAN = "\033[36m"                 # 青色
+COLOR_YELLOW = "\033[33m"               # 黄色
+COLOR_RESET = "\033[0m"                 # 重置颜色
 
 class DownloadResult:
     def __init__(self):
@@ -33,12 +38,19 @@ class DownloadResult:
 
 class Downloader:
     def __init__(self, remote_path, nodes, conn_timeout=DEFAULT_CONN_TIMEOUT, download_timeout=DOWNLOAD_TIMEOUT):
-        import base64
-        from core.sshexec_config import (DEFAULT_IP_PORT, DEFAULT_USER, DEFAULT_PASSWORD)
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         self.remote_path = remote_path
+        self.conn_timeout = conn_timeout
+        self.download_timeout = download_timeout
+        self.shutdown_event = threading.Event()
+        self.active_clients = []
+        self.client_lock = threading.Lock()
+        self.use_rsync = self.check_rsync_available() 
+        self.report_dir = os.path.join("historys", f"download_report_{timestamp}")
+        self.report_path = os.path.join(self.report_dir, "download_report.txt")
+        self.download_dir = os.path.join(self.report_dir, "downloads")
+
         self.nodes = []
-        
         for node in nodes:
             if not isinstance(node, (tuple, list)) or len(node) < 4:
                 raise ValueError(f"无效的节点格式，应为(ip, port, user, pwd)元组，实际得到: {node}")
@@ -76,16 +88,6 @@ class Downloader:
             
             self.nodes.append((ip, port_int, user, pwd))
             
-        self.conn_timeout = conn_timeout
-        self.download_timeout = download_timeout
-        self.shutdown_event = threading.Event()
-        self.active_clients = []
-        self.client_lock = threading.Lock()
-        self.use_rsync = self.check_rsync_available() 
-        self.report_dir = os.path.join("historys", f"download_report_{timestamp}")
-        self.report_path = os.path.join(self.report_dir, "download_report.txt")
-        self.download_dir = os.path.join(self.report_dir, "downloads")
-
 
     def log(self, message, level="info"):
         """同时输出到屏幕和日志文件"""
@@ -263,38 +265,6 @@ class Downloader:
                 pass
 
 
-
-    def download_file(self, sftp, remote_path, local_path, ip, port, user, pwd):
-        if self.use_rsync:
-            print(f"正在使用 rsync 下载文件: {remote_path} ")
-            success, error = self.download_with_rsync(remote_path, local_path, ip, port, user, pwd)
-            if not success and "No such file or directory" in error:
-                print(f"{COLOR_YELLOW}rsync失败，尝试SFTP: {error}{COLOR_RESET}")
-                self.use_rsync = False
-                return self.download_file(sftp, remote_path, local_path, ip, port, user, pwd)
-            return success, error
-        else:
-            print(f"正在使用 SFTP 下载文件: {remote_path}")
-            try:
-                remote_attr = sftp.stat(remote_path)
-                if remote_attr.st_uid == 0 and remote_attr.st_mode & 0o77 != 0:
-                    warning_msg = f"警告: {ip} 下载root文件 {remote_path} (权限:{oct(remote_attr.st_mode)})"
-                    self.log(warning_msg, level="warning") 
-
-                if not os.path.exists(os.path.dirname(local_path)):
-                    os.makedirs(os.path.dirname(local_path), exist_ok=True)
-                    
-                sftp.get(remote_path, local_path)
-                return True, None
-            except Exception as e:
-                return False, f"文件下载失败: {str(e)}"
-
-    def is_sftp_directory(self, sftp, path):
-        try:
-            return stat.S_ISDIR(sftp.stat(path).st_mode)
-        except:
-            return False
-
     def process_node(self, node):
         """处理单个节点的下载任务"""
         ip, port, user, pwd = node
@@ -306,8 +276,12 @@ class Downloader:
                 result.status = "用户终止操作"
                 result.set_completed()  
                 return result, ip
-                
+
             if self.use_rsync:
+                self.log(f"使用rsync下载 {self.remote_path} 到 {self.download_dir} (节点: {ip})", level="info")
+                file_ext = os.path.splitext(self.remote_path)[1]
+                file_name = os.path.splitext(os.path.basename(self.remote_path))[0]
+
                 file_ext = os.path.splitext(self.remote_path)[1]
                 file_name = os.path.splitext(os.path.basename(self.remote_path))[0]
                 local_path = os.path.join(self.download_dir, f"{file_name}_{ip}{file_ext}")
@@ -342,6 +316,11 @@ class Downloader:
                 return result, ip
             
             try:
+                self.log(f"连接成功，开始下载 {self.remote_path} (节点: {ip})", level="info")
+                file_ext = os.path.splitext(self.remote_path)[1]
+                file_name = os.path.splitext(os.path.basename(self.remote_path))[0]
+
+                
                 sftp = client.open_sftp()
                 file_ext = os.path.splitext(self.remote_path)[1]
                 file_name = os.path.splitext(os.path.basename(self.remote_path))[0]
@@ -369,7 +348,11 @@ class Downloader:
                 except Exception as e:
                     result.error_type = "download_error"
                     result.status = f"文件下载失败: {str(e)}"
-                    
+
+            except paramiko.SSHException as e:
+                result.error_type = "sftp_error"
+                result.status = f"SFTP连接错误: {str(e)}"
+
             except Exception as e:
                 result.error_type = "unknown_error"
                 result.status = f"未知错误: {str(e)}"
@@ -401,7 +384,12 @@ class Downloader:
         print(f"远程路径: {COLOR_YELLOW}{self.remote_path}{COLOR_RESET}")
         print(f"下载目录: {COLOR_YELLOW}{self.download_dir}{COLOR_RESET}")
         print(f"节点数量: {COLOR_CYAN}{len(self.nodes)}{COLOR_RESET}")
-
+        print(f"并发线程数: {COLOR_CYAN}{max_workers}{COLOR_RESET}")
+        if self.use_rsync:
+            print(f"即将使用rsync下载，下载超时: {COLOR_YELLOW}{self.download_timeout}秒{COLOR_RESET}")
+        else:
+            print(f"即将使用SFTP下载，下载超时: {COLOR_YELLOW}{self.download_timeout}秒{COLOR_RESET}")
+        
         self.download_dir = os.path.abspath(self.download_dir)
         try:
             user_input = input("\n是否确认执行？(y/n) ").lower()

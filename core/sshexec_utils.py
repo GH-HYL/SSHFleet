@@ -6,7 +6,7 @@ import re
 
 def parse_args():
     import argparse
-    from core.sshexec_config import (TOOL_NAME, VERSION, DEFAULT_SUDO_MODE, DEFAULT_TIMEOUT, DEFAULT_DELETE, DEFAULT_CONCURRENT)
+    from core.sshexec_config import (TOOL_NAME, VERSION, DEFAULT_SUDO_MODE, DEFAULT_TIMEOUT, DEFAULT_DELETE)
     parser = argparse.ArgumentParser(
         description=f"\n{TOOL_NAME} v{VERSION} - SSH 批量执行和下载工具\n"
                     "模式说明:\n"
