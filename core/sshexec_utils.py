@@ -316,23 +316,38 @@ def check_dependencies():
             sys.exit(1)
 
 def create_latest_log_symlink():
-    if os.path.isdir('historys'):
-        all_log_dirs = [d for d in os.listdir('historys') if os.path.isdir(os.path.join('historys', d))]
-        all_log_dirs.sort(reverse=True, key=lambda x: x[:8] + x[9:15])
-        if all_log_dirs:
-            latest_history_dir = os.path.join('historys', all_log_dirs[0])
-            latest_link = os.path.join(os.getcwd(), 'latest_history')
-            try:
-                if os.path.exists(latest_link):
-                    if os.path.islink(latest_link):
-                        os.remove(latest_link)
-                os.symlink(latest_history_dir, latest_link)
+    if not os.path.isdir('historys'):
+        print("错误: 历史记录目录 (historys) 不存在")
+        return
 
-            except OSError as e:
-                print(f"\n警告: 创建符号链接失败: {str(e)}")
-                if e.errno == 1:
-                    print("提示: 请尝试使用管理员/root权限运行")
+    # 获取historys目录下所有子目录，并按创建时间倒序排序
+    log_dirs = []
+    for entry in os.scandir('historys'):
+        if entry.is_dir():
+            log_dirs.append(entry)
+    # 按创建时间排序，最新在前
+    log_dirs.sort(key=lambda x: x.stat().st_ctime, reverse=True)
 
+    if not log_dirs:
+        print("错误: 历史记录目录中没有日志文件夹")
+        return
+
+    latest_log_dir = log_dirs[0].name
+    latest_link = os.path.join(os.getcwd(), 'latest_history')
+
+    try:
+        if os.path.exists(latest_link):
+            if os.path.islink(latest_link):
+                os.remove(latest_link)
+            else:
+                print(f"警告: 已存在同名文件 {latest_link}，无法创建符号链接")
+                return
+        os.symlink(latest_log_dir, latest_link)
+        print(f"成功创建符号链接: {latest_link} -> {latest_log_dir}")
+    except OSError as e:
+        print(f"创建符号链接失败: {str(e)}")
+        if e.errno == 1:
+            print("提示: 请尝试使用管理员/root权限运行")
 
 def rename_nodelog_folders(log_base):
     import shutil
