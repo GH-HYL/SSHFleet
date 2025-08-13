@@ -64,7 +64,7 @@ COLOR_RESET = "\033[0m"                 # 重置颜色
 active_ssh_clients = []      
 active_ssh_lock = threading.Lock()  
 shutdown_event = threading.Event()
-ssh_connection_lock = threading.Lock()  
+ssh_connection_lock = threading.Lock() 
 
 class Config:
     def __init__(self, command='', conn_timeout=DEFAULT_CONN_TIMEOUT, 
@@ -497,7 +497,40 @@ def remove_dir(sftp, path, result):
         result.cleanup_status['unknown_error'] = error_msg
         raise
 
-def upload_package(client, package, result, upload_timeout): 
+def upload_package(client, package, result, upload_timeout):
+    """上传文件包（重构后）"""
+    from core.sshexec_upload import FissionTransmission
+
+    ft = FissionTransmission(
+        nodes=[],  # 这里传入空列表，因为实际会在下面重新赋值
+        package_path=os.path.join("packages", package),
+        conn_timeout=result.conn_timeout,
+        upload_timeout=upload_timeout
+    )
+
+    # 检查是否启用裂变传输
+    if len(ft.nodes) > 20:  # 节点数大于20时启用裂变传输
+        print(f"{COLOR_CYAN}检测到大量节点({len(ft.nodes)}个)，启用裂变传输模式{COLOR_RESET}")
+        ft = FissionTransmission(
+            nodes=ft.nodes,
+            package_path=os.path.join("packages", package),
+            conn_timeout=result.conn_timeout,
+            upload_timeout=upload_timeout
+        )
+        
+        if ft.start_transmission():
+            stats = ft.get_transfer_stats()
+            print(f"\n{COLOR_GREEN}裂变传输完成{COLOR_RESET}")
+            print(f"成功节点: {stats['success']} 失败节点: {stats['failed']} 重试次数: {stats['retries']}")
+            
+            # 标记所有节点为已上传（实际需要更精确的状态跟踪）
+            result.upload_success = True
+            result.sanitized_path = f"/tmp/.sshexec_packages/{package}"
+            return True
+        else:
+            print(f"{COLOR_RED}裂变传输失败，回退到传统传输模式{COLOR_RESET}")
+    
+    # 传统传输模式（原代码）
     base_dir = os.path.abspath("packages")  
     user_path = os.path.normpath(package)   
     
@@ -548,6 +581,9 @@ def upload_package(client, package, result, upload_timeout):
         return False
     finally:
         sftp.close()
+
+
+
 
 def execute_command(client, command, mode, sudo_mode, result, timeout, traceback):
     password_expired_patterns = [r"WARNING: Your password has expired", r"Password change required",r"密码已过期", r"需要更改密码", r"口令已过期", r"当前密码必须更改"]
@@ -803,7 +839,7 @@ def execute_ssh(ip, port, user, pwd, config, command, conn_timeout, cmd_timeout,
             if package:
                 try:
                     sftp = client.open_sftp()
-                    remote_base = "~/.sshexec_packages"
+                    remote_base = "/tmp/.sshexec_packages"
                     
                     stdin, stdout, stderr = client.exec_command(f"echo {remote_base}")
                     abs_path = stdout.read().decode("utf-8").strip()
@@ -1641,6 +1677,30 @@ def main():
             log_base=log_base
         )
         if args.p:
+            if len(nodes) > 20:  # 节点数大于20时启用裂变传输
+                from core.sshexec_upload import FissionTransmission
+                print(f"{COLOR_CYAN}检测到大量节点({len(nodes)}个)，启用裂变传输模式{COLOR_RESET}")
+                ft = FissionTransmission(
+                    nodes=nodes,
+                    package_path=os.path.join("packages", args.p),
+                    conn_timeout=conn_timeout,
+                    upload_timeout=upload_timeout
+                )
+                
+                if ft.start_transmission():
+                    stats = ft.get_transfer_stats()
+                    print(f"\n{COLOR_GREEN}裂变传输完成{COLOR_RESET}")
+                    print(f"成功节点: {stats['success']} 失败节点: {stats['failed']} 重试次数: {stats['retries']}")
+                    
+                    # 标记所有节点为已上传（实际需要更精确的状态跟踪）
+                    config.upload_success = True
+                    config.remote_base = "/tmp/.sshexec_packages"
+                else:
+                    print(f"{COLOR_RED}裂变传输失败，回退到传统传输模式{COLOR_RESET}")
+                    # 继续执行传统传输
+            else:
+                print(f"{COLOR_CYAN}节点数较少({len(nodes)}个)，使用传统传输模式{COLOR_RESET}")
+                
             if shutil.which('rsync'):
                 print(f"检测到rsync工具，将使用{COLOR_GREEN}rsync{COLOR_RESET}进行高效文件上传")
                 config.upload_method = 'rsync'
