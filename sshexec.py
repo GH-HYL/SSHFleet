@@ -5,6 +5,7 @@
 # └── core/                 # 配置和规则目录
 #     ├── sshexec_config.py # 自定义配置文件
 #     ├── sshexec_utils.py  # 工具函数文件  
+#     ├── sshexec_get.py    # 下载函数文件  
 #     └── sshexec_rules.py  # 警告规则文件
 
 import paramiko
@@ -510,11 +511,9 @@ def upload_package(client, package, result, upload_timeout):
 
     sftp = client.open_sftp()
     try:
-        stdin, stdout, stderr = client.exec_command("echo $HOME")
-        home_dir = stdout.read().decode("utf-8").strip()
-        remote_base = posixpath.join(home_dir, ".sshexec_packages")
+        # 修改为使用/tmp目录
+        remote_base = "/tmp/.sshexec_packages"  # 固定使用/tmp目录
         sanitized_remote_package = posixpath.normpath(package)  
-
         remote_full_path = posixpath.join(remote_base, sanitized_remote_package)
         sanitized_path = posixpath.normpath(remote_full_path)  
 
@@ -550,9 +549,6 @@ def upload_package(client, package, result, upload_timeout):
     finally:
         sftp.close()
 
-
-
-
 def execute_command(client, command, mode, sudo_mode, result, timeout, traceback):
     password_expired_patterns = [r"WARNING: Your password has expired", r"Password change required",r"密码已过期", r"需要更改密码", r"口令已过期", r"当前密码必须更改"]
     compiled_patterns = [re.compile(p, re.IGNORECASE) for p in password_expired_patterns]
@@ -560,8 +556,13 @@ def execute_command(client, command, mode, sudo_mode, result, timeout, traceback
     def build_exec_command():
         cmd_parts = []
         if hasattr(result, 'sanitized_path') and result.sanitized_path:
+            # 有上传包的情况，使用上传包目录
             safe_path = shlex.quote(result.sanitized_path)
             cmd_parts.append(f"cd {safe_path}")
+        else:
+            # 没有上传包的情况，使用/tmp目录
+            cmd_parts.append("cd /tmp")
+            
         exec_prefix = "sudo " if sudo_mode == "sudo" else ""
         if mode == "s":
             cmd_parts.append(f"{exec_prefix}bash -s --")
@@ -580,7 +581,6 @@ def execute_command(client, command, mode, sudo_mode, result, timeout, traceback
                 script_content = f.read()
             if not script_content.endswith('\n'):
                 script_content += '\n'
-            checksum = hashlib.sha256(script_content.encode()).hexdigest()
         else:
             script_content = None
 
@@ -588,8 +588,6 @@ def execute_command(client, command, mode, sudo_mode, result, timeout, traceback
         channel = transport.open_session()
         channel.settimeout(timeout)
         full_command = build_exec_command()
-        if mode == "s":
-            full_command = f'echo "CHECKSUM:{checksum}" && {full_command}' 
         channel.exec_command(full_command)
 
         if mode == "s":
@@ -600,8 +598,6 @@ def execute_command(client, command, mode, sudo_mode, result, timeout, traceback
         stderr = []
         start_time = time.time()
         exit_code = None
-        checksum_match = False
-        remote_checksum = None
 
         while True:
             if shutdown_event.is_set():
@@ -624,18 +620,6 @@ def execute_command(client, command, mode, sudo_mode, result, timeout, traceback
         result.output_lines = ''.join(stdout).splitlines()
         result.error_lines = ''.join(stderr).splitlines()
         result.command_exec['exit_code'] = exit_code
-
-        if mode == "s":
-            for line in result.output_lines:
-                if line.startswith("CHECKSUM:"):
-                    remote_checksum = line.split(":")[1].strip()
-                    if remote_checksum == checksum:
-                        checksum_match = True
-                    break
-            if not checksum_match:
-                result.error_type = 'checksum_mismatch'
-                result.status = f"脚本校验失败(本地:{checksum[:8]} 远程:{remote_checksum[:8]})" if remote_checksum else "未收到校验码"
-                return -1
 
         result.command_exec['password_expired'] = False
 
@@ -674,31 +658,31 @@ def execute_command(client, command, mode, sudo_mode, result, timeout, traceback
 
 
 
+
+
 def cleanup_package(client, package, delete, result, config):
     if delete.lower() in ('y', 'yes'):
         try:
             sftp = client.open_sftp()
-            remote_base = "~/.sshexec_packages"
-            
-            stdin, stdout, stderr = client.exec_command(f"echo {remote_base}")
-            abs_path = stdout.read().decode("utf-8").strip()
+            # 修改为/tmp目录
+            remote_base = "/tmp/.sshexec_packages"  # 修改点1
             
             result.cleanup_status = {
-                'path': abs_path,
+                'path': remote_base,
                 'start': True
             }
             
             if config.sudo_mode == 'sudo':
-                cleanup_cmd = f"sudo rm -rf {shlex.quote(abs_path)}"
+                cleanup_cmd = f"sudo rm -rf {shlex.quote(remote_base)}"  # 清理整个.sshexec_packages
             else:
-                cleanup_cmd = f"rm -rf {shlex.quote(abs_path)}"
+                cleanup_cmd = f"rm -rf {shlex.quote(remote_base)}"
             
             stdin, stdout, stderr = client.exec_command(cleanup_cmd, timeout=CLEANUP_TIMEOUT)
             exit_code = stdout.channel.recv_exit_status()
             
             if exit_code == 0:
                 try:
-                    sftp.stat(abs_path)
+                    sftp.stat(remote_base)
                     result.cleanup_status['error'] = "目录仍然存在"
                     result.cleanup_status['fail'] = True
                 except FileNotFoundError:
@@ -718,6 +702,8 @@ def cleanup_package(client, package, delete, result, config):
             result.cleanup_status['fail'] = True
             return False
     return True
+
+
 
 def execute_ssh(ip, port, user, pwd, config, command, conn_timeout, cmd_timeout, upload_timeout, mode, script_path, sudo_mode, package, delete, log_base):
     if shutdown_event.is_set():
@@ -789,18 +775,25 @@ def execute_ssh(ip, port, user, pwd, config, command, conn_timeout, cmd_timeout,
                 return result
 
         if mode == "s":
-            script_path = os.path.abspath(script_path).replace("\\", "/") 
+            script_path = os.path.abspath(script_path).replace("\\", "/")
             result.script_path = script_path
+            # 修改点1：明确区分工作目录
             if package and hasattr(result, 'sanitized_path'):
-                safe_upload_dir = shlex.quote(result.sanitized_path)
-                command = f"cd {safe_upload_dir}; {command}"
+                # 有上传包的情况，使用上传包目录
+                command = f"cd {shlex.quote(result.sanitized_path)}; {command}"
+            else:
+                # 没有上传包的情况，使用/tmp目录
+                command = f"cd /tmp; {command}"
         else:
+            # 修改点2：命令模式同样处理
             if package and hasattr(result, 'sanitized_path'):
-                safe_upload_dir = shlex.quote(result.sanitized_path)
-                if config.sudo_mode == "sudo":
-                    command = f"sudo bash -c 'cd {safe_upload_dir} && {command}'"
+                if sudo_mode == "sudo":
+                    command = f"sudo bash -c 'cd {shlex.quote(result.sanitized_path)} && {command}'"
                 else:
-                    command = f"cd {safe_upload_dir}; {command}"
+                    command = f"cd {shlex.quote(result.sanitized_path)}; {command}"
+            else:
+                command = f"cd /tmp; {command}"
+        
 
         try:
             exit_code = execute_command(
@@ -818,9 +811,9 @@ def execute_ssh(ip, port, user, pwd, config, command, conn_timeout, cmd_timeout,
                     result.cleanup_status = {'path': abs_path,'start': True}
                     
                     if config.sudo_mode == 'sudo':
-                        cleanup_cmd = f"sudo rm -rf {shlex.quote(abs_path)}"
+                        cleanup_cmd = f"sudo rm -rf {shlex.quote(remote_base)}"  # 清理整个.sshexec_packages
                     else:
-                        cleanup_cmd = f"rm -rf {shlex.quote(abs_path)}"
+                        cleanup_cmd = f"rm -rf {shlex.quote(remote_base)}"
                     
                     stdin, stdout, stderr = client.exec_command(cleanup_cmd, timeout=CLEANUP_TIMEOUT)
                     exit_code = stdout.channel.recv_exit_status()
@@ -1651,9 +1644,13 @@ def main():
             if shutil.which('rsync'):
                 print(f"检测到rsync工具，将使用{COLOR_GREEN}rsync{COLOR_RESET}进行高效文件上传")
                 config.upload_method = 'rsync'
+                config.remote_base = "/tmp/.sshexec_packages"  # 需要添加这行
+
             else:
                 print(f"未检测到rsync工具，将使用{COLOR_YELLOW}sftp{COLOR_RESET}进行文件上传")
                 config.upload_method = 'sftp'
+                config.remote_base = "/tmp/.sshexec_packages"  # 需要添加这行
+
         else:
             config.upload_method = None
             

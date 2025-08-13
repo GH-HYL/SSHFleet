@@ -73,14 +73,13 @@ def execute_script_via_upload(ssh_client, script_path, sudo_mode, debug=DEBUG_MO
     with open(script_path, 'r', encoding='utf-8') as f:
         script_content = f.read()
     
-    # 尝试上传到家目录
-    home_dir = "/home/{}".format(ssh_client.get_username())  # 获取用户家目录
-    target_dir = os.path.join(home_dir, ".sshexec_packages")
-    remote_script_path = os.path.join(target_dir, os.path.basename(script_path))
+    # 修改为上传到/tmp目录
+    remote_base = "/tmp/.sshexec_packages"  # 修改点1：改为/tmp目录
+    remote_script_path = os.path.join(remote_base, os.path.basename(script_path))
     
     try:
         # 创建目标目录
-        ssh_client.exec_command("mkdir -p {}".format(target_dir))
+        ssh_client.exec_command(f"mkdir -p {remote_base}")
         
         # 上传脚本
         with ssh_client.open_sftp() as sftp:
@@ -99,9 +98,9 @@ def execute_script_via_upload(ssh_client, script_path, sudo_mode, debug=DEBUG_MO
         
         # 执行脚本
         if sudo_mode == "sudo":
-            cmd = "cd {} && sudo {} {}".format(home_dir, interpreter, remote_script_path)
+            cmd = f"cd {remote_base} && sudo {interpreter} {remote_script_path}"  # 修改点2：改为remote_base
         else:
-            cmd = "cd {} && {} {}".format(home_dir, interpreter, remote_script_path)
+            cmd = f"cd {remote_base} && {interpreter} {remote_script_path}"
             
         return cmd, None
     
@@ -109,8 +108,10 @@ def execute_script_via_upload(ssh_client, script_path, sudo_mode, debug=DEBUG_MO
         print (f"[ERROR] 上传脚本失败，故障信息为: {str(e)}")
         if "No space left on device" in str(e):
             # 磁盘空间不足，尝试内存
-            return execute_script_via_memory(ssh_client, script_content, interpreter, home_dir, sudo_mode, debug)
+            return execute_script_via_memory(ssh_client, script_content, interpreter, remote_base, sudo_mode, debug)  # 修改点3
         raise
+
+
 
 def execute_script_via_memory(ssh_client, script_content, interpreter, home_dir, sudo_mode, debug=False):
     """通过内存(/dev/shm)执行脚本"""
