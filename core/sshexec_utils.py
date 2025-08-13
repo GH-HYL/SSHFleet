@@ -7,7 +7,7 @@ from core.sshexec_config import ( DEBUG_MODE )
 
 def parse_args():
     import argparse
-    from core.sshexec_config import (TOOL_NAME, VERSION, DEFAULT_SUDO_MODE, DEFAULT_TIMEOUT, DEFAULT_DELETE)
+    from core.sshexec_config import (TOOL_NAME, VERSION, DEFAULT_SUDO_MODE, DEFAULT_TIMEOUT)
     parser = argparse.ArgumentParser(
         description=f"\n{TOOL_NAME} v{VERSION} - SSH 批量执行和下载工具\n"
                     "模式说明:\n"
@@ -30,9 +30,7 @@ def parse_args():
     parser.add_argument('-p', metavar='PACKAGE', help='  （选填）                    指定要上传的文件包名，对应当前路径下的 packages 目录下的子目录名称')
     parser.add_argument('-m', metavar='MODE', choices=['direct', 'sudo'], default=DEFAULT_SUDO_MODE, help=f'  （选填）  [默认值: {DEFAULT_SUDO_MODE}]    执行权限模式 ，direct 为普通执行，sudo 为以 sudo 权限执行')
     parser.add_argument('-n', metavar='THREADS', type=int, default=0, help=f'  （选填）  [默认值: 0]       设置最大工作线程数，0 表示最大线程数执行，需要填写大于等于0的整数。')
-
     parser.add_argument('-t', metavar='TIMEOUT', default=DEFAULT_TIMEOUT, help=f'  （选填）  [默认值: {DEFAULT_TIMEOUT}]   设置连接和执行超时时间（秒），格式：连接超时-命令超时 ')
-    parser.add_argument('-d', metavar='DELETE', choices=['y', 'n'], default=DEFAULT_DELETE, help=f'  （选填）  [默认值: {DEFAULT_DELETE}]       需与 -p 一起使用，表示执行命令后是否删除上传的文件，y 为删除，n 为保留')
     parser.add_argument('-z', action='store_true', help='  （独立功能，仅支持Linux）   打包最新日志，不可与其他参数一起使用，打包前会删除当前旧打包文件')
     parser.add_argument('--disinteractive', action='store_true', help='                              取消交互确认，直接执行命令')
 

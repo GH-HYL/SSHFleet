@@ -33,15 +33,9 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
 sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
 
 # 导入配置和规则
-from core.sshexec_config import (
-    TOOL_NAME, DEFAULT_SUDO_MODE, DEFAULT_DELETE,
-    DEFAULT_CONN_TIMEOUT, DEFAULT_CMD_TIMEOUT, DEFAULT_UPLOAD_TIMEOUT,
-    CLEANUP_TIMEOUT, DEFAULT_CONCURRENT,DOWNLOAD_TIMEOUT
-)
+from core.sshexec_config import ( TOOL_NAME, DEFAULT_SUDO_MODE, DEFAULT_CONN_TIMEOUT, DEFAULT_CMD_TIMEOUT, DEFAULT_UPLOAD_TIMEOUT, CLEANUP_TIMEOUT, DEFAULT_CONCURRENT,DOWNLOAD_TIMEOUT)
 
-from core.sshexec_rules import (
-    DANGEROUS_PATTERNS
-)
+from core.sshexec_rules import ( DANGEROUS_PATTERNS)
 
 # 导入函数
 from core.sshexec_utils import check_dependencies
@@ -70,7 +64,7 @@ class Config:
     def __init__(self, command='', conn_timeout=DEFAULT_CONN_TIMEOUT, 
                  cmd_timeout=DEFAULT_CMD_TIMEOUT, upload_timeout=DEFAULT_UPLOAD_TIMEOUT, 
                  mode='cmd', script_path=None, sudo_mode=DEFAULT_SUDO_MODE,
-                 package=None, delete=DEFAULT_DELETE, log_base=''):
+                 package=None, log_base=''):
         self.command = command
         self.conn_timeout = conn_timeout
         self.cmd_timeout = cmd_timeout
@@ -79,7 +73,6 @@ class Config:
         self.script_path = script_path.replace("\\", "/") if script_path else None
         self.sudo_mode = sudo_mode
         self.package = package
-        self.delete = delete
         self.log_base = log_base
 
 class SecurityCheckError(ValueError):
@@ -693,55 +686,50 @@ def execute_command(client, command, mode, sudo_mode, result, timeout, traceback
         return -1
 
 
+def cleanup_package(client, result, config):
 
-
-
-def cleanup_package(client, package, delete, result, config):
-    if delete.lower() in ('y', 'yes'):
-        try:
-            sftp = client.open_sftp()
-            # 修改为/tmp目录
-            remote_base = "/tmp/.sshexec_packages"  # 修改点1
-            
-            result.cleanup_status = {
-                'path': remote_base,
-                'start': True
-            }
-            
-            if config.sudo_mode == 'sudo':
-                cleanup_cmd = f"sudo rm -rf {shlex.quote(remote_base)}"  # 清理整个.sshexec_packages
-            else:
-                cleanup_cmd = f"rm -rf {shlex.quote(remote_base)}"
-            
-            stdin, stdout, stderr = client.exec_command(cleanup_cmd, timeout=CLEANUP_TIMEOUT)
-            exit_code = stdout.channel.recv_exit_status()
-            
-            if exit_code == 0:
-                try:
-                    sftp.stat(remote_base)
-                    result.cleanup_status['error'] = "目录仍然存在"
-                    result.cleanup_status['fail'] = True
-                except FileNotFoundError:
-                    result.cleanup_status['success'] = True
-                except Exception as e:
-                    result.cleanup_status['error'] = str(e)
-                    result.cleanup_status['fail'] = True
-            else:
-                error_msg = stderr.read().decode().strip()
-                result.cleanup_status['error'] = f"退出码 {exit_code}: {error_msg}"
+    try:
+        sftp = client.open_sftp()
+        remote_base = "/tmp/.sshexec_packages"
+        
+        result.cleanup_status = {
+            'path': remote_base,
+            'start': True
+        }
+        
+        if config.sudo_mode == 'sudo':
+            cleanup_cmd = f"sudo rm -rf {shlex.quote(remote_base)}" 
+        else:
+            cleanup_cmd = f"rm -rf {shlex.quote(remote_base)}"
+        
+        stdin, stdout, stderr = client.exec_command(cleanup_cmd, timeout=CLEANUP_TIMEOUT)
+        exit_code = stdout.channel.recv_exit_status()
+        
+        if exit_code == 0:
+            try:
+                sftp.stat(remote_base)
+                result.cleanup_status['error'] = "目录仍然存在"
                 result.cleanup_status['fail'] = True
-            
-            sftp.close()
-            return result.cleanup_status.get('success', False)
-        except Exception as e:
-            result.cleanup_status['error'] = str(e)
+            except FileNotFoundError:
+                result.cleanup_status['success'] = True
+            except Exception as e:
+                result.cleanup_status['error'] = str(e)
+                result.cleanup_status['fail'] = True
+        else:
+            error_msg = stderr.read().decode().strip()
+            result.cleanup_status['error'] = f"退出码 {exit_code}: {error_msg}"
             result.cleanup_status['fail'] = True
-            return False
-    return True
+        
+        sftp.close()
+        return result.cleanup_status.get('success', False)
+    except Exception as e:
+        result.cleanup_status['error'] = str(e)
+        result.cleanup_status['fail'] = True
+        return False
 
 
 
-def execute_ssh(ip, port, user, pwd, config, command, conn_timeout, cmd_timeout, upload_timeout, mode, script_path, sudo_mode, package, delete, log_base):
+def execute_ssh(ip, port, user, pwd, config, command, conn_timeout, cmd_timeout, upload_timeout, mode, script_path, sudo_mode, package, log_base):
     if shutdown_event.is_set():
         result = SSHResult()
         result.error_type = 'user_abort'
@@ -1029,8 +1017,6 @@ def save_results(log_base, result, total, conn_timeout, cmd_timeout, upload_time
             command_parts.append(f"-t {args.t}")
         if args.p:
             command_parts.append(f"-p {args.p}")
-        if args.d != 'y':
-            command_parts.append(f"-d {args.d}")
         if args.disinteractive:
             command_parts.append("--disinteractive")
 
@@ -1049,7 +1035,6 @@ def save_results(log_base, result, total, conn_timeout, cmd_timeout, upload_time
             f.write(f"  最大线程数: {args.n} 个\n")
         if args.p:
             f.write(f"  上传文件包: {args.p} (路径: {os.path.join(os.getcwd(), 'packages', args.p)})\n")
-            f.write(f"  删除上传文件: {'是' if args.d == 'y' else '否'}\n")
         f.write(f"  节点文件: {os.path.abspath(args.f)}\n")
         f.write(f"  日志目录: {os.path.abspath(log_base)}\n\n")
 
@@ -1154,7 +1139,6 @@ def process_node(node, config, log_base, result, command, package, script_path):
             script_path=config.script_path,
             sudo_mode=config.sudo_mode, 
             package=config.package,
-            delete=config.delete, 
             log_base=config.log_base
         )
 
@@ -1287,11 +1271,6 @@ def validate_args(args, parser, nodes):
     args.n = min(args.n, len(nodes)) or len(nodes)
     args.n = max(1, args.n)
 
-    if hasattr(args, 'd') and args.d:
-        args.d = args.d.lower()
-        if args.d not in ('y', 'n', 'yes', 'no'):
-            parser.error("错误: -d 参数必须为 y/n")
-        args.d = 'y' if args.d.startswith('y') else 'n'
 
     if args.m == 'direct' and args.p:
         if platform.system() == 'Linux':
@@ -1565,9 +1544,6 @@ def main():
             print(f"{COLOR_RED}错误：DEFAULT_SUDO_MODE 配置错误，必须为 'direct' 或 'sudo'，当前值为：{DEFAULT_SUDO_MODE}{COLOR_RESET}")
             sys.exit(1)
 
-        if DEFAULT_DELETE not in ("y", "n"):
-            print(f"{COLOR_RED}错误：DEFAULT_DELETE 配置错误，必须为 'y' 或 'n'，当前值为：{DEFAULT_DELETE}{COLOR_RESET}")
-            sys.exit(1)
         parser, args = parse_args()
         if args.z:
             other_args = [arg for arg in sys.argv[1:] if arg != '-z' and not arg.startswith('-z')]
@@ -1635,7 +1611,6 @@ def main():
         result.mode = args.mode
         result.sudo_mode = args.m
         result.p = args.p
-        result.d = args.d
         result.command_line = ' '.join(sys.argv)
 
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
@@ -1673,7 +1648,6 @@ def main():
             script_path=args.s.replace("\\", "/") if args.s else None,
             sudo_mode=args.m,
             package=args.p,
-            delete=args.d,
             log_base=log_base
         )
         if args.p:
