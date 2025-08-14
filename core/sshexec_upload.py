@@ -11,7 +11,7 @@ COLOR_RESET = "\033[0m"                 # 重置颜色
 class FissionTransmission:
     def __init__(self, nodes, package_path, conn_timeout, upload_timeout):
         self.nodes = nodes
-        self.package_path = package_path
+        self.package_path = package_path 
         self.conn_timeout = conn_timeout
         self.upload_timeout = upload_timeout
         self.layer0 = None  # 中心节点（执行脚本的机器）
@@ -291,26 +291,29 @@ class FissionTransmission:
             
             # 创建远程目录
             remote_base = "/tmp/.sshexec_packages"
-            remote_path = f"{remote_base}/{os.path.basename(self.package_path)}"
+            remote_path = f"{remote_base}/{os.path.basename(self.package_path.rstrip(os.sep))}"
             
             try:
                 sftp.stat(remote_base)
             except FileNotFoundError:
                 sftp.mkdir(remote_base, mode=0o755)
             
-            # 上传文件
-            for root, dirs, files in os.walk(self.package_path):
-                for dirname in dirs:
-                    remote_dir = f"{remote_path}/{os.path.relpath(os.path.join(root, dirname), self.package_path)}"
-                    try:
-                        sftp.stat(remote_dir)
-                    except FileNotFoundError:
-                        sftp.mkdir(remote_dir, mode=0o755)
-                
-                for filename in files:
-                    local_file = os.path.join(root, filename)
-                    remote_file = f"{remote_path}/{os.path.relpath(local_file, self.package_path)}"
-                    sftp.put(local_file, remote_file)
+            # 上传文件或目录
+            if os.path.isfile(self.package_path):
+                sftp.put(self.package_path, remote_path)
+            else:
+                for root, dirs, files in os.walk(self.package_path):
+                    for dirname in dirs:
+                        remote_dir = f"{remote_path}/{os.path.relpath(os.path.join(root, dirname), self.package_path)}"
+                        try:
+                            sftp.stat(remote_dir)
+                        except FileNotFoundError:
+                            sftp.mkdir(remote_dir, mode=0o755)
+                    
+                    for filename in files:
+                        local_file = os.path.join(root, filename)
+                        remote_file = f"{remote_path}/{os.path.relpath(local_file, self.package_path)}"
+                        sftp.put(local_file, remote_file)
             
             return True
         except Exception as e:
@@ -319,7 +322,9 @@ class FissionTransmission:
         finally:
             if client:
                 client.close()
-    
+   
+
+
     def transmit_between_nodes(self, source_node, target_node):
         """在两个节点之间传输"""
         client = None

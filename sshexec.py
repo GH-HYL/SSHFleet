@@ -1,12 +1,13 @@
 # -*- coding: utf-8 -*-
-# 已移除debug
+
 # 项目目录/
 # ├── sshexec.py            # 主程序
-# └── core/                 # 配置和规则目录
-#     ├── sshexec_config.py # 自定义配置文件
-#     ├── sshexec_utils.py  # 工具函数文件  
-#     ├── sshexec_get.py    # 下载函数文件  
-#     └── sshexec_rules.py  # 警告规则文件
+# └── core/                 # 副程序
+#     ├── sshexec_config.py # 自定义配置
+#     ├── sshexec_utils.py  # 工具函数  
+#     ├── sshexec_get.py    # 下载函数
+#     ├── sshexec_upload.py # 裂变上传函数  
+#     └── sshexec_rules.py  # 警告规则
 
 import paramiko
 import os
@@ -60,11 +61,12 @@ active_ssh_lock = threading.Lock()
 shutdown_event = threading.Event()
 ssh_connection_lock = threading.Lock() 
 
+
 class Config:
     def __init__(self, command='', conn_timeout=DEFAULT_CONN_TIMEOUT, 
                  cmd_timeout=DEFAULT_CMD_TIMEOUT, upload_timeout=DEFAULT_UPLOAD_TIMEOUT, 
                  mode='cmd', script_path=None, sudo_mode=DEFAULT_SUDO_MODE,
-                 package=None, log_base=''):
+                 package_path=None, log_base=''):
         self.command = command
         self.conn_timeout = conn_timeout
         self.cmd_timeout = cmd_timeout
@@ -72,7 +74,7 @@ class Config:
         self.mode = mode
         self.script_path = script_path.replace("\\", "/") if script_path else None
         self.sudo_mode = sudo_mode
-        self.package = package
+        self.package_path = package_path
         self.log_base = log_base
 
 class SecurityCheckError(ValueError):
@@ -106,6 +108,11 @@ class ExecutionResult:
         self.command = ""
         self.mode = ""
         self.sudo_mode = "direct"
+        self.p = None  # 上传文件路径
+        # self.command_line = ""  # 完整命令行
+        # self.upload_success = False  # 上传是否成功
+        # self.remote_base = ""  # 远程基础路径
+        # self.upload_method = None  # 上传方法
 
 class NodeLogGenerator:
     PHASE_TEMPLATES = {
@@ -147,13 +154,13 @@ class NodeLogGenerator:
             'complete': {"msg": "[连接关闭] 已完成对 {ip} 的处理"}
         }
     }
-    def __init__(self, ip, ssh_result, command=None, package=None, script_path=None):
+    def __init__(self, ip, ssh_result, command=None, package_path=None, script_path=None):
         if not isinstance(ssh_result, SSHResult):
             raise TypeError("需要SSHResult实例")
         self.ip = ip
         self.result = ssh_result
         self.command = command
-        self.package = package
+        self.package_path = package_path
         self.script_path = script_path
         self.log_buffer = []
         self.success = ssh_result.success
@@ -166,7 +173,7 @@ class NodeLogGenerator:
         self._add_time_header()
         self._process_connection_phase()
 
-        if self.package and not self.result.directory_status and hasattr(self.result, 'sanitized_path'):
+        if self.package_path and not self.result.directory_status and hasattr(self.result, 'sanitized_path'):
             self.result.directory_status = {
                 'path': self.result.sanitized_path,
                 'exists': True
@@ -218,7 +225,7 @@ class NodeLogGenerator:
 
     def _process_directory_phase(self):
         dir_status = self.result.directory_status
-        if not dir_status or not self.package:
+        if not dir_status or not self.package_path:
             return
 
         dir_status = self.result.directory_status
@@ -239,11 +246,11 @@ class NodeLogGenerator:
 
     def _process_file_transfer(self):
 
-        if self.package and self.result.upload_success:
+        if self.package_path and self.result.upload_success:
             upload_method = getattr(self.result, 'upload_method', 'sftp')
 
             entry_type = self.PHASE_TEMPLATES['file_transfer']['start']
-            entry = entry_type['msg'].format(local=self.package, remote=self.result.sanitized_path)
+            entry = entry_type['msg'].format(local=self.package_path, remote=self.result.sanitized_path)
             self.log_buffer.append(f"【{self.ip}】{entry}")
             upload_method = getattr(self.result, 'upload_method', 'sftp')
             self.log_buffer.append(f"【{self.ip}】[上传方式] 使用{upload_method}上传")
@@ -286,7 +293,7 @@ class NodeLogGenerator:
 
     def _add_execution_prepare_log(self):
         try:
-            if self.package:
+            if self.package_path:
                 entry = f"[命令执行] 切换到上传目录 {self.result.sanitized_path} 后执行：{self.command}"
             elif self.script_path:
                 entry_type = self.PHASE_TEMPLATES['execution']['prepare']
@@ -314,7 +321,7 @@ class NodeLogGenerator:
         self.log_buffer.append(f"【{self.ip}】{entry}")
 
     def _process_cleanup(self):
-        if not self.package or not self.result.cleanup_status:
+        if not self.package_path or not self.result.cleanup_status:
             return
         
         cleanup = self.result.cleanup_status
@@ -490,104 +497,127 @@ def remove_dir(sftp, path, result):
         result.cleanup_status['unknown_error'] = error_msg
         raise
 
-def upload_package(client, package, result, upload_timeout):
-    """上传文件包（重构后）"""
+
+
+def upload_package(client, package_path, result, upload_timeout):
+    """上传文件或目录（重构后）"""
     from core.sshexec_upload import FissionTransmission
 
-    ft = FissionTransmission(
-        nodes=[],  # 这里传入空列表，因为实际会在下面重新赋值
-        package_path=os.path.join("packages", package),
-        conn_timeout=result.conn_timeout,
-        upload_timeout=upload_timeout
-    )
+    # 获取绝对路径
+    local_path = os.path.abspath(package_path)
+    
+    # 确定远程基础路径
+    remote_base = "/tmp/.sshexec_packages"
+    
+    # 如果是文件，远程路径为 /tmp/.sshexec_packages/文件名
+    if os.path.isfile(local_path):
+        remote_path = posixpath.join(remote_base, os.path.basename(local_path))
+        result.sanitized_path = remote_base  # 修改点：上传文件时sanitized_path设为父目录
+    # 如果是目录，远程路径为 /tmp/.sshexec_packages/目录名
+    else:
+        remote_path = posixpath.join(remote_base, os.path.basename(local_path.rstrip(os.sep)))
+        result.sanitized_path = remote_path  # 上传目录时保持原逻辑
 
-    # 检查是否启用裂变传输
-    if len(ft.nodes) > 20:  # 节点数大于20时启用裂变传输
-        print(f"{COLOR_CYAN}检测到大量节点({len(ft.nodes)}个)，启用裂变传输模式{COLOR_RESET}")
-        ft = FissionTransmission(
-            nodes=ft.nodes,
-            package_path=os.path.join("packages", package),
-            conn_timeout=result.conn_timeout,
-            upload_timeout=upload_timeout
-        )
-        
-        if ft.start_transmission():
-            stats = ft.get_transfer_stats()
-            print(f"\n{COLOR_GREEN}裂变传输完成{COLOR_RESET}")
-            print(f"成功节点: {stats['success']} 失败节点: {stats['failed']} 重试次数: {stats['retries']}")
-            
-            # 标记所有节点为已上传（实际需要更精确的状态跟踪）
-            result.upload_success = True
-            result.sanitized_path = f"/tmp/.sshexec_packages/{package}"
-            return True
-        else:
-            print(f"{COLOR_RED}裂变传输失败，回退到传统传输模式{COLOR_RESET}")
-    
-    # 传统传输模式（原代码）
-    base_dir = os.path.abspath("packages")  
-    user_path = os.path.normpath(package)   
-    
-    safe_path = os.path.join(base_dir, user_path)
-    if not safe_path.startswith(base_dir + os.path.sep):
-        result.error_type = "security_error"
-        result.status = f"禁止访问上级目录: {package}"
-        return False
-    
-    local_package_path = safe_path  
-
+    # 传统传输模式
     sftp = client.open_sftp()
     try:
-        # 修改为使用/tmp目录
-        remote_base = "/tmp/.sshexec_packages"  # 固定使用/tmp目录
-        sanitized_remote_package = posixpath.normpath(package)  
-        remote_full_path = posixpath.join(remote_base, sanitized_remote_package)
-        sanitized_path = posixpath.normpath(remote_full_path)  
-
-        ensure_remote_dir_exists(sftp, sanitized_path, result)
-        upload_files(sftp, local_package_path, sanitized_path, result, upload_timeout) 
-
+        # 确保远程基础目录存在
+        ensure_remote_dir_exists(sftp, remote_base, result)
+        
+        # 如果是文件，直接上传
+        if os.path.isfile(local_path):
+            try:
+                sftp.put(local_path, remote_path)
+                result.file_transfers.append({
+                    'status': 'success',
+                    'local': local_path,
+                    'remote': remote_path
+                })
+            except Exception as e:
+                result.file_transfers.append({
+                    'status': 'fail',
+                    'local': local_path,
+                    'remote': remote_path,
+                    'error': str(e)
+                })
+                raise
+        
+        # 如果是目录，递归上传
+        else:
+            ensure_remote_dir_exists(sftp, remote_path, result)
+            upload_files(sftp, local_path, remote_path, result, upload_timeout)
+        
+        # 验证上传结果
         missing_files = []
-        for root, dirs, files in os.walk(local_package_path):
-            for file in files:
-                rel_path = os.path.relpath(root, local_package_path)
-                remote_file = posixpath.join(sanitized_path, rel_path, file)
-                try:
-                    sftp.stat(remote_file)
-                    result.file_transfers.append({"status": "verified", "path": remote_file})
-                except Exception as e:
-                    missing_files.append(remote_file)
-                    result.file_transfers.append({"status": "missing", "path": remote_file})
+        if os.path.isfile(local_path):
+            try:
+                sftp.stat(remote_path)
+                result.file_transfers.append({
+                    'status': 'verified',
+                    'path': remote_path
+                })
+            except Exception as e:
+                missing_files.append(remote_path)
+                result.file_transfers.append({
+                    'status': 'missing',
+                    'path': remote_path
+                })
+        else:
+            for root, dirs, files in os.walk(local_path):
+                for file in files:
+                    rel_path = os.path.relpath(root, local_path)
+                    remote_file = posixpath.join(remote_path, rel_path, file)
+                    try:
+                        sftp.stat(remote_file)
+                        result.file_transfers.append({
+                            'status': 'verified',
+                            'path': remote_file
+                        })
+                    except Exception as e:
+                        missing_files.append(remote_file)
+                        result.file_transfers.append({
+                            'status': 'missing',
+                            'path': remote_file
+                        })
 
         if missing_files:
             raise Exception(f"关键文件缺失：{', '.join(missing_files)}")
 
         result.upload_success = True
-        result.sanitized_path = sanitized_path
         return True
-    except TimeoutError as e: 
-        result.error_type = 'upload_timeout'  
+    except TimeoutError as e:
+        result.error_type = 'upload_timeout'
         result.status = str(e)
         return False
     except Exception as e:
-        result.error_type = "ssh_error"
-        result.status = str(e)
-        return False
+        if result.error_type != 'disk_full':
+            result.file_transfers.append({
+                'status': 'fail',
+                'error': str(e)
+            })
+            print(f"文件上传失败: {local_path} -> {remote_path}, 错误信息: {str(e)}")
+        raise
     finally:
         sftp.close()
 
 
 
 
-def execute_command(client, command, mode, sudo_mode, result, timeout, traceback):
+
+
+def execute_command(client, command, mode, sudo_mode, result, timeout, traceback, config):
     password_expired_patterns = [r"WARNING: Your password has expired", r"Password change required",r"密码已过期", r"需要更改密码", r"口令已过期", r"当前密码必须更改"]
     compiled_patterns = [re.compile(p, re.IGNORECASE) for p in password_expired_patterns]
 
     def build_exec_command():
         cmd_parts = []
         if hasattr(result, 'sanitized_path') and result.sanitized_path:
-            # 有上传包的情况，使用上传包目录
-            safe_path = shlex.quote(result.sanitized_path)
-            cmd_parts.append(f"cd {safe_path}")
+            # 直接使用sanitized_path作为工作目录
+            # upload_package函数已经确保：
+            # - 上传文件时sanitized_path是父目录(/tmp/.sshexec_packages)
+            # - 上传目录时sanitized_path是目标目录(/tmp/.sshexec_packages/目录名)
+            remote_dir = result.sanitized_path
+            cmd_parts.append(f"cd {shlex.quote(remote_dir)}")
         else:
             # 没有上传包的情况，使用/tmp目录
             cmd_parts.append("cd /tmp")
@@ -729,7 +759,7 @@ def cleanup_package(client, result, config):
 
 
 
-def execute_ssh(ip, port, user, pwd, config, command, conn_timeout, cmd_timeout, upload_timeout, mode, script_path, sudo_mode, package, log_base):
+def execute_ssh(ip, port, user, pwd, config, command, conn_timeout, cmd_timeout, upload_timeout, mode, script_path, sudo_mode, package_path, log_base):
     if shutdown_event.is_set():
         result = SSHResult()
         result.error_type = 'user_abort'
@@ -764,7 +794,7 @@ def execute_ssh(ip, port, user, pwd, config, command, conn_timeout, cmd_timeout,
             result.duration = result.end_time - result.start_time
             
             sock.close()
-            log_generator = NodeLogGenerator(ip=ip, ssh_result=result, command=command, package=package, script_path=script_path)
+            log_generator = NodeLogGenerator(ip=ip, ssh_result=result, command=command, package_path=package_path, script_path=script_path)
             log_dir = os.path.join(config.log_base, 'nodelogs', classify_error(result))
             os.makedirs(log_dir, exist_ok=True)
             with open(os.path.join(log_dir, f"{ip}.log"), 'w', encoding='utf-8') as f:
@@ -782,16 +812,16 @@ def execute_ssh(ip, port, user, pwd, config, command, conn_timeout, cmd_timeout,
             banner_timeout=config.conn_timeout
         )
 
-        if package:
+        if package_path:
             result.ssh_ip = ip
             result.ssh_port = port
             result.ssh_user = user
-            upload_success = upload_package(client, package, result, upload_timeout) 
+            upload_success = upload_package(client, package_path, result, upload_timeout) 
             
             if not upload_success:
                 if result.error_type == 'upload_timeout': 
                     result.status = f"文件上传超过{upload_timeout}秒"
-                log_generator = NodeLogGenerator(ip=ip, ssh_result=result, command=command, package=package, script_path=script_path)
+                log_generator = NodeLogGenerator(ip=ip, ssh_result=result, command=command, package_path=package_path, script_path=script_path)
                 log_dir = os.path.join(config.log_base, 'nodelogs', classify_error(result))
                 os.makedirs(log_dir, exist_ok=True)
                 with open(os.path.join(log_dir, f"{ip}.log"), 'w', encoding='utf-8') as f:
@@ -802,7 +832,7 @@ def execute_ssh(ip, port, user, pwd, config, command, conn_timeout, cmd_timeout,
             script_path = os.path.abspath(script_path).replace("\\", "/")
             result.script_path = script_path
             # 修改点1：明确区分工作目录
-            if package and hasattr(result, 'sanitized_path'):
+            if package_path and hasattr(result, 'sanitized_path'):
                 # 有上传包的情况，使用上传包目录
                 command = f"cd {shlex.quote(result.sanitized_path)}; {command}"
             else:
@@ -810,7 +840,7 @@ def execute_ssh(ip, port, user, pwd, config, command, conn_timeout, cmd_timeout,
                 command = f"cd /tmp; {command}"
         else:
             # 修改点2：命令模式同样处理
-            if package and hasattr(result, 'sanitized_path'):
+            if package_path and hasattr(result, 'sanitized_path'):
                 if sudo_mode == "sudo":
                     command = f"sudo bash -c 'cd {shlex.quote(result.sanitized_path)} && {command}'"
                 else:
@@ -822,9 +852,9 @@ def execute_ssh(ip, port, user, pwd, config, command, conn_timeout, cmd_timeout,
         try:
             exit_code = execute_command(
             client, command, mode, sudo_mode, 
-            result, cmd_timeout, traceback  
+            result, cmd_timeout, traceback, config
         )
-            if package:
+            if package_path:
                 try:
                     sftp = client.open_sftp()
                     remote_base = "/tmp/.sshexec_packages"
@@ -865,7 +895,7 @@ def execute_ssh(ip, port, user, pwd, config, command, conn_timeout, cmd_timeout,
                 if result.cleanup_status.get('fail'):
                     result.error_type = 'cleanup_failed'
                     result.status = "临时文件清理失败"
-                    log_generator = NodeLogGenerator(ip=ip, ssh_result=result, command=command, package=package, script_path=script_path)
+                    log_generator = NodeLogGenerator(ip=ip, ssh_result=result, command=command, package_path=package_path, script_path=script_path)
                     log_dir = os.path.join(config.log_base, 'nodelogs', classify_error(result))
                     os.makedirs(log_dir, exist_ok=True)
                     with open(os.path.join(log_dir, f"{ip}.log"), 'w', encoding='utf-8') as f:
@@ -886,7 +916,7 @@ def execute_ssh(ip, port, user, pwd, config, command, conn_timeout, cmd_timeout,
             else:
                 result.error_type = 'ssh_error'
                 result.status = f"SSH传输错误: {str(e)}"
-            log_generator = NodeLogGenerator(ip=ip, ssh_result=result, command=command, package=package, script_path=script_path)
+            log_generator = NodeLogGenerator(ip=ip, ssh_result=result, command=command, package_path=package_path, script_path=script_path)
             log_dir = os.path.join(config.log_base, 'nodelogs', classify_error(result))
             os.makedirs(log_dir, exist_ok=True)
             with open(os.path.join(log_dir, f"{ip}.log"), 'w', encoding='utf-8') as f:
@@ -897,7 +927,7 @@ def execute_ssh(ip, port, user, pwd, config, command, conn_timeout, cmd_timeout,
             result.end_time = datetime.now()  
             result.duration = result.end_time - result.start_time  
 
-            log_generator = NodeLogGenerator(ip=ip, ssh_result=result, command=command, package=package, script_path=script_path)
+            log_generator = NodeLogGenerator(ip=ip, ssh_result=result, command=command, package_path=package_path, script_path=script_path)
             log_dir = os.path.join(config.log_base, 'nodelogs', classify_error(result))
             os.makedirs(log_dir, exist_ok=True)
             with open(os.path.join(log_dir, f"{ip}.log"), 'w', encoding='utf-8') as f:
@@ -1123,7 +1153,7 @@ def classify_error(ssh_result):
     return '其他错误'
 
 
-def process_node(node, config, log_base, result, command, package, script_path):
+def process_node(node, config, log_base, result, command, package_path, script_path):
     try:
         ip, port, user, pwd = node
         conn_timeout, cmd_timeout, upload_timeout = get_timeout_values(f"{config.conn_timeout}-{config.cmd_timeout}-{config.upload_timeout}")  
@@ -1138,7 +1168,7 @@ def process_node(node, config, log_base, result, command, package, script_path):
             mode=config.mode, 
             script_path=config.script_path,
             sudo_mode=config.sudo_mode, 
-            package=config.package,
+            package_path=config.package_path,
             log_base=config.log_base
         )
 
@@ -1146,7 +1176,7 @@ def process_node(node, config, log_base, result, command, package, script_path):
             ip=ip, 
             ssh_result=ssh_result, 
             command=config.command, 
-            package=config.package,
+            package_path=config.package_path,
             script_path=config.script_path  
         )
         
@@ -1159,7 +1189,7 @@ def process_node(node, config, log_base, result, command, package, script_path):
         log_dir = os.path.join(config.log_base, 'nodelogs', category)
         os.makedirs(log_dir, exist_ok=True)
         
-        if config.package and ssh_result.upload_success and not ssh_result.directory_status:
+        if config.package_path and ssh_result.upload_success and not ssh_result.directory_status:
             ssh_result.directory_status = {
                 'path': ssh_result.sanitized_path,
                 'exists': True
@@ -1184,7 +1214,7 @@ def process_node(node, config, log_base, result, command, package, script_path):
         ssh_result.status = f"节点处理异常: {str(e)}"
         
     finally:
-        log_generator = NodeLogGenerator(ip=ip, ssh_result=ssh_result, command=command, package=package, script_path=script_path)
+        log_generator = NodeLogGenerator(ip=ip, ssh_result=ssh_result, command=command, package_path=package_path, script_path=script_path)
         formatted_logs = log_generator.generate_formatted_logs()
         category = classify_error(ssh_result)
         log_dir = os.path.join(config.log_base, 'nodelogs', category)
@@ -1260,41 +1290,21 @@ def validate_args(args, parser, nodes):
                 print(f"\033[93m注意：您选择忽略安全检查继续执行！\033[0m\n")
 
     if args.p:
-        local_package_path = os.path.join(os.getcwd(), 'packages', args.p)
-        if not os.path.exists(local_package_path):
-            parser.error(f"错误: 上传包路径 {local_package_path} 不存在")
-        if not any(os.listdir(local_package_path)):
-            parser.error("错误: 上传包文件夹为空")
+        local_path = os.path.abspath(args.p)
+        if not os.path.exists(local_path):
+            parser.error(f"错误: 上传路径 {local_path} 不存在")
+        
+        if os.path.isfile(local_path) and not os.access(local_path, os.R_OK):
+            parser.error(f"错误: 文件 {local_path} 不可读")
+        
+        if os.path.isdir(local_path) and not any(os.listdir(local_path)):
+            parser.error(f"错误: 上传目录 {local_path} 为空")
+
 
     if args.n < 0 or args.n > 10000:
         parser.error("错误: 线程数必须为 0 - 10000 之间的整数")
     args.n = min(args.n, len(nodes)) or len(nodes)
     args.n = max(1, args.n)
-
-
-    if args.m == 'direct' and args.p:
-        if platform.system() == 'Linux':
-            local_package_path = os.path.join(os.getcwd(), 'packages', args.p)
-            has_root_file = False
-            for root, _, files in os.walk(local_package_path):
-                for file in files:
-                    file_path = os.path.join(root, file)
-                    if os.stat(file_path).st_uid == 0:
-                        has_root_file = True
-                        break
-                if has_root_file:
-                    break
-            if has_root_file:
-                print(COLOR_RED + "\n 安全警告：检测到上传包中含有ROOT权限文件！\n"
-                    "上传后无法自动删除，存在临时数据残留风险！" + COLOR_RESET)
-                print("请检查以下文件：")
-                for root, _, files in os.walk(local_package_path):
-                    for file in files:
-                        file_path = os.path.join(root, file)
-                        if os.stat(file_path).st_uid == 0:
-                            print(f"  {file_path}")
-                sys.exit(1)
-
     return args
 
 def check_for_dangerous_patterns(content):
@@ -1373,16 +1383,21 @@ def show_config(args, node_count):
 
     if args.p:
         print()
-        print(f"{COLOR_YELLOW}上传文件包结构：{COLOR_RESET}")
+        print(f"{COLOR_YELLOW}上传文件/目录结构：{COLOR_RESET}")
         print("=" * 40)
-        local_package_path = os.path.join(os.getcwd(), 'packages', args.p)
-        for root, dirs, files in os.walk(local_package_path):
-            level = root[len(local_package_path):].count(os.sep)
-            indent = '│   ' * level
-            print(f"{indent}├─{os.path.basename(root)}/")
-            sub_indent = '│   ' * (level + 1)
-            for f in files:
-                print(f"{sub_indent}├─ {f}")
+        local_path = os.path.abspath(args.p)
+        
+        if os.path.isfile(local_path):
+            print(f"├─ {os.path.basename(local_path)} (文件)")
+        else:
+            for root, dirs, files in os.walk(local_path):
+                level = root[len(local_path):].count(os.sep)
+                indent = '│   ' * level
+                print(f"{indent}├─{os.path.basename(root)}/")
+                sub_indent = '│   ' * (level + 1)
+                for f in files:
+                    print(f"{sub_indent}├─ {f}")
+
 
     print("=" * 40)
 
@@ -1467,25 +1482,35 @@ def package_latest_history():
         print("错误: 未找到可用的打包工具 (zipfile/tarfile)")
         
 def save_resources(log_base, args):
-
+    """保存使用的资源文件到日志目录"""
     resources_path = os.path.join(log_base, 'resources')
     os.makedirs(resources_path, exist_ok=True)
     
-
+    # 保存节点文件
     shutil.copy(args.f, os.path.join(resources_path, os.path.basename(args.f)))
     
-
+    # 保存脚本文件
     if args.s:
         script_filename = os.path.basename(args.s)
         shutil.copy(args.s, os.path.join(resources_path, script_filename))
     
-
+    # 保存上传的文件/目录
     if args.p:
-        package_dir = os.path.join('packages', args.p)
-        dest_package_dir = os.path.join(resources_path, args.p)
-        if os.path.exists(dest_package_dir):
-            shutil.rmtree(dest_package_dir)
-        shutil.copytree(package_dir, dest_package_dir)
+        source_path = os.path.abspath(args.p)
+        dest_path = os.path.join(resources_path, os.path.basename(source_path.rstrip(os.sep)))
+        
+        if os.path.exists(dest_path):
+            if os.path.isfile(dest_path):
+                os.remove(dest_path)
+            else:
+                shutil.rmtree(dest_path)
+                
+        if os.path.isfile(source_path):
+            shutil.copy(source_path, dest_path)
+        else:
+            shutil.copytree(source_path, dest_path)
+
+
 
 def get_timeout_values(timeout_str):
     try:
@@ -1610,6 +1635,7 @@ def main():
         result.command = args.c if args.mode == 'cmd' else args.s
         result.mode = args.mode
         result.sudo_mode = args.m
+
         result.p = args.p
         result.command_line = ' '.join(sys.argv)
 
@@ -1647,16 +1673,17 @@ def main():
             mode=args.mode,
             script_path=args.s.replace("\\", "/") if args.s else None,
             sudo_mode=args.m,
-            package=args.p,
+            package_path=args.p if args.p else None,
             log_base=log_base
         )
+
         if args.p:
             if len(nodes) > 20:  # 节点数大于20时启用裂变传输
                 from core.sshexec_upload import FissionTransmission
                 print(f"{COLOR_CYAN}检测到大量节点({len(nodes)}个)，启用裂变传输模式{COLOR_RESET}")
                 ft = FissionTransmission(
                     nodes=nodes,
-                    package_path=os.path.join("packages", args.p),
+                    package_path=os.path.abspath(args.p),  # 直接使用绝对路径
                     conn_timeout=conn_timeout,
                     upload_timeout=upload_timeout
                 )
@@ -1678,16 +1705,16 @@ def main():
             if shutil.which('rsync'):
                 print(f"检测到rsync工具，将使用{COLOR_GREEN}rsync{COLOR_RESET}进行高效文件上传")
                 config.upload_method = 'rsync'
-                config.remote_base = "/tmp/.sshexec_packages"  # 需要添加这行
-
+                config.remote_base = "/tmp/.sshexec_packages"
             else:
                 print(f"未检测到rsync工具，将使用{COLOR_YELLOW}sftp{COLOR_RESET}进行文件上传")
                 config.upload_method = 'sftp'
-                config.remote_base = "/tmp/.sshexec_packages"  # 需要添加这行
+                config.remote_base = "/tmp/.sshexec_packages"
 
         else:
             config.upload_method = None
-            
+
+
         max_workers = args.n if args.n > 0 else len(nodes)
         max_workers = min(max_workers, len(nodes))
         result.start_time = global_start_time
@@ -1701,7 +1728,7 @@ def main():
                     future = executor.submit(
                         process_node, node, config, log_base, 
                         result, config.command,
-                        config.package, config.script_path
+                        config.package_path, config.script_path
                     )
                     futures[future] = node
                     future.add_done_callback(lambda f: shutdown_event.is_set() and f.cancel())
@@ -1723,7 +1750,7 @@ def main():
                             ip=node[0], 
                             ssh_result=result_log, 
                             command=config.command, 
-                            package=config.package,
+                            package_path=config.package_path,
                             script_path=config.script_path
                         )
                         fallback_log = log_generator.generate_formatted_logs()

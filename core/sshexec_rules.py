@@ -3,7 +3,8 @@
 DANGEROUS_PATTERNS = [
     {'name': '强制删除命令', 'regex': r'\brm\s+(-(r\s+f|f\s+r)|-rf|--no-preserve-root)\s+/(etc|bin|lib|usr|var|sys)(/|\b|$)', 'risk_level': 'critical'},
     {'name': '系统目录删除命令', 'regex': r'^\s*rm\s+(-rf\s+|--recursive\s+).*?/(etc|bin|lib|usr|var)(/|$|\s)', 'risk_level': 'critical'},
-    {'name': '递归删除命令', 'regex': r'\brm\s+(-(r\s+f|f\s+r)|-rf|--no-preserve-root)\s', 'risk_level': 'critical'},
+  # {'name': '递归删除命令', 'regex': r'\brm\s+(-(r\s+f|f\s+r)|-rf|--no-preserve-root)\s', 'risk_level': 'critical'},
+    {'name': '递归删除命令', 'regex': r'\brm\s+(-(r\s+f|f\s+r)|-rf|--no-preserve-root)\b', 'risk_level': 'critical'},
     {'name': '磁盘覆盖命令', 'regex': r'\bdd\s+.*(if=/dev/.*\bof=/dev/)|(of=/dev/.*\bif=/dev/)', 'risk_level': 'critical'},
     {'name': '磁盘格式化命令', 'regex': r'\bmkfs\.(ext4|xfs|btrfs)\s+/dev/(sd[a-z]|nvme)', 'risk_level': 'critical'},
     {'name': '分区操作命令', 'regex': r'\bfdisk\s+/dev/(sd[a-z]|nvme)', 'risk_level': 'high'},

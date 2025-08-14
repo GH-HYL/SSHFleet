@@ -7,6 +7,7 @@ import socket
 import threading
 import traceback
 import base64
+from typing import Optional
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
 from core.sshexec_config import (DEFAULT_IP_PORT, DEFAULT_USER, DEFAULT_PASSWORD, DEFAULT_CONN_TIMEOUT, DOWNLOAD_TIMEOUT)
@@ -23,7 +24,7 @@ class DownloadResult:
         self.end_time = None
         self.duration = None
         self.success = False
-        self.error_type = None
+        self.error_type: Optional[str] = None
         self.status = ""
         self.files_downloaded = []
         self.files_failed = []
