@@ -109,10 +109,7 @@ class ExecutionResult:
         self.mode = ""
         self.sudo_mode = "direct"
         self.p = None  # 上传文件路径
-        # self.command_line = ""  # 完整命令行
-        # self.upload_success = False  # 上传是否成功
-        # self.remote_base = ""  # 远程基础路径
-        # self.upload_method = None  # 上传方法
+
 
 class NodeLogGenerator:
     PHASE_TEMPLATES = {
@@ -133,10 +130,7 @@ class NodeLogGenerator:
             'method': {"msg": "[上传方式] {method}"}, 
             'uploading': {"msg": "[文件上传] 正在上传文件：{local} → {remote}"},
             'timeout': {"msg": "[上传超时] 超过{timeout}秒未完成"}, 
-            'success': {"msg": "[文件上传] 文件上传成功"},
-            'verify': {"msg": "[文件验证] 远程文件存在确认：{path}"},
-            'missing': {"msg": "[文件验证] 缺失文件：{path}"},
-            'verified': {"msg": "[文件验证] 远程文件存在确认：{path}"}
+            'success': {"msg": "[文件上传] 文件上传成功"}
         },
         'execution': {
             'prepare': {"msg": "[命令执行] 执行脚本：{script}"},
@@ -147,8 +141,8 @@ class NodeLogGenerator:
         },
         'cleanup': {
             'start': {"msg": "[清理操作] 开始删除远程目录：{path}"},
-            'success': {"msg": "[清理操作] 远程目录已删除：{path}"},
-            'fail': {"msg": "[清理操作] 删除失败：{error}"}
+            'success': {"msg": "[清理操作] 远程目录已删除"},
+            'fail': {"msg": "[清理操作] 删除失败"}
         },
         'closure': {
             'complete': {"msg": "[连接关闭] 已完成对 {ip} 的处理"}
@@ -266,13 +260,6 @@ class NodeLogGenerator:
                     entry = entry_type['msg'].format(**transfer)
                 elif transfer['status'] == 'success':
                     entry_type = self.PHASE_TEMPLATES['file_transfer']['success']
-                    entry = entry_type['msg'].format(**transfer)
-                elif transfer['status'] == 'missing':
-                    entry_type = self.PHASE_TEMPLATES['file_transfer']['missing']
-                    entry = entry_type['msg'].format(**transfer)
-                    self.error_type = 'ssh_error'
-                elif transfer['status'] == 'verified':
-                    entry_type = self.PHASE_TEMPLATES['file_transfer']['verified']
                     entry = entry_type['msg'].format(**transfer)
                 else:
                     continue
@@ -416,13 +403,6 @@ def upload_files(sftp, local_path, remote_path, result, upload_timeout, upload_m
                             raise
                     result.file_transfers.append({'status': 'success','local': local_item,'remote': remote_item})
     
-                    try:
-                        sftp.stat(remote_item)
-                        result.file_transfers.append({'status': 'verified','path': remote_item})
-                    except Exception as e:
-                        result.file_transfers.append({'status': 'missing','path': remote_item,'error': str(e)})
-                        print(f"文件验证失败: {remote_item}, 错误信息: {str(e)}")
-                        raise
                 elif os.path.isdir(local_item):
                     ensure_remote_dir_exists(sftp, remote_item, result)
                     upload_files(sftp, local_item, remote_item, result, upload_timeout)  

@@ -54,7 +54,7 @@ def parse_args():
     return parser, args
 
 
-def execute_script_via_upload(ssh_client, script_path, sudo_mode, debug=DEBUG_MODE):
+def execute_script_via_upload(ssh_client, script_path, sudo_mode, config, debug=DEBUG_MODE):
     """通过上传脚本文件执行"""
     import tempfile
     import stat
