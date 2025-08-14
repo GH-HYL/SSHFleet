@@ -94,11 +94,17 @@ def execute_script_via_upload(ssh_client, script_path, sudo_mode, debug=DEBUG_MO
         if debug:
             print(f"[DEBUG] 使用上传脚本方式执行，路径: {remote_script_path}")
         
-        # 执行脚本
-        if sudo_mode == "sudo":
-            cmd = f"cd {remote_base} && sudo {interpreter} {remote_script_path}"  # 修改点2：改为remote_base
+        # 只有在有-p参数时才cd
+        if hasattr(config, 'package_path') and config.package_path:
+            if sudo_mode == "sudo":
+                cmd = f"cd /tmp/.sshexec_packages && sudo {interpreter} {remote_script_path}"
+            else:
+                cmd = f"cd /tmp/.sshexec_packages && {interpreter} {remote_script_path}"
         else:
-            cmd = f"cd {remote_base} && {interpreter} {remote_script_path}"
+            if sudo_mode == "sudo":
+                cmd = f"sudo {interpreter} {remote_script_path}"
+            else:
+                cmd = f"{interpreter} {remote_script_path}"
             
         return cmd, None
     

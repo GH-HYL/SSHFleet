@@ -293,18 +293,26 @@ class NodeLogGenerator:
 
     def _add_execution_prepare_log(self):
         try:
-            if self.package_path:
-                entry = f"[命令执行] 切换到上传目录 {self.result.sanitized_path} 后执行：{self.command}"
-            elif self.script_path:
-                entry_type = self.PHASE_TEMPLATES['execution']['prepare']
-                script_name = os.path.basename(self.script_path)
-                entry = entry_type['msg'].format(script=script_name)
-            elif self.command:
-                entry = f"[命令执行] {self.command}"
+            # 根据是否有-p参数显示不同的命令
+            if hasattr(self, 'package_path') and self.package_path:
+                if self.command:
+                    entry = f"[命令执行] cd /tmp/.sshexec_packages && {self.command}"
+                elif self.script_path:
+                    entry_type = self.PHASE_TEMPLATES['execution']['prepare']
+                    script_name = os.path.basename(self.script_path)
+                    entry = entry_type['msg'].format(script=script_name)
+                else:
+                    entry = "[命令执行] cd /tmp/.sshexec_packages"
             else:
-                entry_type = self.PHASE_TEMPLATES['execution']['prepare']
-                entry = entry_type['msg'].format(script="未知脚本")
-
+                if self.command:
+                    entry = f"[命令执行] {self.command}"
+                elif self.script_path:
+                    entry_type = self.PHASE_TEMPLATES['execution']['prepare']
+                    script_name = os.path.basename(self.script_path)
+                    entry = entry_type['msg'].format(script=script_name)
+                else:
+                    entry = "[命令执行]"
+                    
             self.log_buffer.append(f"【{self.ip}】{entry}")
         except Exception as e:
             error_msg = f"日志生成异常: {str(e)}"
@@ -611,16 +619,10 @@ def execute_command(client, command, mode, sudo_mode, result, timeout, traceback
 
     def build_exec_command():
         cmd_parts = []
-        if hasattr(result, 'sanitized_path') and result.sanitized_path:
-            # 直接使用sanitized_path作为工作目录
-            # upload_package函数已经确保：
-            # - 上传文件时sanitized_path是父目录(/tmp/.sshexec_packages)
-            # - 上传目录时sanitized_path是目标目录(/tmp/.sshexec_packages/目录名)
-            remote_dir = result.sanitized_path
-            cmd_parts.append(f"cd {shlex.quote(remote_dir)}")
-        else:
-            # 没有上传包的情况，使用/tmp目录
-            cmd_parts.append("cd /tmp")
+        
+        # 只有在有-p参数时才cd到工作目录
+        if hasattr(config, 'package_path') and config.package_path:
+            cmd_parts.append("cd /tmp/.sshexec_packages")
             
         exec_prefix = "sudo " if sudo_mode == "sudo" else ""
         if mode == "s":
@@ -831,22 +833,20 @@ def execute_ssh(ip, port, user, pwd, config, command, conn_timeout, cmd_timeout,
         if mode == "s":
             script_path = os.path.abspath(script_path).replace("\\", "/")
             result.script_path = script_path
-            # 修改点1：明确区分工作目录
-            if package_path and hasattr(result, 'sanitized_path'):
-                # 有上传包的情况，使用上传包目录
-                command = f"cd {shlex.quote(result.sanitized_path)}; {command}"
+            # 只有在有-p参数时才cd
+            if hasattr(config, 'package_path') and config.package_path:
+                command = f"cd /tmp/.sshexec_packages && {command}"
             else:
-                # 没有上传包的情况，使用/tmp目录
-                command = f"cd /tmp; {command}"
+                command = command
         else:
-            # 修改点2：命令模式同样处理
-            if package_path and hasattr(result, 'sanitized_path'):
+            # 只有在有-p参数时才cd
+            if hasattr(config, 'package_path') and config.package_path:
                 if sudo_mode == "sudo":
-                    command = f"sudo bash -c 'cd {shlex.quote(result.sanitized_path)} && {command}'"
+                    command = f"sudo bash -c 'cd /tmp/.sshexec_packages && {command}'"
                 else:
-                    command = f"cd {shlex.quote(result.sanitized_path)}; {command}"
+                    command = f"cd /tmp/.sshexec_packages && {command}"
             else:
-                command = f"cd /tmp; {command}"
+                command = command
         
 
         try:
@@ -1384,6 +1384,7 @@ def show_config(args, node_count):
     if args.p:
         print()
         print(f"{COLOR_YELLOW}上传文件/目录结构：{COLOR_RESET}")
+
         print("=" * 40)
         local_path = os.path.abspath(args.p)
         
@@ -1398,9 +1399,13 @@ def show_config(args, node_count):
                 for f in files:
                     print(f"{sub_indent}├─ {f}")
 
-
     print("=" * 40)
 
+    if args.p:
+        if shutil.which('rsync'):
+            print(f"{COLOR_GREEN}检测到rsync工具，将使用rsync进行高效文件上传{COLOR_RESET}")
+        else:
+            print(f"{COLOR_YELLOW}未检测到rsync工具，将使用sftp进行文件上传{COLOR_RESET}")
 
 
 def print_security_warnings(e, mode='script'):
@@ -1643,7 +1648,15 @@ def main():
         log_base = os.path.join('historys', timestamp)
         os.makedirs(os.path.join(log_base, 'nodelogs'), exist_ok=True)
 
-        
+        # if shutil.which('rsync'):
+        #     print(f"检测到rsync工具，将使用{COLOR_GREEN}rsync{COLOR_RESET}进行高效文件上传")
+        #     config.upload_method = 'rsync'
+        #     config.remote_base = "/tmp/.sshexec_packages"
+        # else:
+        #     print(f"未检测到rsync工具，将使用{COLOR_YELLOW}sftp{COLOR_RESET}进行文件上传")
+        #     config.upload_method = 'sftp'
+        #     config.remote_base = "/tmp/.sshexec_packages"
+
         if not args.disinteractive:
             show_config(args, len(nodes))
             try:
@@ -1678,7 +1691,7 @@ def main():
         )
 
         if args.p:
-            if len(nodes) > 20:  # 节点数大于20时启用裂变传输
+            if len(nodes) > 5:  # 节点数大于5时启用裂变传输
                 from core.sshexec_upload import FissionTransmission
                 print(f"{COLOR_CYAN}检测到大量节点({len(nodes)}个)，启用裂变传输模式{COLOR_RESET}")
                 ft = FissionTransmission(
@@ -1703,11 +1716,11 @@ def main():
                 print(f"{COLOR_CYAN}节点数较少({len(nodes)}个)，使用传统传输模式{COLOR_RESET}")
                 
             if shutil.which('rsync'):
-                print(f"检测到rsync工具，将使用{COLOR_GREEN}rsync{COLOR_RESET}进行高效文件上传")
+                # print(f"检测到rsync工具，将使用{COLOR_GREEN}rsync{COLOR_RESET}进行高效文件上传")
                 config.upload_method = 'rsync'
                 config.remote_base = "/tmp/.sshexec_packages"
             else:
-                print(f"未检测到rsync工具，将使用{COLOR_YELLOW}sftp{COLOR_RESET}进行文件上传")
+                # print(f"未检测到rsync工具，将使用{COLOR_YELLOW}sftp{COLOR_RESET}进行文件上传")
                 config.upload_method = 'sftp'
                 config.remote_base = "/tmp/.sshexec_packages"
 
