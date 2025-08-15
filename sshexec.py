@@ -393,7 +393,7 @@ def upload_files(sftp, local_path, remote_path, result, upload_timeout, upload_m
                             pass  
                         sftp.put(local_item, remote_item, callback=upload_callback) 
                     except Exception as e:
-                        if "No space left on device" in str(e):
+                        if "No space left on device" in str(e) or "size mismatch" in str(e):
                             result.error_type = 'disk_full'
                             result.status = f"磁盘空间不足: {str(e)}"
                             result.file_transfers.append({'status': 'fail','error': str(e)})
@@ -414,7 +414,7 @@ def upload_files(sftp, local_path, remote_path, result, upload_timeout, upload_m
     except Exception as e:
         if result.error_type != 'disk_full':
             result.file_transfers.append({'status': 'fail','error': str(e)})
-            print(f"文件上传失败: {local_path} -> {remote_path}, 错误信息: {str(e)}")
+            print(f"[ERROR]文件上传失败: {local_path} -> {remote_path}, 错误信息: {str(e)}")
         raise
 
 
@@ -521,13 +521,11 @@ def upload_package(client, package_path, result, upload_timeout):
                     'local': local_path,
                     'remote': remote_path
                 })
-            except Exception as e:
-                result.file_transfers.append({
-                    'status': 'fail',
-                    'local': local_path,
-                    'remote': remote_path,
-                    'error': str(e)
-                })
+            except IOError as e:
+                if "No space left on device" in str(e) or "size mismatch" in str(e):
+                    result.error_type = 'disk_full'
+                    result.status = "磁盘空间不足，将尝试编码方式执行"
+                    return False
                 raise
         
         # 如果是目录，递归上传
@@ -578,13 +576,8 @@ def upload_package(client, package_path, result, upload_timeout):
         result.status = str(e)
         return False
     except Exception as e:
-        if result.error_type != 'disk_full':
-            result.file_transfers.append({
-                'status': 'fail',
-                'error': str(e)
-            })
-            print(f"文件上传失败: {local_path} -> {remote_path}, 错误信息: {str(e)}")
-        raise
+        if result.error_type == 'disk_full':
+            return False
     finally:
         sftp.close()
 
@@ -799,7 +792,21 @@ def execute_ssh(ip, port, user, pwd, config, command, conn_timeout, cmd_timeout,
             result.ssh_port = port
             result.ssh_user = user
             upload_success = upload_package(client, package_path, result, upload_timeout) 
-            
+
+
+            if not upload_success and result.error_type == 'disk_full':
+                # 磁盘空间不足，尝试编码执行
+                with open(script_path, 'r', encoding='utf-8') as f:
+                    script_content = f.read()
+                import base64
+                encoded_content = base64.b64encode(script_content.encode('utf-8')).decode('utf-8')
+                interpreter = "bash" if script_path.endswith('.sh') else "python"
+                if sudo_mode == "sudo":
+                    command = f"echo '{encoded_content}' | base64 -d | sudo {interpreter} -"
+                else:
+                    command = f"echo '{encoded_content}' | base64 -d | {interpreter} -"
+                result.disk_full_fallback = True  # 标记使用了编码回退
+
             if not upload_success:
                 if result.error_type == 'upload_timeout': 
                     result.status = f"文件上传超过{upload_timeout}秒"
@@ -939,6 +946,12 @@ def execute_ssh(ip, port, user, pwd, config, command, conn_timeout, cmd_timeout,
 
     finally:
         try:
+
+            if client and hasattr(result, 'disk_full_fallback') and result.disk_full_fallback:
+                # 如果使用了编码回退，清理可能上传的部分文件
+                cleanup_cmd = "rm -rf /tmp/.sshexec_packages"
+                stdin, stdout, stderr = client.exec_command(cleanup_cmd)
+                
             if client:
                 with active_ssh_lock:  
                     if client in active_ssh_clients:

@@ -2,7 +2,7 @@
 import sys
 import os
 import re
-from core.sshexec_config import ( DEBUG_MODE )
+
 
 
 def parse_args():
@@ -53,8 +53,7 @@ def parse_args():
             parser.error("错误: 远程路径必须是绝对路径(以/开头)")
     return parser, args
 
-
-def execute_script_via_upload(ssh_client, script_path, sudo_mode, config, debug=DEBUG_MODE):
+def execute_script_via_upload(ssh_client, script_path, sudo_mode, config):
     """通过上传脚本文件执行"""
     import tempfile
     import stat
@@ -72,7 +71,7 @@ def execute_script_via_upload(ssh_client, script_path, sudo_mode, config, debug=
         script_content = f.read()
     
     # 修改为上传到/tmp目录
-    remote_base = "/tmp/.sshexec_packages"  # 修改点1：改为/tmp目录
+    remote_base = "/tmp/.sshexec_packages"
     remote_script_path = os.path.join(remote_base, os.path.basename(script_path))
     
     try:
@@ -88,11 +87,20 @@ def execute_script_via_upload(ssh_client, script_path, sudo_mode, config, debug=
                     sftp.put(tmp.name, remote_script_path)
                     # 设置可执行权限
                     sftp.chmod(remote_script_path, stat.S_IRWXU)
+                except IOError as e:
+                    if "No space left on device" in str(e):
+                        # 磁盘空间不足，改用base64编码方式执行
+                        import base64
+                        encoded_content = base64.b64encode(script_content.encode('utf-8')).decode('utf-8')
+                        if sudo_mode == "sudo":
+                            cmd = f"echo '{encoded_content}' | base64 -d | sudo {interpreter} -"
+                        else:
+                            cmd = f"echo '{encoded_content}' | base64 -d | {interpreter} -"
+                        return cmd, None
+                    raise
                 finally:
                     os.unlink(tmp.name)
         
-        if debug:
-            print(f"[DEBUG] 使用上传脚本方式执行，路径: {remote_script_path}")
         
         # 只有在有-p参数时才cd
         if hasattr(config, 'package_path') and config.package_path:
@@ -108,68 +116,10 @@ def execute_script_via_upload(ssh_client, script_path, sudo_mode, config, debug=
             
         return cmd, None
     
-    except IOError as e:
-        print (f"[ERROR] 上传脚本失败，故障信息为: {str(e)}")
-        if "No space left on device" in str(e):
-            # 磁盘空间不足，尝试内存
-            return execute_script_via_memory(ssh_client, script_content, interpreter, remote_base, sudo_mode, debug)  # 修改点3
-        raise
-
-
-
-def execute_script_via_memory(ssh_client, script_content, interpreter, home_dir, sudo_mode, debug=False):
-    """通过内存(/dev/shm)执行脚本"""
-    import tempfile
-    import psutil
-
-    # 检查内存使用率
-    mem = psutil.virtual_memory()
-    if mem.percent >= 95:
-        if debug:
-            print("[DEBUG] 内存使用率过高({}%)，无法使用内存执行".format(mem.percent))
-        return None, "memory_full，无法使用内存执行上传脚本"
-    
-    remote_script_path = "/dev/shm/sshexec_temp_script_{}".format(os.getpid())
-    
-    try:
-        # 上传到内存文件系统
-        with ssh_client.open_sftp() as sftp:
-            with tempfile.NamedTemporaryFile(delete=False) as tmp:
-                tmp.write(script_content.encode('utf-8'))
-                tmp.close()
-                try:
-                    sftp.put(tmp.name, remote_script_path)
-                finally:
-                    os.unlink(tmp.name)
-        
-        if debug:
-            print(f"[DEBUG] 使用内存执行方式，路径: {remote_script_path}")
-        
-        # 执行脚本
-        if sudo_mode == "sudo":
-            cmd = "cd {} && sudo {} {}".format(home_dir, interpreter, remote_script_path)
-        else:
-            cmd = "cd {} && {} {}".format(home_dir, interpreter, remote_script_path)
-            
-        return cmd, None
-    
     except Exception as e:
-        print(f"[ERROR] 内存执行失败，故障信息为: {str(e)}")
+        print(f"[ERROR] 上传脚本执行失败，故障信息为: {str(e)}")
         return None, str(e)
 
-def execute_script_fallback(script_path, debug=False):
-    """回退到原始方式（脚本内容转换）"""
-    with open(script_path, 'r', encoding='utf-8') as f:
-        script_content = f.read()
-    
-    # 这里是原来的脚本转换逻辑
-    escaped_content = script_content.replace('"', '\\"').replace('$', '\\$')
-    cmd = 'echo "{}" | bash'.format(escaped_content)
-    
-    if debug:
-        print("[DEBUG] 使用回退方式执行（脚本内容转换）")
-    
-    return cmd
 
 def read_nodes(csv_path):
     from core.sshexec_config import DEFAULT_IP_PORT, DEFAULT_USER, DEFAULT_PASSWORD
