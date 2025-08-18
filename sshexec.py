@@ -17,10 +17,8 @@ import io
 import platform
 import posixpath
 import re
-import zipfile
 import tarfile
 import shlex
-import hashlib
 import socket
 import time
 import traceback
@@ -34,12 +32,14 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
 sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
 
 # 导入配置和规则
-from core.sshexec_config import ( TOOL_NAME, DEFAULT_SUDO_MODE, DEFAULT_CONN_TIMEOUT, DEFAULT_CMD_TIMEOUT, DEFAULT_UPLOAD_TIMEOUT, CLEANUP_TIMEOUT, DEFAULT_CONCURRENT,DOWNLOAD_TIMEOUT)
+from core.sshexec_config import ( TOOL_NAME, DEFAULT_SUDO_MODE, DEFAULT_TIMEOUT_CONNECT, DEFAULT_TIMEOUT_CMD, DEFAULT_TIMEOUT_UPLOAD, DEFAULT_TIMEOUT_CLEANUP, DEFAULT_DOWNLOAD_NUMBERS,DEFAULT_TIMEOUT_DOWNLOAD)
 
 from core.sshexec_rules import ( DANGEROUS_PATTERNS)
 
 # 导入函数
-from core.sshexec_utils import check_dependencies
+from core.sshexec_check import check_configs
+from core.sshexec_check import check_dependencies
+
 from core.sshexec_utils import create_latest_log_symlink
 from core.sshexec_utils import rename_nodelog_folders
 from core.sshexec_utils import convert_combined_log_to_xlsx
@@ -63,8 +63,8 @@ ssh_connection_lock = threading.Lock()
 
 
 class Config:
-    def __init__(self, command='', conn_timeout=DEFAULT_CONN_TIMEOUT, 
-                 cmd_timeout=DEFAULT_CMD_TIMEOUT, upload_timeout=DEFAULT_UPLOAD_TIMEOUT, 
+    def __init__(self, command='', conn_timeout=DEFAULT_TIMEOUT_CONNECT, 
+                 cmd_timeout=DEFAULT_TIMEOUT_CMD, upload_timeout=DEFAULT_TIMEOUT_UPLOAD, 
                  mode='cmd', script_path=None, sudo_mode=DEFAULT_SUDO_MODE,
                  package_path=None, log_base=''):
         self.command = command
@@ -431,60 +431,6 @@ def ensure_remote_dir_exists(sftp, remote_dir, result):
         result.directory_status = {'path': remote_dir, 'created': True}
     return result
 
-def remove_dir(sftp, path, result):
-    result.cleanup_status = {'path': path,'start': True,'files': [],'dirs': []}
-    def fix_permissions(sftp, path):
-        try:
-            sftp.chmod(path, 0o755) 
-        except Exception as e:
-            print(f"权限修正失败: {path} - {str(e)}")
-
-    try:
-        for item in sftp.listdir(path):
-            itempath = posixpath.join(path, item)
-            if sftp.stat(itempath).st_mode & 0o40000: 
-                remove_dir(sftp, itempath, result)
-                fix_permissions(sftp, itempath) 
-            else:
-                fix_permissions(sftp, itempath)  
-                try:
-                    sftp.remove(itempath)
-                    result.cleanup_status['files'].append(itempath)
-                except Exception as e:
-                    error_msg = f"文件删除失败: {itempath} - {str(e)}"
-                    print(error_msg)
-                    result.cleanup_status['files'].append({
-                        'path': itempath,
-                        'error': error_msg
-                    })
-
-        try:
-            sftp.rmdir(path)
-            result.cleanup_status['dirs'].append(path)
-        except Exception as e:
-            error_msg = f"目录删除失败: {path} - {str(e)}"
-            print(error_msg)
-            result.cleanup_status['dirs'].append({
-                'path': path,
-                'error': error_msg
-            })
-
-        try:
-            sftp.stat(path)
-            raise Exception(f"目录 {path} 仍然存在")
-        except FileNotFoundError:
-            result.cleanup_status['verify'] = True
-        except Exception as e:
-            result.cleanup_status['verify_fail'] = str(e)
-            print(f"目录删除验证失败: {path}, 错误信息: {str(e)}")
-            raise
-
-    except Exception as e:
-        error_msg = f"目录删除过程中发生未知错误: {str(e)}"
-        print(error_msg)
-        result.cleanup_status['unknown_error'] = error_msg
-        raise
-
 
 
 def upload_package(client, package_path, result, upload_timeout):
@@ -691,48 +637,6 @@ def execute_command(client, command, mode, sudo_mode, result, timeout, traceback
         return -1
 
 
-def cleanup_package(client, result, config):
-
-    try:
-        sftp = client.open_sftp()
-        remote_base = "/tmp/.sshexec_packages"
-        
-        result.cleanup_status = {
-            'path': remote_base,
-            'start': True
-        }
-        
-        if config.sudo_mode == 'sudo':
-            cleanup_cmd = f"sudo rm -rf {shlex.quote(remote_base)}" 
-        else:
-            cleanup_cmd = f"rm -rf {shlex.quote(remote_base)}"
-        
-        stdin, stdout, stderr = client.exec_command(cleanup_cmd, timeout=CLEANUP_TIMEOUT)
-        exit_code = stdout.channel.recv_exit_status()
-        
-        if exit_code == 0:
-            try:
-                sftp.stat(remote_base)
-                result.cleanup_status['error'] = "目录仍然存在"
-                result.cleanup_status['fail'] = True
-            except FileNotFoundError:
-                result.cleanup_status['success'] = True
-            except Exception as e:
-                result.cleanup_status['error'] = str(e)
-                result.cleanup_status['fail'] = True
-        else:
-            error_msg = stderr.read().decode().strip()
-            result.cleanup_status['error'] = f"退出码 {exit_code}: {error_msg}"
-            result.cleanup_status['fail'] = True
-        
-        sftp.close()
-        return result.cleanup_status.get('success', False)
-    except Exception as e:
-        result.cleanup_status['error'] = str(e)
-        result.cleanup_status['fail'] = True
-        return False
-
-
 
 def execute_ssh(ip, port, user, pwd, config, command, conn_timeout, cmd_timeout, upload_timeout, mode, script_path, sudo_mode, package_path, log_base):
     if shutdown_event.is_set():
@@ -856,7 +760,7 @@ def execute_ssh(ip, port, user, pwd, config, command, conn_timeout, cmd_timeout,
                     else:
                         cleanup_cmd = f"rm -rf {shlex.quote(remote_base)}"
                     
-                    stdin, stdout, stderr = client.exec_command(cleanup_cmd, timeout=CLEANUP_TIMEOUT)
+                    stdin, stdout, stderr = client.exec_command(cleanup_cmd, timeout=DEFAULT_TIMEOUT_CLEANUP)
                     exit_code = stdout.channel.recv_exit_status()
                     
                     if exit_code == 0:
@@ -1036,7 +940,7 @@ def save_results(log_base, result, total, conn_timeout, cmd_timeout, upload_time
             command_parts.append(f"-m {args.m}")
         if args.n != 0:  
             command_parts.append(f"-n {args.n}")
-        if args.t != f"{DEFAULT_CONN_TIMEOUT}-{DEFAULT_CMD_TIMEOUT}":
+        if args.t != f"{DEFAULT_TIMEOUT_CONNECT}-{DEFAULT_TIMEOUT_CMD}":
             command_parts.append(f"-t {args.t}")
         if args.p:
             command_parts.append(f"-p {args.p}")
@@ -1421,64 +1325,8 @@ def print_security_warnings(e, mode='script'):
     print(f"   - 关键服务不可用{COLOR_RESET}")
 
 
-def package_latest_history():
-    history_dir = 'historys'
-    if not os.path.isdir(history_dir):
-        print("错误: 历史记录目录 (historys) 不存在")
-        return
-
-
-    log_dirs = [d for d in os.listdir(history_dir) if os.path.isdir(os.path.join(history_dir, d))]
-    
-    if not log_dirs:
-        print("错误: 历史记录目录中没有日志文件夹")
-        return
-    log_dirs.sort(reverse=True, key=lambda x: x.replace('_', ''))  
-    latest_log_dir = log_dirs[0]
-
-
-    current_dir = os.getcwd()
-    package_name = f"log-{latest_log_dir}"
-    zip_path = os.path.join(current_dir, f"{package_name}.zip")
-    tar_path = os.path.join(current_dir, f"{package_name}.tar")
-
-
-    zip_pattern = re.compile(r'log-\d{8}_\d{6}\.zip') 
-    existing_zip_files = [f for f in os.listdir(current_dir) if zip_pattern.match(f)]
-    for f in existing_zip_files:
-        file_path = os.path.join(current_dir, f)
-        os.remove(file_path)
-        print(f"提示: 已删除旧打包文件 {f}")
-
-    success = False
-    if not success:
-        try:
-            with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_STORED) as zipf:
-                source_dir = os.path.join(history_dir, latest_log_dir)
-                for root, _, files in os.walk(source_dir):
-                    for file in files:
-                        file_path = os.path.join(root, file)
-                        arcname = os.path.relpath(file_path, source_dir)
-                        zipf.write(file_path, arcname)
-            print(f"打包成功: {os.path.basename(zip_path)}")
-            success = True
-        except Exception as e:
-            print(f"ZIP打包失败: {str(e)}，尝试TAR打包")
-
-
-    if not success:
-        try:
-            source_dir = os.path.join(history_dir, latest_log_dir)
-            with tarfile.open(tar_path, "w") as tar:
-                tar.add(source_dir, arcname=os.path.basename(source_dir))
-            print(f"打包成功: {os.path.basename(tar_path)}")
-            success = True
-        except Exception as e:
-            print(f"TAR打包失败: {str(e)}")
-
-    if not success:
-        print("错误: 未找到可用的打包工具 (zipfile/tarfile)")
-        
+   
+   
 def save_resources(log_base, args):
     """保存使用的资源文件到日志目录"""
     resources_path = os.path.join(log_base, 'resources')
@@ -1515,12 +1363,12 @@ def get_timeout_values(timeout_str):
         timeout_parts = timeout_str.split('-')
         if len(timeout_parts) == 1:
             conn_timeout = int(timeout_parts[0])
-            cmd_timeout = DEFAULT_CMD_TIMEOUT
-            upload_timeout = DEFAULT_UPLOAD_TIMEOUT
+            cmd_timeout = DEFAULT_TIMEOUT_CMD
+            upload_timeout = DEFAULT_TIMEOUT_UPLOAD
         elif len(timeout_parts) == 2:
             conn_timeout = int(timeout_parts[0])
             cmd_timeout = int(timeout_parts[1])
-            upload_timeout = DEFAULT_UPLOAD_TIMEOUT
+            upload_timeout = DEFAULT_TIMEOUT_UPLOAD
         elif len(timeout_parts) >= 3:
             conn_timeout = int(timeout_parts[0])
             cmd_timeout = int(timeout_parts[1])
@@ -1528,18 +1376,25 @@ def get_timeout_values(timeout_str):
         else:
             raise ValueError("超时格式错误")
     except (ValueError, IndexError):
-        conn_timeout = DEFAULT_CONN_TIMEOUT
-        cmd_timeout = DEFAULT_CMD_TIMEOUT
-        upload_timeout = DEFAULT_UPLOAD_TIMEOUT
+        conn_timeout = DEFAULT_TIMEOUT_CONNECT
+        cmd_timeout = DEFAULT_TIMEOUT_CMD
+        upload_timeout = DEFAULT_TIMEOUT_UPLOAD
     return conn_timeout, cmd_timeout, upload_timeout 
 
 
 
 
 def main():
-    check_dependencies()
-    shutdown_event.clear()
+    '''主程序入口'''
 
+    # 配置文件检查
+    check_configs()
+
+    # 系统环境依赖检查
+    check_dependencies()
+
+    # 处理终止信号
+    shutdown_event.clear()
     def graceful_shutdown(signum, frame):
         print(f"\n{COLOR_RED}接收到终止信号，正在终止...{COLOR_RESET}")
         shutdown_event.set()
@@ -1561,22 +1416,21 @@ def main():
     signal.signal(signal.SIGINT, graceful_shutdown)
     signal.signal(signal.SIGTERM, graceful_shutdown)
 
+    # 解析命令行参数
+    try:
+        parser, args = parse_args()
+    except Exception as e:
+        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 解析命令行参数失败: {str(e)}", file=sys.stderr) 
+        sys.exit(1)
+        
 
     try:
-        if DEFAULT_SUDO_MODE not in ("direct", "sudo"):
-            print(f"{COLOR_RED}错误：DEFAULT_SUDO_MODE 配置错误，必须为 'direct' 或 'sudo'，当前值为：{DEFAULT_SUDO_MODE}{COLOR_RESET}")
-            sys.exit(1)
-
-        parser, args = parse_args()
         if args.z:
-            other_args = [arg for arg in sys.argv[1:] if arg != '-z' and not arg.startswith('-z')]
-            if len(other_args) > 0:
-                print("提示: -z 是独立的功能参数，不与其他参数一起使用。")
-                sys.exit(1)
-            package_latest_history()
-            sys.exit(0)
+            from core.sshexec_utils import utils_package_latest_history
+            utils_package_latest_history()
+            exit(0)
 
-        if args.g:
+        if args.d:
             try:
                 from core.sshexec_get import Downloader
                 
@@ -1585,19 +1439,19 @@ def main():
                     sys.exit(1)
                     
                 downloader = Downloader(
-                    remote_path=args.g,
+                    remote_path=args.d,
                     nodes=nodes,
-                    conn_timeout=DEFAULT_CONN_TIMEOUT,
-                    download_timeout= DOWNLOAD_TIMEOUT
+                    conn_timeout=DEFAULT_TIMEOUT_CONNECT,
+                    DEFAULT_TIMEOUT_DOWNLOAD= DEFAULT_TIMEOUT_DOWNLOAD
                 )
                 
-                max_workers = DEFAULT_CONCURRENT
-                download_timeout = DOWNLOAD_TIMEOUT
+                max_workers = DEFAULT_DOWNLOAD_NUMBERS
+                DEFAULT_TIMEOUT_DOWNLOAD = DEFAULT_TIMEOUT_DOWNLOAD
 
                 if args.n > 0:
                     max_workers = min(args.n, len(nodes))
                 else:
-                    max_workers = min(DEFAULT_CONCURRENT, len(nodes))
+                    max_workers = min(DEFAULT_DOWNLOAD_NUMBERS, len(nodes))
                 
                 max_workers = max(1, max_workers)
 

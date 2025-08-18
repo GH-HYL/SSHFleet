@@ -13,6 +13,7 @@
 !core/sshexec_utils.py
 !core/sshexec_config.py
 !core/sshexec_upload.py
+!core/sshexec_check.py
 
 !packages/
 !packages/SuiBianQiMing/

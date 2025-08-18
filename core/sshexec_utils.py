@@ -3,126 +3,175 @@ import sys
 import os
 import re
 
+# from core.sshexec_check import check_arguments
 
+COLOR_GREEN = "\033[32m"                # 绿色
+COLOR_RED = "\033[31m"                  # 红色
+COLOR_CYAN = "\033[36m"                 # 青色
+COLOR_YELLOW = "\033[33m"               # 黄色
+COLOR_RESET = "\033[0m"                 # 重置颜色
 
 def parse_args():
     import argparse
     from core.sshexec_config import (TOOL_NAME, VERSION, DEFAULT_SUDO_MODE, DEFAULT_TIMEOUT)
     parser = argparse.ArgumentParser(
         description=f"\n{TOOL_NAME} v{VERSION} - SSH 批量执行和下载工具\n"
-                    "模式说明:\n"
-                    "  执行模式: 使用 -c 或 -s 参数\n"
-                    "  下载模式: 使用 -g 参数\n"
-                    "  日志打包: 使用 -z 参数\n"
-                    "示例：\n"
-                    "  执行命令: python sshexec.py -c \"ls -l\" -f nodes.csv\n"
-                    "  执行脚本: python sshexec.py -s script.sh -f nodes.csv\n"
-                    "  下载文件: python sshexec.py -g \"/path/to/remote\" -f nodes.csv\n"
-                    "  打包日志: python sshexec.py -z",
+                    "\n模式说明:\n"
+                    "  执行模式: 使用 -c 或 -s 或 -g 或 -z 参数（互斥）\n"
+                    "  模式说明：以上模式分别用于执行命令、执行脚本、下载远程文件或目录、打包日志\n"
+                    "\n示例：\n"
+                    "  执行命令: python3 sshexec.py -c \"ls -l\" -f nodes.csv -p /root/myfile.txt（-p 选填）\n"
+                    "  执行脚本: python3 sshexec.py -s script.sh -f nodes.csv -p /root/myfile.txt（-p 选填）\n"
+                    "  下载文件: python3 sshexec.py -g \"/path/to/remote\" -f nodes.csv\n"
+                    "  打包日志: python3 sshexec.py -z",
         formatter_class=argparse.RawTextHelpFormatter,
-        usage=f"usage: {TOOL_NAME}.py [-h] (-c COMMAND | -s SCRIPT | -g REMOTE_PATH) -f FILE [可选参数]"
+        usage=f"\npython3 {TOOL_NAME}.py  ( -c | -s | -g | -z )  ( -f ) [其他可选参数]\n"
     )
-    group = parser.add_mutually_exclusive_group()
-    group.add_argument('-c', metavar='COMMAND', help='⚠ （必填）⚠ （命令模式）          后面填写要执行的命令')
-    group.add_argument('-s', metavar='SCRIPT', help='⚠ （必填）⚠ （脚本模式）          后面填写执行的脚本路径')
-    group.add_argument('-g', metavar='REMOTE_PATH', help='⚠ （可选）⚠ （下载模式）          下载远程文件或目录路径（必须用双引号包裹）')
-    parser.add_argument('-f', metavar='FILE', help='⚠ （必填）⚠                       后面填写节点信息的 CSV 文件路径')
-    parser.add_argument('-n', metavar='THREADS', type=int, default=0, help=f'  （选填）  [默认值: 0]           设置最大工作线程数，0 表示最大线程数执行，需要填写大于等于0的整数。')
-    parser.add_argument('-p', metavar='PATH', help='  （选填）                        指定要上传的文件或目录路径')
-    parser.add_argument('-m', metavar='MODE', choices=['direct', 'sudo'], default=DEFAULT_SUDO_MODE, help=f'  （选填）  [默认值: {DEFAULT_SUDO_MODE}]    执行权限模式 ，direct 为普通执行，sudo 为以 sudo 权限执行')
-    parser.add_argument('-t', metavar='TIMEOUT', default=DEFAULT_TIMEOUT, help=f'  （选填）  [默认值: {DEFAULT_TIMEOUT}]    设置连接和执行超时时间（秒），格式：连接超时-命令超时 ')
-    parser.add_argument('-z', action='store_true', help='  （独立功能，仅支持Linux）       打包最新日志，不可与其他参数一起使用，打包前会删除当前旧打包文件')
-    parser.add_argument('--disinteractive', action='store_true', help='                                  取消交互确认，直接执行命令')
+    try:
+        parser.add_argument('-c', metavar='command', help='⚠ （必填）⚠ （命令模式）          远程执行命令')
+        parser.add_argument('-s', metavar='script', help='⚠ （必填）⚠ （脚本模式）          远程执行脚本')
+        parser.add_argument('-f', metavar='file', help='⚠ （必填）⚠                       节点信息的 CSV 文件')
+        parser.add_argument('-d', metavar='download', help='⚠ （可选）⚠ （下载模式）          远程下载文件或目录路径（绝对路径）')
+        parser.add_argument('-n', metavar='number', type=int, default=0, help='  （选填）   [默认值: 0]          工作线程数，0 表示最大并发线程数执行，其他值为指定并发线程数。')
+        parser.add_argument('-p', metavar='packages', help='  （选填）                        上传文件或目录路径')
+        parser.add_argument('-m', metavar='mode', choices=['direct', 'sudo'], default=DEFAULT_SUDO_MODE, help=f'  （选填）   [默认值: {DEFAULT_SUDO_MODE}]       执行命令或脚本的权限模式 ，“direct” 为普通执行，“sudo” 为以 sudo 权限执行')
+        parser.add_argument('-t', metavar='timeout', default=DEFAULT_TIMEOUT, help=f'  （选填）   [默认值: {DEFAULT_TIMEOUT}]   设置连接和执行超时时间（秒），格式：连接超时-命令执行超时-上传超时')
+        parser.add_argument('-z', action='store_true', help='            （打包模式）           打包最新日志，注意：打包前会删除当前旧打包文件')
+        parser.add_argument('--disinteractive', action='store_true', help='                                  取消交互确认，直接执行命令')
+    except Exception as e:
+        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:parse_args]{COLOR_RESET} 参数配置失败: {str(e)}", file=sys.stderr)
+        sys.exit(1)
 
+    # 未提供任何参数，输出帮助信息
     if len(sys.argv) == 1:
         parser.print_help()
         sys.exit(0)
 
     args = parser.parse_args()
+    check_arguments(args, parser)
 
+    return parser, args
+
+def check_arguments(args, parser):
+    '''检查命令行参数的有效性'''
+
+    # windows路径兼容处理
     if args.s:
         args.s = args.s.replace("\\", "/")
     if args.f:
         args.f = args.f.replace("\\", "/")
-    if args.g:
+
+    # -z 参数需要单独使用，与所有其他参数互斥
+    if args.z:
+        if len(sys.argv) > 2:
+            print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} -z 模式不能与其他参数一起使用", file=sys.stderr)
+            sys.exit(1)
+
+    # 检查互斥参数
+    lock_args = [args.c, args.s, args.d, args.z]
+    if sum(1 for arg in lock_args if arg) != 1:
+        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} 必须指定且只能指定一个执行模式参数：-c、-s、-d 或 -z", file=sys.stderr)
+        sys.exit(1)
+
+
+    # -f 参数检查
+    if not args.z:
         if not args.f:
-            parser.error("错误: -g 模式必须同时提供 -f 参数")
+            print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} 必须指定 -f 参数，指定节点信息的 CSV 文件", file=sys.stderr)
+            
+            sys.exit(1)
+
+
+
+    if args.d:
         if args.c or args.s or args.p:
             parser.error("错误: -g 模式不能与 -c、-s 或 -p 参数同时使用")
-        if not args.g.startswith('/'):
+        if not args.d.startswith('/'):
             parser.error("错误: 远程路径必须是绝对路径(以/开头)")
-    return parser, args
 
-def execute_script_via_upload(ssh_client, script_path, sudo_mode, config):
-    """通过上传脚本文件执行"""
-    import tempfile
-    import stat
+    if args.m:
+        if args.m not in ['direct', 'sudo']:
+            parser.error("错误: -m 参数值必须是 'direct' 或 'sudo'，当前值为：{args.m}")
 
-    # 获取脚本后缀判断执行方式
-    script_ext = os.path.splitext(script_path)[1].lower()
-    interpreter = "bash"  # 默认用bash
-    if script_ext == ".py":
-        interpreter = "python"
-    elif script_ext == ".sh":
-        interpreter = "bash"
-    
-    # 获取脚本内容
-    with open(script_path, 'r', encoding='utf-8') as f:
-        script_content = f.read()
-    
-    # 修改为上传到/tmp目录
-    remote_base = "/tmp/.sshexec_packages"
-    remote_script_path = os.path.join(remote_base, os.path.basename(script_path))
-    
-    try:
-        # 创建目标目录
-        ssh_client.exec_command(f"mkdir -p {remote_base}")
-        
-        # 上传脚本
-        with ssh_client.open_sftp() as sftp:
-            with tempfile.NamedTemporaryFile(delete=False) as tmp:
-                tmp.write(script_content.encode('utf-8'))
-                tmp.close()
-                try:
-                    sftp.put(tmp.name, remote_script_path)
-                    # 设置可执行权限
-                    sftp.chmod(remote_script_path, stat.S_IRWXU)
-                except IOError as e:
-                    if "No space left on device" in str(e):
-                        # 磁盘空间不足，改用base64编码方式执行
-                        import base64
-                        encoded_content = base64.b64encode(script_content.encode('utf-8')).decode('utf-8')
-                        if sudo_mode == "sudo":
-                            cmd = f"echo '{encoded_content}' | base64 -d | sudo {interpreter} -"
-                        else:
-                            cmd = f"echo '{encoded_content}' | base64 -d | {interpreter} -"
-                        return cmd, None
-                    raise
-                finally:
-                    os.unlink(tmp.name)
-        
-        
-        # 只有在有-p参数时才cd
-        if hasattr(config, 'package_path') and config.package_path:
-            if sudo_mode == "sudo":
-                cmd = f"cd /tmp/.sshexec_packages && sudo {interpreter} {remote_script_path}"
-            else:
-                cmd = f"cd /tmp/.sshexec_packages && {interpreter} {remote_script_path}"
-        else:
-            if sudo_mode == "sudo":
-                cmd = f"sudo {interpreter} {remote_script_path}"
-            else:
-                cmd = f"{interpreter} {remote_script_path}"
-            
-        return cmd, None
-    
-    except Exception as e:
-        print(f"[ERROR] 上传脚本执行失败，故障信息为: {str(e)}")
-        return None, str(e)
 
+
+def utils_package_latest_history():
+    '''打包最新的历史记录日志文件为 ZIP 或 TAR 格式'''
+    import zipfile
+    import tarfile
+
+    history_dir = 'historys'
+    if not os.path.isdir(history_dir):
+        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:utils_package_latest_history]{COLOR_RESET} 历史记录目录 '{history_dir}' 不存在", file=sys.stderr)
+        print("提示: 请先执行至少一次命令或脚本以生成历史记录")
+        exit(1)
+
+    log_dirs = [d for d in os.listdir(history_dir) if os.path.isdir(os.path.join(history_dir, d))]
+    if not log_dirs:
+        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:utils_package_latest_history]{COLOR_RESET} 历史记录目录 '{history_dir}' 中没有日志文件夹", file=sys.stderr)
+        print("提示: 请先执行至少一次命令或脚本以生成历史记录")
+        exit(1)
+
+    # 按目录名排序，假设目录名格式为 log-YYYYMMDD_HHMMSS
+    log_dirs.sort(reverse=True, key=lambda x: x.replace('_', '')) 
+    latest_log_dir = log_dirs[0]
+
+    # 拼接压缩包名称
+    working_dir = os.getcwd()
+    package_name = f"log-{latest_log_dir}"
+    zip_path = os.path.join(working_dir, f"{package_name}.zip")
+    tar_path = os.path.join(working_dir, f"{package_name}.tar")
+
+
+    # 筛选已存在的 ZIP 文件并删除
+    zip_pattern = re.compile(r'log-\d{8}_\d{6}\.zip') 
+    existing_zip_files = [f for f in os.listdir(working_dir) if zip_pattern.match(f)]
+    for f in existing_zip_files:
+        file_path = os.path.join(working_dir, f)
+        os.remove(file_path)
+        print(f"已删除旧打包文件 {f}")
+
+    # 筛选已存在的 TAR 文件并删除
+    tar_pattern = re.compile(r'log-\d{8}_\d{6}\.tar') 
+    existing_tar_files = [f for f in os.listdir(working_dir) if tar_pattern.match(f)] 
+    for f in existing_tar_files:
+        file_path = os.path.join(working_dir, f)
+        os.remove(file_path)
+        print(f"已清理当前路径下旧打包文件 {f}")
+
+    success = False
+    # 尝试使用 ZIP 打包
+    if not success:
+        try:
+            with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_STORED) as zipf:
+                source_dir = os.path.join(history_dir, latest_log_dir)
+                for root, _, files in os.walk(source_dir):
+                    for file in files:
+                        file_path = os.path.join(root, file)
+                        arcname = os.path.relpath(file_path, source_dir)
+                        zipf.write(file_path, arcname)
+            print(f"ZIP打包成功: {os.path.basename(zip_path)}")
+            success = True
+        except Exception as e:
+            print(f"ZIP打包失败: {str(e)}", file=sys.stderr)
+
+    # 如果 ZIP 打包失败，尝试使用 TAR 打包
+    if not success:
+        try:
+            source_dir = os.path.join(history_dir, latest_log_dir)
+            with tarfile.open(tar_path, "w") as tar:
+                tar.add(source_dir, arcname=os.path.basename(source_dir))
+            print(f"TAR打包成功: {os.path.basename(tar_path)}")
+            success = True
+        except Exception as e:
+            print(f"TAR打包失败: {str(e)}", file=sys.stderr)
+
+    if not success:
+        print("未找到可用的打包工具 (zipfile 或 tarfile)", file=sys.stderr)
+     
 
 def read_nodes(csv_path):
-    from core.sshexec_config import DEFAULT_IP_PORT, DEFAULT_USER, DEFAULT_PASSWORD
+    from core.sshexec_config import DEFAULT_PORT, DEFAULT_USER, DEFAULT_PASSWORD
     import csv
     import base64
     
@@ -177,11 +226,11 @@ def read_nodes(csv_path):
                     
                     port_str = row[1].strip() if len(row) > 1 else ''
                     if not port_str:
-                        if not DEFAULT_IP_PORT:
+                        if not DEFAULT_PORT:
                             print(f"错误: {csv_path} 第{row_idx}行 - 端口为空且未配置默认端口")
-                            print("提示: 请在配置文件中设置 DEFAULT_IP_PORT 或在CSV中指定端口")
+                            print("提示: 请在配置文件中设置 DEFAULT_PORT 或在CSV中指定端口")
                             sys.exit(1)
-                        port_str = DEFAULT_IP_PORT
+                        port_str = DEFAULT_PORT
                     
                     if ':' in ip:
                         ip, port_str = ip.split(':', 1)
@@ -242,33 +291,6 @@ def read_nodes(csv_path):
 
 
 
-def check_dependencies():
-    import paramiko
-
-    if not hasattr(paramiko, "SSHClient"):
-        print("错误: paramiko 库功能缺失，可能因安装不完整导致")
-        sys.exit(1)
-
-    min_version = (3, 8)  
-    if sys.version_info < min_version:
-        print(f"错误: 请使用Python {min_version[0]}.{min_version[1]}+")
-        sys.exit(1)
-
-    required_versions = {
-        'paramiko': '2.7.1'  
-    }
-
-    from importlib.metadata import version
-    for package, min_version in required_versions.items():
-        try:
-            installed_version = version(package)
-            if tuple(map(int, installed_version.split('.'))) < tuple(map(int, min_version.split('.'))):
-                raise ValueError(f"{package} 版本过低 (需要 >= {min_version})")
-        except Exception as e:
-            print(f"依赖错误: {str(e)}")
-            print("请执行以下命令升级：")
-            print(f"pip install --upgrade {package}")
-            sys.exit(1)
 
 def create_latest_log_symlink():
     if not os.path.isdir('historys'):

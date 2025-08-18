@@ -10,7 +10,7 @@ import base64
 from typing import Optional
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
-from core.sshexec_config import (DEFAULT_IP_PORT, DEFAULT_USER, DEFAULT_PASSWORD, DEFAULT_CONN_TIMEOUT, DOWNLOAD_TIMEOUT)
+from core.sshexec_config import (DEFAULT_PORT, DEFAULT_USER, DEFAULT_PASSWORD, DEFAULT_TIMEOUT_CONNECT, DEFAULT_TIMEOUT_DOWNLOAD)
 
 COLOR_GREEN = "\033[32m"                # 绿色
 COLOR_RED = "\033[31m"                  # 红色
@@ -29,7 +29,7 @@ class DownloadResult:
         self.files_downloaded = []
         self.files_failed = []
         self.dirs_created = []
-        self.download_timeout = DOWNLOAD_TIMEOUT
+        self.DEFAULT_TIMEOUT_DOWNLOAD = DEFAULT_TIMEOUT_DOWNLOAD
         
     def set_completed(self):
         """标记任务完成，计算耗时"""
@@ -38,11 +38,11 @@ class DownloadResult:
 
 
 class Downloader:
-    def __init__(self, remote_path, nodes, conn_timeout=DEFAULT_CONN_TIMEOUT, download_timeout=DOWNLOAD_TIMEOUT):
+    def __init__(self, remote_path, nodes, conn_timeout=DEFAULT_TIMEOUT_CONNECT, DEFAULT_TIMEOUT_DOWNLOAD=DEFAULT_TIMEOUT_DOWNLOAD):
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         self.remote_path = remote_path
         self.conn_timeout = conn_timeout
-        self.download_timeout = download_timeout
+        self.DEFAULT_TIMEOUT_DOWNLOAD = DEFAULT_TIMEOUT_DOWNLOAD
         self.shutdown_event = threading.Event()
         self.active_clients = []
         self.client_lock = threading.Lock()
@@ -63,9 +63,9 @@ class Downloader:
             
             port_str = str(port).strip() if port is not None else ''
             if not port_str:
-                if not DEFAULT_IP_PORT:
+                if not DEFAULT_PORT:
                     raise ValueError(f"节点 {ip} 端口为空且未配置默认端口")
-                port_str = str(DEFAULT_IP_PORT).strip()
+                port_str = str(DEFAULT_PORT).strip()
             
             if not user:
                 if not DEFAULT_USER:
@@ -223,7 +223,7 @@ class Downloader:
                 "sshpass", "-p", pwd,
                 "rsync", "-avz",
                 "--rsh", f"ssh -p {port} -o StrictHostKeyChecking=no",
-                "--timeout", str(self.download_timeout),
+                "--timeout", str(self.DEFAULT_TIMEOUT_DOWNLOAD),
                 f"{user}@{ip}:{remote_path}",
                 local_path
             ]
@@ -233,7 +233,7 @@ class Downloader:
                 rsync_cmd,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                timeout=self.download_timeout
+                timeout=self.DEFAULT_TIMEOUT_DOWNLOAD
             )
             
             if rsync_proc.returncode == 0:
@@ -256,7 +256,7 @@ class Downloader:
                 return False, f"rsync失败: {error_msg}"
 
         except subprocess.TimeoutExpired:
-            return False, f"操作超时（>{self.download_timeout}秒）"
+            return False, f"操作超时（>{self.DEFAULT_TIMEOUT_DOWNLOAD}秒）"
         except Exception as e:
             return False, f"系统错误: {str(e)}"
         finally:
@@ -387,9 +387,9 @@ class Downloader:
         print(f"节点数量: {COLOR_CYAN}{len(self.nodes)}{COLOR_RESET}")
         print(f"并发线程数: {COLOR_CYAN}{max_workers}{COLOR_RESET}")
         if self.use_rsync:
-            print(f"即将使用rsync下载，下载超时: {COLOR_YELLOW}{self.download_timeout}秒{COLOR_RESET}")
+            print(f"即将使用rsync下载，下载超时: {COLOR_YELLOW}{self.DEFAULT_TIMEOUT_DOWNLOAD}秒{COLOR_RESET}")
         else:
-            print(f"即将使用SFTP下载，下载超时: {COLOR_YELLOW}{self.download_timeout}秒{COLOR_RESET}")
+            print(f"即将使用SFTP下载，下载超时: {COLOR_YELLOW}{self.DEFAULT_TIMEOUT_DOWNLOAD}秒{COLOR_RESET}")
         
         self.download_dir = os.path.abspath(self.download_dir)
         try:

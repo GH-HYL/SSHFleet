@@ -25,21 +25,7 @@ class FissionTransmission:
             'failed': 0,
             'retries': 0
         }
-        self.rsync_available = self.check_rsync_available()
-        
-    def check_rsync_available(self):
-        """检查rsync是否可用"""
-        import subprocess
-        try:
-            rsync_check = subprocess.run(
-                ["rsync", "--version"],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                timeout=5
-            )
-            return rsync_check.returncode == 0
-        except Exception:
-            return False
+
     
     def build_fission_layers(self):
         """构建裂变传输层级"""
