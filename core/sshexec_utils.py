@@ -3,13 +3,8 @@ import sys
 import os
 import re
 
-# from core.sshexec_check import check_arguments
-
-COLOR_GREEN = "\033[32m"                # 绿色
-COLOR_RED = "\033[31m"                  # 红色
-COLOR_CYAN = "\033[36m"                 # 青色
-COLOR_YELLOW = "\033[33m"               # 黄色
-COLOR_RESET = "\033[0m"                 # 重置颜色
+from core.sshexec_check import check_arguments
+from core.sshexec_config import ( COLOR_RED, COLOR_YELLOW, COLOR_RESET) 
 
 def parse_args():
     import argparse
@@ -48,50 +43,10 @@ def parse_args():
         sys.exit(0)
 
     args = parser.parse_args()
-    check_arguments(args, parser)
+    check_arguments(args)
 
     return parser, args
 
-def check_arguments(args, parser):
-    '''检查命令行参数的有效性'''
-
-    # windows路径兼容处理
-    if args.s:
-        args.s = args.s.replace("\\", "/")
-    if args.f:
-        args.f = args.f.replace("\\", "/")
-
-    # -z 参数需要单独使用，与所有其他参数互斥
-    if args.z:
-        if len(sys.argv) > 2:
-            print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} -z 模式不能与其他参数一起使用", file=sys.stderr)
-            sys.exit(1)
-
-    # 检查互斥参数
-    lock_args = [args.c, args.s, args.d, args.z]
-    if sum(1 for arg in lock_args if arg) != 1:
-        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} 必须指定且只能指定一个执行模式参数：-c、-s、-d 或 -z", file=sys.stderr)
-        sys.exit(1)
-
-
-    # -f 参数检查
-    if not args.z:
-        if not args.f:
-            print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} 必须指定 -f 参数，指定节点信息的 CSV 文件", file=sys.stderr)
-            
-            sys.exit(1)
-
-
-
-    if args.d:
-        if args.c or args.s or args.p:
-            parser.error("错误: -g 模式不能与 -c、-s 或 -p 参数同时使用")
-        if not args.d.startswith('/'):
-            parser.error("错误: 远程路径必须是绝对路径(以/开头)")
-
-    if args.m:
-        if args.m not in ['direct', 'sudo']:
-            parser.error("错误: -m 参数值必须是 'direct' 或 'sudo'，当前值为：{args.m}")
 
 
 

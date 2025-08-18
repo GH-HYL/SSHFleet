@@ -31,12 +31,12 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
 sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
 
-# 导入配置和规则
+# 自定义模块导入
 from core.sshexec_config import ( TOOL_NAME, DEFAULT_SUDO_MODE, DEFAULT_TIMEOUT_CONNECT, DEFAULT_TIMEOUT_CMD, DEFAULT_TIMEOUT_UPLOAD, DEFAULT_TIMEOUT_CLEANUP, DEFAULT_DOWNLOAD_NUMBERS,DEFAULT_TIMEOUT_DOWNLOAD)
+from core.sshexec_config import ( COLOR_GREEN, COLOR_RED, COLOR_CYAN, COLOR_YELLOW, COLOR_RESET)
 
 from core.sshexec_rules import ( DANGEROUS_PATTERNS)
 
-# 导入函数
 from core.sshexec_check import check_configs
 from core.sshexec_check import check_dependencies
 
@@ -46,13 +46,6 @@ from core.sshexec_utils import convert_combined_log_to_xlsx
 from core.sshexec_utils import merge_nodelogs_to_combined
 from core.sshexec_utils import read_nodes
 from core.sshexec_utils import parse_args
-
-# 颜色
-COLOR_GREEN = "\033[32m"                # 绿色
-COLOR_RED = "\033[31m"                  # 红色
-COLOR_CYAN = "\033[36m"                 # 青色
-COLOR_YELLOW = "\033[33m"               # 黄色
-COLOR_RESET = "\033[0m"                 # 重置颜色
 
 
 # 全局变量
@@ -1423,12 +1416,19 @@ def main():
         print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 解析命令行参数失败: {str(e)}", file=sys.stderr) 
         sys.exit(1)
         
-
-    try:
-        if args.z:
+    if args.z:
+        try:
             from core.sshexec_utils import utils_package_latest_history
             utils_package_latest_history()
             exit(0)
+        except Exception as e:
+            print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 打包历史失败: {str(e)}", file=sys.stderr)
+
+
+
+
+    try:
+
 
         if args.d:
             try:
