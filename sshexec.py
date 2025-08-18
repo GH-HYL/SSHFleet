@@ -1380,10 +1380,10 @@ def get_timeout_values(timeout_str):
 def main():
     '''主程序入口'''
 
-    # 配置文件检查
+    # 执行配置文件检查
     check_configs()
 
-    # 系统环境依赖检查
+    # 执行系统环境依赖检查
     check_dependencies()
 
     # 处理终止信号
@@ -1416,6 +1416,7 @@ def main():
         print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 解析命令行参数失败: {str(e)}", file=sys.stderr) 
         sys.exit(1)
         
+    # 执行打包    
     if args.z:
         try:
             from core.sshexec_utils import utils_package_latest_history
@@ -1424,12 +1425,7 @@ def main():
         except Exception as e:
             print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 打包历史失败: {str(e)}", file=sys.stderr)
 
-
-
-
-    try:
-
-
+    # 执行下载
         if args.d:
             try:
                 from core.sshexec_get import Downloader
@@ -1463,6 +1459,12 @@ def main():
                 print(f"{COLOR_RED}下载功能出错: {str(e)}{COLOR_RESET}")
                 traceback.print_exc()
                 sys.exit(1)
+
+
+
+    try:
+
+
 
 
         if not args.f or (not args.c and not args.s):
