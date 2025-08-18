@@ -39,6 +39,7 @@ from core.sshexec_rules import ( DANGEROUS_PATTERNS)
 
 from core.sshexec_check import check_configs
 from core.sshexec_check import check_dependencies
+from core.sshexec_check import check_csv_file
 
 from core.sshexec_utils import create_latest_log_symlink
 from core.sshexec_utils import rename_nodelog_folders
@@ -1380,12 +1381,22 @@ def get_timeout_values(timeout_str):
 def main():
     '''主程序入口'''
 
-    # 执行配置文件检查
-    check_configs()
+    # 执行解析命令行参数
+    try:
+        parser, args = parse_args()
+    except Exception as e:
+        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 解析命令行参数失败: {str(e)}", file=sys.stderr) 
+        sys.exit(1)
 
-    # 执行系统环境依赖检查
-    check_dependencies()
-
+    # 执行打包    
+    if args.z:
+        try:
+            from core.sshexec_utils import utils_package_latest_history
+            utils_package_latest_history()
+            exit(0)
+        except Exception as e:
+            print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 打包历史失败: {str(e)}", file=sys.stderr)
+            
     # 处理终止信号
     shutdown_event.clear()
     def graceful_shutdown(signum, frame):
@@ -1409,63 +1420,52 @@ def main():
     signal.signal(signal.SIGINT, graceful_shutdown)
     signal.signal(signal.SIGTERM, graceful_shutdown)
 
-    # 解析命令行参数
-    try:
-        parser, args = parse_args()
-    except Exception as e:
-        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 解析命令行参数失败: {str(e)}", file=sys.stderr) 
-        sys.exit(1)
-        
-    # 执行打包    
-    if args.z:
-        try:
-            from core.sshexec_utils import utils_package_latest_history
-            utils_package_latest_history()
-            exit(0)
-        except Exception as e:
-            print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 打包历史失败: {str(e)}", file=sys.stderr)
+    # 执行配置文件检查
+    check_configs()
+
+    # 执行系统环境依赖检查
+    check_dependencies()
+
+    # 执行csv文件检查
+    check_csv_file(args.f)
+
+    # 读取节点信息
+    nodes = read_nodes(args.f)
 
     # 执行下载
-        if args.d:
-            try:
-                from core.sshexec_get import Downloader
-                
-                nodes = read_nodes(args.f)
-                if not nodes:
-                    sys.exit(1)
-                    
-                downloader = Downloader(
-                    remote_path=args.d,
-                    nodes=nodes,
-                    conn_timeout=DEFAULT_TIMEOUT_CONNECT,
-                    DEFAULT_TIMEOUT_DOWNLOAD= DEFAULT_TIMEOUT_DOWNLOAD
-                )
-                
-                max_workers = DEFAULT_DOWNLOAD_NUMBERS
-                DEFAULT_TIMEOUT_DOWNLOAD = DEFAULT_TIMEOUT_DOWNLOAD
+    if args.d:
+        try:
+            from core.sshexec_download import Downloader
+            
+            downloader = Downloader(
+                remote_path=args.d,
+                nodes=nodes,
+                conn_timeout=DEFAULT_TIMEOUT_CONNECT,
+                DEFAULT_TIMEOUT_DOWNLOAD= DEFAULT_TIMEOUT_DOWNLOAD
+            )
+            
+            max_workers = DEFAULT_DOWNLOAD_NUMBERS
+            DEFAULT_TIMEOUT_DOWNLOAD = DEFAULT_TIMEOUT_DOWNLOAD
 
-                if args.n > 0:
-                    max_workers = min(args.n, len(nodes))
-                else:
-                    max_workers = min(DEFAULT_DOWNLOAD_NUMBERS, len(nodes))
-                
-                max_workers = max(1, max_workers)
+            if args.n > 0:
+                max_workers = min(args.n, len(nodes))
+            else:
+                max_workers = min(DEFAULT_DOWNLOAD_NUMBERS, len(nodes))
+            
+            max_workers = max(1, max_workers)
 
-                downloader.download_all(max_workers=max_workers)
-                
-                sys.exit(0)
+            downloader.download_all(max_workers=max_workers)
+            
+            sys.exit(0)
 
-            except Exception as e:
-                print(f"{COLOR_RED}下载功能出错: {str(e)}{COLOR_RESET}")
-                traceback.print_exc()
-                sys.exit(1)
+        except Exception as e:
+            print(f"{COLOR_RED}下载功能出错: {str(e)}{COLOR_RESET}")
+            traceback.print_exc()
+            sys.exit(1)
 
 
 
     try:
-
-
-
 
         if not args.f or (not args.c and not args.s):
             parser.error("错误: 必须提供 -f 和 (-c 或 -s) 参数")

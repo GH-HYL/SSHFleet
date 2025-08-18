@@ -1,10 +1,13 @@
 # -*- coding: utf-8 -*-
-import sys
+import base64
+import csv
 import os
 import re
+import sys
 
 from core.sshexec_check import check_arguments
-from core.sshexec_config import ( COLOR_RED, COLOR_YELLOW, COLOR_RESET) 
+from core.sshexec_config import COLOR_RED, COLOR_YELLOW, COLOR_RESET
+from core.sshexec_config import DEFAULT_PORT, DEFAULT_USER, DEFAULT_PASSWORD
 
 def parse_args():
     import argparse
@@ -56,13 +59,13 @@ def utils_package_latest_history():
     history_dir = 'historys'
     if not os.path.isdir(history_dir):
         print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:utils_package_latest_history]{COLOR_RESET} 历史记录目录 '{history_dir}' 不存在", file=sys.stderr)
-        print("提示: 请先执行至少一次命令或脚本以生成历史记录")
+        print("提示: 请先至少一次执行任务以生成历史记录")
         exit(1)
 
     log_dirs = [d for d in os.listdir(history_dir) if os.path.isdir(os.path.join(history_dir, d))]
     if not log_dirs:
         print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:utils_package_latest_history]{COLOR_RESET} 历史记录目录 '{history_dir}' 中没有日志文件夹", file=sys.stderr)
-        print("提示: 请先执行至少一次命令或脚本以生成历史记录")
+        print("提示: 请先至少一次执行任务以生成历史记录")
         exit(1)
 
     # 按目录名排序，假设目录名格式为 log-YYYYMMDD_HHMMSS
@@ -124,22 +127,9 @@ def utils_package_latest_history():
      
 
 def read_nodes(csv_path):
-    from core.sshexec_config import DEFAULT_PORT, DEFAULT_USER, DEFAULT_PASSWORD
-    import csv
-    import base64
-    
-    if not csv_path.endswith('.csv'):
-        print(f"错误: {csv_path} 不是 CSV 文件")
-        sys.exit(1)
-    
+    '''读取CSV文件中的节点信息，返回一个包含节点信息的列表'''
+
     default_pwd = ""
-    if DEFAULT_PASSWORD:
-        try:
-            default_pwd = base64.b64decode(DEFAULT_PASSWORD.encode()).decode('utf-8')
-        except Exception as e:
-            print(f"错误: 默认密码BASE64解码失败 - {str(e)}")
-            sys.exit(1)
-    
     nodes = []
     ip_set = set()
     line_count = 0
@@ -147,14 +137,11 @@ def read_nodes(csv_path):
     try:
         with open(csv_path, 'r', encoding='utf-8') as f:
             reader = csv.reader(f, delimiter=',', skipinitialspace=True)
-            
+        
+            # 继续处理CSV内容
             for row_idx, row in enumerate(reader, 1):
                 line_count += 1
                 
-                if not row or not any(field.strip() for field in row):
-                    print(f"提示: 第{row_idx}行为空，已跳过")
-                    continue
-                    
                 if len(row) == 1:
                     parts = [x.strip() for x in row[0].split(None, 1)]
                     if len(parts) > 1:
