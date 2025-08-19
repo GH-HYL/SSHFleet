@@ -7,14 +7,15 @@
 !git.sh
 
 
-!code/
-!code/sshexec_core.py
-!code/sshexec_utils.py
-!code/sshexec_upload.py
-!code/sshexec_download.py
-!code/sshexec_check.py
-!code/sshexec_config.py
-!code/sshexec_rules.py
+!src/
+!src/sshexec_core.py
+!src/sshexec_utils.py
+!src/sshexec_upload.py
+!src/sshexec_download.py
+!src/sshexec_check.py
+!src/sshexec_config.py
+!src/sshexec_rules.py
+!src/sshexec_tools.py
 
 
 !packages/

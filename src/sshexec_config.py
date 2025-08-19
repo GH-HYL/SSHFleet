@@ -19,7 +19,7 @@ DEFAULT_DOWNLOAD_NUMBERS = 5            # 默认下载并发线程数 ，默认�
 # CSV文件相关配置
 DEFAULT_PORT = 10022                    # CSV文件默认IP端口 10022
 DEFAULT_USER = "jx_zyc"                 # CSV文件默认用户名
-DEFAULT_PASSWORD = ""   # CSV文件默认密码（base64编码后的字符串） # 可以为空→"",为空后且csv未配置密码，可以在执行过程中使用交互方式输入密码
+DEFAULT_PASSWORD = "RG0zcip5c3k0Zw=="   # CSV文件默认密码（base64编码后的字符串） # 可以为空→"",为空后且csv未配置密码，可以在执行过程中使用交互方式输入密码
 
 
 

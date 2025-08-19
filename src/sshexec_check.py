@@ -3,6 +3,7 @@
 
 # 系统模块导入
 import base64
+import re
 import csv
 import ipaddress
 import os
@@ -10,30 +11,58 @@ import paramiko
 import getpass
 import sys
 
-
 from importlib.metadata import version
 
-# 自定义模块导入
-from code.sshexec_config import (
-    DEFAULT_SUDO_MODE,
-    DEFAULT_TIMEOUT_CONNECT,
-    DEFAULT_TIMEOUT_CMD,
-    DEFAULT_TIMEOUT_UPLOAD,
-    DEFAULT_TIMEOUT_CLEANUP,
-    DEFAULT_TIMEOUT_DOWNLOAD,
-    DEFAULT_DOWNLOAD_NUMBERS,
-    DEFAULT_PORT,
-    DEFAULT_USER,
-    DEFAULT_PASSWORD
-)
+# 源代码模块导入
 
-# 颜色
-COLOR_GREEN = "\033[32m"                # 绿色
-COLOR_RED = "\033[31m"                  # 红色
-COLOR_CYAN = "\033[36m"                 # 青色
-COLOR_YELLOW = "\033[33m"               # 黄色
-COLOR_RESET = "\033[0m"                 # 重置颜色
+from src.sshexec_rules import DANGEROUS_PATTERNS
 
+from src.sshexec_config import DEFAULT_TIMEOUT_CONNECT, DEFAULT_TIMEOUT_CMD, DEFAULT_TIMEOUT_UPLOAD, DEFAULT_TIMEOUT_CLEANUP, DEFAULT_TIMEOUT_DOWNLOAD
+from src.sshexec_config import DEFAULT_SUDO_MODE, DEFAULT_DOWNLOAD_NUMBERS, DEFAULT_PORT, DEFAULT_USER, DEFAULT_PASSWORD
+from src.sshexec_config import COLOR_CYAN, COLOR_GREEN, COLOR_RED, COLOR_YELLOW, COLOR_RESET
+
+from src.sshexec_tools import utils_get_user_confirmation
+
+
+#aaaaa 定位注释，无视即可
+def check_all(args):
+
+    # 执行配置文件检查
+    check_configs()
+
+    # 执行系统环境依赖检查
+    check_dependencies()
+
+    # 执行csv文件检查
+    if args.f:
+        check_csv_file(args.f)
+
+    # 执行脚本文件检查
+    if args.s:
+        check_script_file(args.s)
+    
+    # 执行软件包检查
+    # if args.p:
+    #     check_upload_file(args.p)
+
+    # 执行上传文件检查
+    # if args.u:
+    #     check_upload_file(args.u)
+
+    # 执行下载文件检查
+    # if args.d:
+    #     check_download_file(args.d)
+    
+    if args.c:
+        check_cmd_dangerous_patterns(args.c)
+    elif args.s:
+        check_cmd_dangerous_patterns(args.s)
+    else:
+        pass
+
+    
+
+    
 
 def check_configs():
     """检查配置文件的有效性"""
@@ -122,6 +151,14 @@ def check_arguments(args):
         print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} 必须指定且只能指定一个执行模式参数：-c、-s、-d 或 -z", file=sys.stderr)
         sys.exit(1)
 
+    # -c -s -d -z 必须有一个，且只能有一个
+    if not any(lock_args):
+        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} 必须指定且只能指定一个执行模式参数：-c、-s、-d 或 -z", file=sys.stderr)
+        sys.exit(1)
+
+
+
+
     # -m 参数检查
     if args.m:
         if args.m not in ['direct', 'sudo']:
@@ -135,9 +172,10 @@ def check_arguments(args):
 
     # -s 参数检查
     if args.s:
-        if not os.path.isfile(args.s):
+        if not os.path.isfile(args.s) :
             print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} -s 参数指定的脚本文件不存在或不是文件：{args.s}", file=sys.stderr)
             sys.exit(1)
+        
 
     # -f 参数检查
     if args.f:
@@ -145,13 +183,11 @@ def check_arguments(args):
             print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} -f 参数指定的 CSV 文件不存在或不是文件：{args.f}", file=sys.stderr)
             sys.exit(1)
 
-
     # -p 参数检查
     if args.p:
         if not os.path.exists(args.p):
             print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} -p 参数指定的上传文件或目录不存在：{args.p}", file=sys.stderr)
             sys.exit(1)
-
 
     # -d 参数检查
     if args.d:
@@ -181,9 +217,139 @@ def check_arguments(args):
             print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} --disinteractive 参数不能与 -z 一起使用", file=sys.stderr)
             sys.exit(1)
 
+def check_cmd_file(cmd_str):
+    """检查命令文件内容的有效性"""
+
+    pass
+
+def check_cmd_dangerous_patterns(cmd_str, dangerous_dict=DANGEROUS_PATTERNS):
+    """检查命令或脚本内容是否包含危险模式"""
+
+    if not cmd_str or not dangerous_dict:
+        return
+
+    # 存储匹配到的危险模式
+    matches = []
+    is_script = False
+    script_path = ""
+    
+    # 检查是否是脚本文件路径
+    if isinstance(cmd_str, str) and os.path.isfile(cmd_str):
+        file_ext = os.path.splitext(cmd_str)[1].lower()
+        if file_ext in ('.sh', '.py'):
+            is_script = True
+            script_path = cmd_str
+            try:
+                # 读取脚本文件内容
+                with open(cmd_str, 'r', encoding='utf-8') as f:
+                    lines = f.readlines()
+            except Exception as e:
+                print(f"{COLOR_RED}无法读取脚本文件: {cmd_str}, 错误: {e}{COLOR_RESET}")
+                return
+        else:
+            print(f"{COLOR_YELLOW}警告: 不支持的文件类型: {file_ext}{COLOR_RESET}")
+            return
+    else:
+        # 处理单行命令
+        lines = [cmd_str]
+    
+    # 按行检查内容
+    for line_num, line_content in enumerate(lines, 1):
+        stripped_line = line_content.strip()
+        
+        # 跳过注释行和空行
+        if not stripped_line or stripped_line.startswith('#'):
+            continue
+            
+        # 检查每个危险模式
+        for pattern in dangerous_dict:
+            # 跳过注释掉的正则规则
+            if pattern['regex'].strip().startswith('#'):
+                continue
+                
+            if re.search(pattern['regex'], stripped_line, re.IGNORECASE):
+                matches.append({
+                    'line': line_num,
+                    'content': stripped_line,
+                    'pattern': pattern,
+                    'is_script': is_script,
+                    'script_path': script_path if is_script else None
+                })
+    
+    # 如果发现危险模式
+    if matches:
+        # 生成漂亮的警告信息
+        warning_msg = [
+            f"{COLOR_RED}╔════════════════════════════════════════════════════════════╗{COLOR_RESET}",
+            f"{COLOR_RED}║                    ⚠️   发现危险命令 ⚠️                      ║{COLOR_RESET}",
+            f"{COLOR_RED}╠════════════════════════════════════════════════════════════╣{COLOR_RESET}"
+        ]
+
+        # 添加每个匹配项的详细信息
+        for match in matches:
+            source_info = f"来源: {'脚本: ' + match['script_path'] if match['is_script'] else '命令'}"
+            warning_msg.extend([
+                f"{COLOR_RED}║ {COLOR_YELLOW}{source_info.ljust(55)}{COLOR_RED}{COLOR_RESET}",
+                f"{COLOR_RED}║ {COLOR_YELLOW}行号: {match['line']}{' '*(53-len(str(match['line'])))}{COLOR_RED}{COLOR_RESET}",
+                f"{COLOR_RED}║ {COLOR_RED}内容: {match['content'][:46]}{' '*(50-len(match['content'][:46]))}{COLOR_RED}{COLOR_RESET}",
+                f"{COLOR_RED}║ {COLOR_CYAN}分类: {match['pattern']['name'][:46]}{' '*(50-len(match['pattern']['name'][:46]))}{COLOR_RED}{COLOR_RESET}",
+                f"{COLOR_RED}║ {COLOR_CYAN}正则: {match['pattern']['regex'][:46]}{' '*(50-len(match['pattern']['regex'][:46]))}{COLOR_RED}{COLOR_RESET}",
+                f"{COLOR_RED}╠════════════════════════════════════════════════════════════╢{COLOR_RESET}"
+            ])
+
+        warning_msg.extend([
+            f"{COLOR_RED}║ {COLOR_RED}{' '*11}是否继续执行？这可能会带来安全风险！{' '*12}║{COLOR_RESET}",
+            f"{COLOR_RED}╚════════════════════════════════════════════════════════════╝{COLOR_RESET}"
+        ])
+        
+        # 打印警告信息
+        print("\n".join(warning_msg))
+        
+        # 获取用户确认
+        if not utils_get_user_confirmation(f"\n{COLOR_YELLOW}已明确风险继续执行（ Enter = Yes ）？{COLOR_RESET}", yorn=True):
+            print(f"{COLOR_YELLOW}操作已取消{COLOR_RESET}")
+            sys.exit(1)
+
+
+# bbbbb 定位注释，无视即可
+def check_script_file(script_path):
+    """检查脚本文件内容的有效性"""
+
+    # 检查脚本文件是否存在且是文件
+    if not os.path.isfile(script_path):
+        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_script_file]{COLOR_RESET} 错误: {script_path} 文件不存在或不是文件", file=sys.stderr)
+        sys.exit(1)
+
+    # 检查脚本文件扩展名，可以是sh，也可以是py
+    if not script_path.lower().endswith(('.sh', '.py')):
+        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_script_file]{COLOR_RESET} 错误: {script_path} 不是脚本文件", file=sys.stderr)
+        sys.exit(1)
+
+    # 检查脚本文件是否为空
+    if os.path.getsize(script_path) == 0:
+        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_script_file]{COLOR_RESET} 错误: {script_path} 文件为空", file=sys.stderr)
+        sys.exit(1)
+
+    # 脚本必须使用UTF-8编码（支持带BOM）
+    with open(script_path, 'rb') as f:
+        raw_data = f.read()
+        if raw_data.startswith(b'\xEF\xBB\xBF'):
+            # 有BOM，去掉BOM
+            data = raw_data[3:]
+        else:
+            data = raw_data
+        if not data.decode('utf-8', errors='ignore').encode('utf-8') == data:
+            print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_script_file]{COLOR_RESET} 错误: {script_path} 不是UTF-8编码", file=sys.stderr)
+            sys.exit(1)
+
+    # 必须使用LF换行符(Unix格式)
+    if b'\r\n' in data:
+        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_script_file]{COLOR_RESET} 错误: {script_path} 不是LF换行符(Unix格式)", file=sys.stderr)
+        sys.exit(1)
+
 
 def check_csv_file(csv_path):
-    """检查CSV文件的有效性"""
+    """检查CSV文件内容的有效性"""
     
     # 检查CSV文件是否存在且是文件
     if not os.path.isfile(csv_path):
@@ -199,6 +365,13 @@ def check_csv_file(csv_path):
     if os.path.getsize(csv_path) == 0:
         print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_csv_file]{COLOR_RESET} 错误: {csv_path} 文件为空", file=sys.stderr)
         sys.exit(1)
+
+
+
+def check_packages_file(packages_path):
+    """检查软件包文件内容的有效性"""
+
+    pass
 
 
 def check_field_value(field: str, key_value_input: str) -> tuple[bool, str]:

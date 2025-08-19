@@ -1,13 +1,16 @@
 # -*- coding: utf-8 -*-
 
 # 项目目录/
-# ├── sshexec.py            # 主程序
-# └── core/                 # 副程序
-#     ├── sshexec_config.py # 自定义配置
-#     ├── sshexec_utils.py  # 工具函数  
-#     ├── sshexec_get.py    # 下载函数
-#     ├── sshexec_upload.py # 裂变上传函数  
-#     └── sshexec_rules.py  # 警告规则
+# ├── sshexec.py              # 主程序
+# └── src/                    # 源文件
+#     ├── sshexec_core.py     # 核心文件
+#     ├── sshexec_utils.py    # 通用文件  
+#     ├── sshexec_check.py    # 检查文件
+#     ├── sshexec_config.py   # 配置文件
+#     ├── sshexec_download.py # 下载文件
+#     ├── sshexec_tools.py    # 工具文件
+#     ├── sshexec_upload.py   # 裂变上传文件  
+#     └── sshexec_rules.py    # 警告规则文件
 
 import paramiko
 import os
@@ -25,30 +28,27 @@ import traceback
 import getpass
 import signal
 import threading
+from typing import Optional
 from datetime import datetime
+from datetime import timedelta
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
 sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
 
-# 自定义模块导入
-from code.sshexec_config import ( TOOL_NAME, DEFAULT_SUDO_MODE, DEFAULT_TIMEOUT_CONNECT, DEFAULT_TIMEOUT_CMD, DEFAULT_TIMEOUT_UPLOAD, DEFAULT_TIMEOUT_CLEANUP, DEFAULT_DOWNLOAD_NUMBERS,DEFAULT_TIMEOUT_DOWNLOAD)
-from code.sshexec_config import ( COLOR_GREEN, COLOR_RED, COLOR_CYAN, COLOR_YELLOW, COLOR_RESET)
+# 源代码模块导入
+from src.sshexec_core import parse_args, core_read_nodes
 
-from code.sshexec_rules import ( DANGEROUS_PATTERNS)
+from src.sshexec_utils import create_latest_log_symlink, rename_nodelog_folders, convert_combined_log_to_xlsx, merge_nodelogs_to_combined
 
-from code.sshexec_check import check_configs
-from code.sshexec_check import check_dependencies
-from code.sshexec_check import check_csv_file
+from src.sshexec_check import check_all
 
-from code.sshexec_utils import create_latest_log_symlink
-from code.sshexec_utils import rename_nodelog_folders
-from code.sshexec_utils import convert_combined_log_to_xlsx
-from code.sshexec_utils import merge_nodelogs_to_combined
-from code.sshexec_utils import read_nodes
-from code.sshexec_utils import parse_args
+from src.sshexec_config import TOOL_NAME, DEFAULT_SUDO_MODE, DEFAULT_TIMEOUT_CONNECT, DEFAULT_TIMEOUT_CMD, DEFAULT_TIMEOUT_UPLOAD, DEFAULT_TIMEOUT_CLEANUP, DEFAULT_DOWNLOAD_NUMBERS, DEFAULT_TIMEOUT_DOWNLOAD
+from src.sshexec_config import COLOR_GREEN, COLOR_RED, COLOR_CYAN, COLOR_YELLOW, COLOR_RESET
 
+from src.sshexec_tools import utils_get_user_confirmation, graceful_shutdown
 
+from src.sshexec_rules import DANGEROUS_PATTERNS
 # 全局变量
 active_ssh_clients = []      
 active_ssh_lock = threading.Lock()  
@@ -78,23 +78,29 @@ class SecurityCheckError(ValueError):
         
 class SSHResult:
     def __init__(self):
-        self.interrupted = False
-        self.start_time = datetime.now()  
-        self.end_time = None
-        self.duration = None
+        self.interrupted = False           
+        self.start_time = datetime.now()   
+        self.end_time: Optional[datetime] = None               
+        self.duration: Optional[datetime] = None  
         self.success = False
-        self.error_type = None
-        self.directory_status = {}
-        self.file_transfers = []
-        self.cleanup_status = {}
-        self.output_lines = []
-        self.error_lines = []
-        self.upload_success = False
-        self.sanitized_path = ""
-        self.script_path = None
-        self.conn_timeout = None
-        self.cmd_timeout = None
-        self.command_exec = {} 
+        self.error_type: Optional[str] = None             
+        self.directory_status = {}         
+        self.file_transfers = []           
+        self.cleanup_status = {}           
+        self.output_lines = []             
+        self.error_lines = []              
+        self.upload_success = False        
+        self.sanitized_path = ""           
+        self.script_path = None            
+        self.conn_timeout = None           
+        self.cmd_timeout = None            
+        self.command_exec = {}
+        self.status = ""   
+        self.ssh_ip = ""
+        self.ssh_port = ""
+        self.ssh_user = ""
+
+
 
 class ExecutionResult:
     def __init__(self):
@@ -340,6 +346,7 @@ class NodeLogGenerator:
             self.log_buffer.append(f"【{self.ip}】》》{line}")
 
 
+
 def upload_files(sftp, local_path, remote_path, result, upload_timeout, upload_method='sftp'):  
     import subprocess
 
@@ -429,7 +436,7 @@ def ensure_remote_dir_exists(sftp, remote_dir, result):
 
 def upload_package(client, package_path, result, upload_timeout):
     """上传文件或目录（重构后）"""
-    from code.sshexec_upload import FissionTransmission
+    from src.sshexec_upload import FissionTransmission
 
     # 获取绝对路径
     local_path = os.path.abspath(package_path)
@@ -1116,88 +1123,6 @@ def process_node(node, config, log_base, result, command, package_path, script_p
         return category == '成功', ip, category
     
 
-def validate_args(args, parser, nodes):
-
-    if not hasattr(args, 'f') or not os.path.exists(args.f):
-        parser.error("错误: 缺少必要的参数 -f，或指定的 CSV 文件不存在")
-
-    if bool(args.c) == bool(args.s):
-        parser.error("错误: 必须且只能指定一种执行模式（-c 或 -s）")
-
-    if args.s:
-        args.mode = 's'
-        if not os.path.exists(args.s):
-            parser.error(f"错误: 脚本文件 {args.s} 不存在")
-        if not args.s.endswith(('.sh', '.py')):
-            parser.error(f"错误: 脚本文件 {args.s} 必须是 .sh 或 .py 类型")
-
-        try:
-            validate_script_security(args.s)
-        except SecurityCheckError as e:
-
-            print_security_warnings(e, mode='script')
-            if args.disinteractive:
-                print(f"\033[93m非交互模式直接继续执行！\033[0m")
-            else:
-                try:
-                    choice = input("\033[93m确认继续执行？(y/n) \033[0m").lower()
-                except KeyboardInterrupt:
-                    print(f"\n\033[93m操作已被用户取消\033[0m")
-                    sys.exit(0)
-                if choice != 'y':
-                    print(f"\033[93m操作已被用户取消\033[0m")
-                    sys.exit(0)
-                print(f"\033[93m注意：您选择忽略安全检查继续执行！\033[0m\n")
-
-        if os.path.getsize(args.s) == 0:
-            parser.error("错误: 脚本文件为空")
-        with open(args.s, 'rb') as f:
-            content = f.read()
-            if b'\r\n' in content:
-                parser.error("错误：脚本使用了 Windows 换行符（CRLF），请转换为 Linux 换行符（LF）后再运行。")
-            elif b'\r' in content and b'\n' not in content:
-                parser.error("错误：脚本使用了 macOS 换行符（CR），请转换为 Linux 换行符（LF）后再运行。")
-
-    if args.c:
-        args.mode = 'cmd'
-        if not args.c.strip():
-            parser.error("错误: -c 参数不能为空")
-        try:
-            validate_command_security(args.c)
-        except SecurityCheckError as e:
-
-            print_security_warnings(e, mode='command')
-            if args.disinteractive:
-                print(f"\033[93m非交互模式直接继续执行！\033[0m")
-            else:
-                try:
-                    choice = input("\033[93m确认继续执行？(y/n) \033[0m").lower()
-                except KeyboardInterrupt:
-                    print(f"\n\033[93m操作已被用户取消\033[0m")
-                    sys.exit(0)
-                if choice != 'y':
-                    print(f"\033[93m操作已被用户取消\033[0m")
-                    sys.exit(0)
-                print(f"\033[93m注意：您选择忽略安全检查继续执行！\033[0m\n")
-
-    if args.p:
-        local_path = os.path.abspath(args.p)
-        if not os.path.exists(local_path):
-            parser.error(f"错误: 上传路径 {local_path} 不存在")
-        
-        if os.path.isfile(local_path) and not os.access(local_path, os.R_OK):
-            parser.error(f"错误: 文件 {local_path} 不可读")
-        
-        if os.path.isdir(local_path) and not any(os.listdir(local_path)):
-            parser.error(f"错误: 上传目录 {local_path} 为空")
-
-
-    if args.n < 0 or args.n > 10000:
-        parser.error("错误: 线程数必须为 0 - 10000 之间的整数")
-    args.n = min(args.n, len(nodes)) or len(nodes)
-    args.n = max(1, args.n)
-    return args
-
 def check_for_dangerous_patterns(content):
     issues = []
     lines = content.split('\n')
@@ -1377,9 +1302,16 @@ def get_timeout_values(timeout_str):
 
 
 
-
+# aaaaa 定位注释，无视即可
 def main():
     '''主程序入口'''
+
+
+    # 处理终止信号
+    shutdown_event.clear()
+    signal.signal(signal.SIGINT, graceful_shutdown)
+    signal.signal(signal.SIGTERM, graceful_shutdown)
+
 
     # 执行解析命令行参数
     try:
@@ -1391,51 +1323,25 @@ def main():
     # 执行打包    
     if args.z:
         try:
-            from code.sshexec_utils import utils_package_latest_history
+            from src.sshexec_utils import utils_package_latest_history
             utils_package_latest_history()
             exit(0)
         except Exception as e:
             print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 打包历史失败: {str(e)}", file=sys.stderr)
             
-    # 处理终止信号
-    shutdown_event.clear()
-    def graceful_shutdown(signum, frame):
-        print(f"\n{COLOR_RED}接收到终止信号，正在终止...{COLOR_RESET}")
-        shutdown_event.set()
-        with ssh_connection_lock:
-            for client in active_ssh_clients[:]:
-                try:
-                    transport = client.get_transport()
-                    if transport and transport.is_active():
-                        transport.close()
-                except Exception as e:
-                    pass
-                active_ssh_clients.remove(client)
-        
-        sys.stdout.flush()
-        sys.stderr.flush()
-
-        os._exit(1)  
-
-    signal.signal(signal.SIGINT, graceful_shutdown)
-    signal.signal(signal.SIGTERM, graceful_shutdown)
-
-    # 执行配置文件检查
-    check_configs()
-
-    # 执行系统环境依赖检查
-    check_dependencies()
-
-    # 执行csv文件检查
-    check_csv_file(args.f)
+    # 执行检查函数（n个）
+    check_all(args)
 
     # 读取节点信息
-    nodes = read_nodes(args.f)
+    nodes = core_read_nodes(csv_path=args.f)
+
+
+# bbbbb 定位注释，无视即可
 
     # 执行下载
     if args.d:
         try:
-            from code.sshexec_download import Downloader
+            from src.sshexec_download import Downloader
             
             downloader = Downloader(
                 remote_path=args.d,
@@ -1464,24 +1370,22 @@ def main():
             sys.exit(1)
 
 
-
+# ccccc 定位注释，无视即可
     try:
 
-        if not args.f or (not args.c and not args.s):
-            parser.error("错误: 必须提供 -f 和 (-c 或 -s) 参数")
 
-        nodes = read_nodes(args.f)
-        if not nodes:
-            print(f"{COLOR_RED}错误：CSV文件中无有效节点{COLOR_RESET}")
-            sys.exit(1)
+        # nodes = read_nodes(args.f)
+        # if not nodes:
+        #     print(f"{COLOR_RED}错误：CSV文件中无有效节点{COLOR_RESET}")
+        #     sys.exit(1)
 
-        if args.disinteractive:
-            empty_passwords = [node for node in nodes if not node[3]]
-            if empty_passwords:
-                print("错误: --disinteractive模式下节点的密码不能为空")
-                sys.exit(1)
+        # if args.disinteractive:
+        #     empty_passwords = [node for node in nodes if not node[3]]
+        #     if empty_passwords:
+        #         print("错误: --disinteractive模式下节点的密码不能为空")
+        #         sys.exit(1)
 
-        args = validate_args(args, parser, nodes)
+        args = utils_arguments_confirm(args, parser, nodes)
         conn_timeout, cmd_timeout, upload_timeout = get_timeout_values(args.t)  
 
 
@@ -1541,7 +1445,7 @@ def main():
 
         if args.p:
             if len(nodes) > 5:  # 节点数大于5时启用裂变传输
-                from code.sshexec_upload import FissionTransmission
+                from src.sshexec_upload import FissionTransmission
                 print(f"{COLOR_CYAN}检测到大量节点({len(nodes)}个)，启用裂变传输模式{COLOR_RESET}")
                 ft = FissionTransmission(
                     nodes=nodes,
@@ -1678,3 +1582,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

@@ -5,50 +5,88 @@ import os
 import re
 import sys
 
-from code.sshexec_check import check_arguments
-from code.sshexec_config import COLOR_RED, COLOR_YELLOW, COLOR_RESET
-from code.sshexec_config import DEFAULT_PORT, DEFAULT_USER, DEFAULT_PASSWORD
+from src.sshexec_check import check_arguments
+from src.sshexec_config import COLOR_RED, COLOR_YELLOW, COLOR_RESET
+from src.sshexec_config import DEFAULT_PORT, DEFAULT_USER, DEFAULT_PASSWORD
 
-def parse_args():
-    import argparse
-    from code.sshexec_config import (TOOL_NAME, VERSION, DEFAULT_SUDO_MODE, DEFAULT_TIMEOUT)
-    parser = argparse.ArgumentParser(
-        description=f"\n{TOOL_NAME} v{VERSION} - SSH 批量执行和下载工具\n"
-                    "\n模式说明:\n"
-                    "  执行模式: 使用 -c 或 -s 或 -g 或 -z 参数（互斥）\n"
-                    "  模式说明：以上模式分别用于执行命令、执行脚本、下载远程文件或目录、打包日志\n"
-                    "\n示例：\n"
-                    "  执行命令: python3 sshexec.py -c \"ls -l\" -f nodes.csv -p /root/myfile.txt（-p 选填）\n"
-                    "  执行脚本: python3 sshexec.py -s script.sh -f nodes.csv -p /root/myfile.txt（-p 选填）\n"
-                    "  下载文件: python3 sshexec.py -g \"/path/to/remote\" -f nodes.csv\n"
-                    "  打包日志: python3 sshexec.py -z",
-        formatter_class=argparse.RawTextHelpFormatter,
-        usage=f"\npython3 {TOOL_NAME}.py  ( -c | -s | -g | -z )  ( -f ) [其他可选参数]\n"
-    )
-    try:
-        parser.add_argument('-c', metavar='command', help='⚠ （必填）⚠ （命令模式）          远程执行命令')
-        parser.add_argument('-s', metavar='script', help='⚠ （必填）⚠ （脚本模式）          远程执行脚本')
-        parser.add_argument('-f', metavar='file', help='⚠ （必填）⚠                       节点信息的 CSV 文件')
-        parser.add_argument('-d', metavar='download', help='⚠ （可选）⚠ （下载模式）          远程下载文件或目录路径（绝对路径）')
-        parser.add_argument('-n', metavar='number', type=int, default=0, help='  （选填）   [默认值: 0]          工作线程数，0 表示最大并发线程数执行，其他值为指定并发线程数。')
-        parser.add_argument('-p', metavar='packages', help='  （选填）                        上传文件或目录路径')
-        parser.add_argument('-m', metavar='mode', choices=['direct', 'sudo'], default=DEFAULT_SUDO_MODE, help=f'  （选填）   [默认值: {DEFAULT_SUDO_MODE}]       执行命令或脚本的权限模式 ，“direct” 为普通执行，“sudo” 为以 sudo 权限执行')
-        parser.add_argument('-t', metavar='timeout', default=DEFAULT_TIMEOUT, help=f'  （选填）   [默认值: {DEFAULT_TIMEOUT}]   设置连接和执行超时时间（秒），格式：连接超时-命令执行超时-上传超时')
-        parser.add_argument('-z', action='store_true', help='            （打包模式）           打包最新日志，注意：打包前会删除当前旧打包文件')
-        parser.add_argument('--disinteractive', action='store_true', help='                                  取消交互确认，直接执行命令')
-    except Exception as e:
-        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:parse_args]{COLOR_RESET} 参数配置失败: {str(e)}", file=sys.stderr)
-        sys.exit(1)
 
-    # 未提供任何参数，输出帮助信息
-    if len(sys.argv) == 1:
-        parser.print_help()
-        sys.exit(0)
 
-    args = parser.parse_args()
-    check_arguments(args)
+def utils_arguments_confirm( args, parser, nodes ):
+    '''输出显示参数信息并确认执行'''
 
-    return parser, args
+
+    pass
+
+    # if args.s:
+    #     args.mode = 's'
+
+
+    #     try:
+    #         validate_script_security(args.s)
+    #     except SecurityCheckError as e:
+
+    #         print_security_warnings(e, mode='script')
+    #         if args.disinteractive:
+    #             print(f"\033[93m非交互模式直接继续执行！\033[0m")
+    #         else:
+    #             try:
+    #                 choice = input("\033[93m确认继续执行？(y/n) \033[0m").lower()
+    #             except KeyboardInterrupt:
+    #                 print(f"\n\033[93m操作已被用户取消\033[0m")
+    #                 sys.exit(0)
+    #             if choice != 'y':
+    #                 print(f"\033[93m操作已被用户取消\033[0m")
+    #                 sys.exit(0)
+    #             print(f"\033[93m注意：您选择忽略安全检查继续执行！\033[0m\n")
+
+    #     if os.path.getsize(args.s) == 0:
+    #         parser.error("错误: 脚本文件为空")
+    #     with open(args.s, 'rb') as f:
+    #         content = f.read()
+    #         if b'\r\n' in content:
+    #             parser.error("错误：脚本使用了 Windows 换行符（CRLF），请转换为 Linux 换行符（LF）后再运行。")
+    #         elif b'\r' in content and b'\n' not in content:
+    #             parser.error("错误：脚本使用了 macOS 换行符（CR），请转换为 Linux 换行符（LF）后再运行。")
+
+    # if args.c:
+    #     args.mode = 'cmd'
+    #     if not args.c.strip():
+    #         parser.error("错误: -c 参数不能为空")
+    #     try:
+    #         validate_command_security(args.c)
+    #     except SecurityCheckError as e:
+
+    #         print_security_warnings(e, mode='command')
+    #         if args.disinteractive:
+    #             print(f"\033[93m非交互模式直接继续执行！\033[0m")
+    #         else:
+    #             try:
+    #                 choice = input("\033[93m确认继续执行？(y/n) \033[0m").lower()
+    #             except KeyboardInterrupt:
+    #                 print(f"\n\033[93m操作已被用户取消\033[0m")
+    #                 sys.exit(0)
+    #             if choice != 'y':
+    #                 print(f"\033[93m操作已被用户取消\033[0m")
+    #                 sys.exit(0)
+    #             print(f"\033[93m注意：您选择忽略安全检查继续执行！\033[0m\n")
+
+    # if args.p:
+    #     local_path = os.path.abspath(args.p)
+    #     if not os.path.exists(local_path):
+    #         parser.error(f"错误: 上传路径 {local_path} 不存在")
+        
+    #     if os.path.isfile(local_path) and not os.access(local_path, os.R_OK):
+    #         parser.error(f"错误: 文件 {local_path} 不可读")
+        
+    #     if os.path.isdir(local_path) and not any(os.listdir(local_path)):
+    #         parser.error(f"错误: 上传目录 {local_path} 为空")
+
+
+    # if args.n < 0 or args.n > 10000:
+    #     parser.error("错误: 线程数必须为 0 - 10000 之间的整数")
+    # args.n = min(args.n, len(nodes)) or len(nodes)
+    # args.n = max(1, args.n)
+    # return args
 
 
 def utils_package_latest_history():
@@ -125,111 +163,6 @@ def utils_package_latest_history():
     if not success:
         print("未找到可用的打包工具 (zipfile 或 tarfile)", file=sys.stderr)
      
-
-def read_nodes(csv_path):
-    '''读取CSV文件中的节点信息，返回一个包含节点信息的列表'''
-
-    default_pwd = ""
-    nodes = []
-    ip_set = set()
-    line_count = 0
-    
-    try:
-        with open(csv_path, 'r', encoding='utf-8') as f:
-            reader = csv.reader(f, delimiter=',', skipinitialspace=True)
-        
-            # 继续处理CSV内容
-            for row_idx, row in enumerate(reader, 1):
-                line_count += 1
-                
-                if len(row) == 1:
-                    parts = [x.strip() for x in row[0].split(None, 1)]
-                    if len(parts) > 1:
-                        row = parts[:2] + [''] 
-                    else:
-                        row = [parts[0], '', ''] 
-                elif len(row) < 3:
-                    row += [''] * (3 - len(row))
-                
-                row = row[:4]
-                
-                try:
-                    ip = row[0].strip()
-                    if not ip:
-                        print(f"错误: {csv_path} 第{row_idx}行 - IP地址为空")
-                        sys.exit(1)
-                        
-                    if ip in ip_set:
-                        print(f"错误: {csv_path} 第{row_idx}行 - IP地址 {ip} 重复")
-                        sys.exit(1)
-                    ip_set.add(ip)
-                    
-                    port_str = row[1].strip() if len(row) > 1 else ''
-                    if not port_str:
-                        if not DEFAULT_PORT:
-                            print(f"错误: {csv_path} 第{row_idx}行 - 端口为空且未配置默认端口")
-                            print("提示: 请在配置文件中设置 DEFAULT_PORT 或在CSV中指定端口")
-                            sys.exit(1)
-                        port_str = DEFAULT_PORT
-                    
-                    if ':' in ip:
-                        ip, port_str = ip.split(':', 1)
-                        ip = ip.strip()
-                        port_str = port_str.strip()
-                        if not port_str:
-                            print(f"错误: {csv_path} 第{row_idx}行 - 端口 '{port_str}' 不是数字")
-                            sys.exit(1)
-                    
-                    try:
-                        port = int(port_str)
-                    except ValueError:
-                        print(f"错误: {csv_path} 第{row_idx}行 - 端口 '{port_str}' 不是数字")
-                        sys.exit(1)
-                        
-                    if not (1 <= port <= 65535):
-                        print(f"错误: {csv_path} 第{row_idx}行 - 端口值 {port} 超出范围(1-65535)")
-                        sys.exit(1)
-                    
-                    user = row[2].strip() if len(row) > 2 else ''
-                    if not user:
-                        if DEFAULT_USER:
-                            user = DEFAULT_USER
-                        else:
-                            print(f"错误: {csv_path} 第{row_idx}行 - 用户名为空且未配置默认用户")
-                            print("提示: 请在配置文件中设置 DEFAULT_USER 或在CSV中指定用户")
-                            sys.exit(1)
-                    
-                    pwd = row[3].strip() if len(row) > 3 else ''
-                    if not pwd:
-                        pwd = default_pwd
-                    
-                    nodes.append((ip, port, user, pwd))
-                    
-                except ValueError as ve:
-                    print(f"格式错误: {csv_path} 第{row_idx}行 - {str(ve)}")
-                    sys.exit(1)
-                except Exception as e:
-                    print(f"处理错误: {csv_path} 第{row_idx}行 - {str(e)}")
-                    sys.exit(1)
-                    
-        if line_count == 0:
-            print(f"错误: {csv_path} 是空文件")
-            sys.exit(1)
-            
-    except FileNotFoundError:
-        print(f"错误: CSV文件不存在 - {csv_path}")
-        sys.exit(1)
-    except Exception as e:
-        print(f"读取CSV失败: {str(e)}")
-        sys.exit(1)
-        
-    if not nodes:
-        print(f"错误: {csv_path} 中无有效节点")
-        sys.exit(1)
-        
-    return nodes
-
-
 
 
 def create_latest_log_symlink():
