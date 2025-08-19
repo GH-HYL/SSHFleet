@@ -7,7 +7,7 @@ from src.sshexec_config import COLOR_YELLOW, COLOR_RED, COLOR_RESET
 
 
 
-def utils_get_user_confirmation(prompt, yorn=False):
+def tools_get_user_confirmation(prompt, yorn=False):
     """获取用户确认的通用函数，优雅处理 Ctrl+C """
     
     try:

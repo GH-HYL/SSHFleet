@@ -6,6 +6,7 @@ VERSION = "1.0.223"
 TOOL_NAME = "sshexec"
 
 DEFAULT_SUDO_MODE = "sudo"              # sudo执行模式，默认值 "direct" or "sudo"
+DEFAULT_HISTORYS_DIR = "./historys"      # 历史记录存放路径
 
 DEFAULT_TIMEOUT_CONNECT = 10            # 连接超时，连接远程主机的超时，默认值 10秒
 DEFAULT_TIMEOUT_CMD = 60                # 执行超时，执行命令或脚本的超时，默认值 60秒
@@ -30,4 +31,7 @@ COLOR_GREEN = "\033[32m"                # 绿色
 COLOR_RED = "\033[31m"                  # 红色
 COLOR_CYAN = "\033[36m"                 # 青色
 COLOR_YELLOW = "\033[33m"               # 黄色
+COLOR_BLUE = "\033[34m"                 # 蓝色
+COLOR_MAGENTA = "\033[35m"              # 品红色
+COLOR_WHITE = "\033[37m"                # 白色
 COLOR_RESET = "\033[0m"                 # 重置颜色

@@ -33,18 +33,20 @@ def parse_args():
         usage=f"\npython3 {TOOL_NAME}.py  ( -c | -s | -g | -z )  ( -f ) [其他可选参数]\n"
     )
     try:
-        parser.add_argument('-c', metavar='command', help='⚠ （必填）⚠ （命令模式）          远程执行命令')
-        parser.add_argument('-s', metavar='script', help='⚠ （必填）⚠ （脚本模式）          远程执行脚本')
-        parser.add_argument('-f', metavar='file', help='⚠ （必填）⚠                       节点信息的 CSV 文件')
-        parser.add_argument('-d', metavar='download', help='⚠ （可选）⚠ （下载模式）          远程下载文件或目录路径（绝对路径）')
-        parser.add_argument('-n', metavar='number', type=int, default=0, help='  （选填）   [默认值: 0]          工作线程数，0 表示最大并发线程数执行，其他值为指定并发线程数。')
-        parser.add_argument('-p', metavar='packages', help='  （选填）                        上传文件或目录路径')
-        parser.add_argument('-m', metavar='mode', choices=['direct', 'sudo'], default=DEFAULT_SUDO_MODE, help=f'  （选填）   [默认值: {DEFAULT_SUDO_MODE}]       执行命令或脚本的权限模式 ，“direct” 为普通执行，“sudo” 为以 sudo 权限执行')
-        parser.add_argument('-t', metavar='timeout', default=DEFAULT_TIMEOUT, help=f'  （选填）   [默认值: {DEFAULT_TIMEOUT}]   设置连接和执行超时时间（秒），格式：连接超时-命令执行超时-上传超时')
+        parser.add_argument('-c', metavar='command', help='（命令模式）          远程执行命令')
+        parser.add_argument('-s', metavar='script', help='（脚本模式）          远程执行脚本')
+        parser.add_argument('-f', metavar='file', help='                      节点信息的 CSV 文件')
+        parser.add_argument('-u', metavar='upload', help=' （上传模式）          本地上传文件或目录路径（绝对路径）')
+        parser.add_argument('-d', metavar='download', help=' （下载模式）          远程下载文件或目录路径（绝对路径）')
+        # parser.add_argument('-n', metavar='number', type=int, default=0, help='     [默认值: 0]            工作线程数，0 表示最大并发线程数执行，其他值为指定并发线程数。') 
+        parser.add_argument('-n', metavar='number', type=int, help='             工作线程数，默认使用最大并发线程数执行，其他值为指定并发线程数。') 
+        parser.add_argument('-p', metavar='packages', help='                          上传文件或目录路径')
+        parser.add_argument('-m', metavar='mode', choices=['direct', 'sudo'], default=DEFAULT_SUDO_MODE, help=f'     [默认值: {DEFAULT_SUDO_MODE}]       执行命令或脚本的权限模式 ，“direct” 为普通执行，“sudo” 为以 sudo 权限执行')
+        parser.add_argument('-t', metavar='timeout', default=DEFAULT_TIMEOUT, help=f'     [默认值: {DEFAULT_TIMEOUT}]   设置连接和执行超时时间（秒），格式：连接超时-命令执行超时-上传超时')
         parser.add_argument('-z', action='store_true', help='            （打包模式）           打包最新日志，注意：打包前会删除当前旧打包文件')
         parser.add_argument('--disinteractive', action='store_true', help='                                  取消交互确认，直接执行命令')
     except Exception as e:
-        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:parse_args]{COLOR_RESET} 参数配置失败: {str(e)}", file=sys.stderr)
+        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:parse_args]{COLOR_RESET} 参数初始化失败: {str(e)}", file=sys.stderr)
         sys.exit(1)
 
     # 未提供任何参数，输出帮助信息
@@ -54,8 +56,12 @@ def parse_args():
 
     args = parser.parse_args()
 
-    # 参数合规性检查
-    check_arguments(args)
+    # 输入的参数合规性检查
+    try:
+        check_arguments(args)
+    except Exception as e:
+        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:parse_args]{COLOR_RESET} 输入的参数合规性检查失败: {str(e)}", file=sys.stderr)
+        sys.exit(1)
 
     return parser, args
 

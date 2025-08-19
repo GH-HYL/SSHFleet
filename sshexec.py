@@ -6,6 +6,7 @@
 #     ├── sshexec_core.py     # 核心文件
 #     ├── sshexec_utils.py    # 通用文件  
 #     ├── sshexec_check.py    # 检查文件
+#     ├── sshexec_class.py    # 类文件
 #     ├── sshexec_config.py   # 配置文件
 #     ├── sshexec_download.py # 下载文件
 #     ├── sshexec_tools.py    # 工具文件
@@ -39,16 +40,17 @@ sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
 # 源代码模块导入
 from src.sshexec_core import parse_args, core_read_nodes
 
-from src.sshexec_utils import create_latest_log_symlink, rename_nodelog_folders, convert_combined_log_to_xlsx, merge_nodelogs_to_combined
+from src.sshexec_utils import utils_zip_latest_history, utils_arguments_confirm, utils_create_latest_log_symlink, rename_nodelog_folders, convert_combined_log_to_xlsx, merge_nodelogs_to_combined
 
 from src.sshexec_check import check_all
 
 from src.sshexec_config import TOOL_NAME, DEFAULT_SUDO_MODE, DEFAULT_TIMEOUT_CONNECT, DEFAULT_TIMEOUT_CMD, DEFAULT_TIMEOUT_UPLOAD, DEFAULT_TIMEOUT_CLEANUP, DEFAULT_DOWNLOAD_NUMBERS, DEFAULT_TIMEOUT_DOWNLOAD
 from src.sshexec_config import COLOR_GREEN, COLOR_RED, COLOR_CYAN, COLOR_YELLOW, COLOR_RESET
 
-from src.sshexec_tools import utils_get_user_confirmation, graceful_shutdown
+from src.sshexec_tools import tools_get_user_confirmation, graceful_shutdown
 
 from src.sshexec_rules import DANGEROUS_PATTERNS
+
 # 全局变量
 active_ssh_clients = []      
 active_ssh_lock = threading.Lock()  
@@ -1123,53 +1125,13 @@ def process_node(node, config, log_base, result, command, package_path, script_p
         return category == '成功', ip, category
     
 
-def check_for_dangerous_patterns(content):
-    issues = []
-    lines = content.split('\n')
-    for line_num, line_content in enumerate(lines, 1):
-
-        stripped_line = line_content.strip()
-        if stripped_line.startswith('#'):
-            continue  
-        
-        for pattern in DANGEROUS_PATTERNS:
-            if re.search(pattern['regex'], stripped_line, re.IGNORECASE):
-                issues.append({
-                    'line': line_num,
-                    'content': stripped_line,
-                    'pattern_name': pattern['name'],
-                    'pattern_regex': pattern['regex']
-                })
-    if issues:
-        raise SecurityCheckError(issues)
 
 def validate_command_security(command):
+    
     commands = re.split(r'[;\n]', command)
     content = '\n'.join([cmd.strip() for cmd in commands if cmd.strip()])
     check_for_dangerous_patterns(content)
 
-def validate_script_security(script_path):
-    if not os.path.exists(script_path):
-        raise ValueError(f"脚本文件不存在: {script_path}")
-    
-    with open(script_path, 'rb') as f:
-        content_bytes = f.read()
-    
-    checks = [
-        (lambda: len(content_bytes) > 4096, "脚本体积超过4KB限制"),
-        (lambda: re.search(rb'\r\n|\r(?!\n)', content_bytes), "必须使用LF换行符(Unix格式)"),
-    ]
-    
-    for condition, error_msg in checks:
-        if condition():
-            raise ValueError(error_msg)
-    
-    try:
-        content = content_bytes.decode('utf-8-sig')
-    except UnicodeDecodeError:
-        raise ValueError("脚本必须使用UTF-8编码（支持带BOM）")
-    
-    check_for_dangerous_patterns(content)    
 
 def show_config(args, node_count):
 
@@ -1222,27 +1184,6 @@ def show_config(args, node_count):
             print(f"{COLOR_GREEN}检测到rsync工具，将使用rsync进行高效文件上传{COLOR_RESET}")
         else:
             print(f"{COLOR_YELLOW}未检测到rsync工具，将使用sftp进行文件上传{COLOR_RESET}")
-
-
-def print_security_warnings(e, mode='script'):
-    
-    mode_name = '脚本' if mode == 'script' else '命令'
-    print(f"\n\n{COLOR_YELLOW}⚠  安全警告：{mode_name}安全检查未通过，检测到以下潜在危险命令 ⚠{COLOR_RESET}\n")
-    
-    
-    for idx, issue in enumerate(e.issues, 1):
-        print(f"{COLOR_CYAN}[发现危险命令 {idx}]{COLOR_RESET}")
-        print(f"{COLOR_YELLOW}├── 行号: {COLOR_RED}{issue['line']}{COLOR_RESET}")
-        print(f"{COLOR_YELLOW}├── 类型: {COLOR_RED}{issue['pattern_name']}{COLOR_RESET}")
-        print(f"{COLOR_YELLOW}├── 规则: {COLOR_RED}{issue['pattern_regex']}{COLOR_RESET}")
-        print(f"{COLOR_YELLOW}└── 内容: {COLOR_RED}{issue['content']}{COLOR_RESET}\n")
-    
-    print(f"{COLOR_RED}⚠ 注意：上述操作可能导致以下后果：")
-    print("   - 系统文件永久删除或损坏")
-    print("   - 磁盘数据不可恢复性擦除")
-    print("   - 系统权限配置异常")
-    print(f"   - 关键服务不可用{COLOR_RESET}")
-
 
    
    
@@ -1320,21 +1261,43 @@ def main():
         print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 解析命令行参数失败: {str(e)}", file=sys.stderr) 
         sys.exit(1)
 
-    # 执行打包    
+    # 执行打包历史记录
     if args.z:
         try:
-            from src.sshexec_utils import utils_package_latest_history
-            utils_package_latest_history()
-            exit(0)
+            utils_zip_latest_history()
         except Exception as e:
-            print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 打包历史失败: {str(e)}", file=sys.stderr)
+            print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 打包历史记录失败: {str(e)}", file=sys.stderr)
+            sys.exit(1)
             
     # 执行检查函数（n个）
     check_all(args)
 
     # 读取节点信息
-    nodes = core_read_nodes(csv_path=args.f)
+    try:
+        nodes = core_read_nodes(args.f)
+    except Exception as e:
+        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 读取节点信息失败: {str(e)}", file=sys.stderr)
+        sys.exit(1)
 
+    # 参数信息确认
+    try:
+        utils_arguments_confirm(args,nodes)
+    except Exception as e:
+        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 参数信息确认失败: {str(e)}", file=sys.stderr)
+        sys.exit(1)
+
+    """
+    远程执行开始
+    PS：如果下面的代码仍然出现参数问题，请检查上面合规性检查的代码
+    """
+    
+    if args.u:
+        pass
+
+    if args.d:
+        pass
+
+    
 
 # bbbbb 定位注释，无视即可
 
@@ -1561,7 +1524,7 @@ def main():
             except Exception as e:
                 print(f"{COLOR_RED}错误：无法删除日志目录 - {str(e)}{COLOR_RESET}")
         if platform.system() == 'Linux':
-            create_latest_log_symlink()
+            utils_create_latest_log_symlink()
         save_resources(log_base, args)
     except SystemExit: pass
     except Exception as e:

@@ -1,4 +1,16 @@
+# 删除 Git 远程仓库中的文件
+# 先删除本地文件
+git rm --cached <文件名>
+# 提交删除操作
+git commit -m "删除远程文件"
+# 推送到远程仓库
+git push origin main
+
+
+
 # 清除所有未跟踪的文件 -f 强制删除 -d 删除目录 -x 被.gitignore 忽略的文件
+# 注意：这会永久删除所有未跟踪的文件，包括在 .gitignore 中指定的文件
+# 请谨慎使用，确保不会删除重要文件
 git clean -fdx
 
 
@@ -16,6 +28,7 @@ git stash list
 git stash pop
 # 丢弃本地冲突的修改
 git restore core/sshexec_get.py
+
 
 
 
