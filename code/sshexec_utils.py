@@ -5,13 +5,13 @@ import os
 import re
 import sys
 
-from core.sshexec_check import check_arguments
-from core.sshexec_config import COLOR_RED, COLOR_YELLOW, COLOR_RESET
-from core.sshexec_config import DEFAULT_PORT, DEFAULT_USER, DEFAULT_PASSWORD
+from code.sshexec_check import check_arguments
+from code.sshexec_config import COLOR_RED, COLOR_YELLOW, COLOR_RESET
+from code.sshexec_config import DEFAULT_PORT, DEFAULT_USER, DEFAULT_PASSWORD
 
 def parse_args():
     import argparse
-    from core.sshexec_config import (TOOL_NAME, VERSION, DEFAULT_SUDO_MODE, DEFAULT_TIMEOUT)
+    from code.sshexec_config import (TOOL_NAME, VERSION, DEFAULT_SUDO_MODE, DEFAULT_TIMEOUT)
     parser = argparse.ArgumentParser(
         description=f"\n{TOOL_NAME} v{VERSION} - SSH 批量执行和下载工具\n"
                     "\n模式说明:\n"

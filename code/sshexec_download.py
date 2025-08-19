@@ -10,7 +10,7 @@ import base64
 from typing import Optional
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime
-from core.sshexec_config import (DEFAULT_PORT, DEFAULT_USER, DEFAULT_PASSWORD, DEFAULT_TIMEOUT_CONNECT, DEFAULT_TIMEOUT_DOWNLOAD)
+from code.sshexec_config import (DEFAULT_PORT, DEFAULT_USER, DEFAULT_PASSWORD, DEFAULT_TIMEOUT_CONNECT, DEFAULT_TIMEOUT_DOWNLOAD)
 
 COLOR_GREEN = "\033[32m"                # 绿色
 COLOR_RED = "\033[31m"                  # 红色

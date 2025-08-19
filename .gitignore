@@ -7,14 +7,15 @@
 !git.sh
 
 
-!core/
-!core/sshexec_get.py
-!core/sshexec_rules.py
-!core/sshexec_utils.py
-!core/sshexec_config.py
-!core/sshexec_upload.py
-!core/sshexec_check.py
-!core/sshexec_download.py
+!code/
+!code/sshexec_core.py
+!code/sshexec_utils.py
+!code/sshexec_upload.py
+!code/sshexec_download.py
+!code/sshexec_check.py
+!code/sshexec_config.py
+!code/sshexec_rules.py
+
 
 !packages/
 !packages/SuiBianQiMing/

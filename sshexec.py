@@ -32,21 +32,21 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
 sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
 
 # 自定义模块导入
-from core.sshexec_config import ( TOOL_NAME, DEFAULT_SUDO_MODE, DEFAULT_TIMEOUT_CONNECT, DEFAULT_TIMEOUT_CMD, DEFAULT_TIMEOUT_UPLOAD, DEFAULT_TIMEOUT_CLEANUP, DEFAULT_DOWNLOAD_NUMBERS,DEFAULT_TIMEOUT_DOWNLOAD)
-from core.sshexec_config import ( COLOR_GREEN, COLOR_RED, COLOR_CYAN, COLOR_YELLOW, COLOR_RESET)
+from code.sshexec_config import ( TOOL_NAME, DEFAULT_SUDO_MODE, DEFAULT_TIMEOUT_CONNECT, DEFAULT_TIMEOUT_CMD, DEFAULT_TIMEOUT_UPLOAD, DEFAULT_TIMEOUT_CLEANUP, DEFAULT_DOWNLOAD_NUMBERS,DEFAULT_TIMEOUT_DOWNLOAD)
+from code.sshexec_config import ( COLOR_GREEN, COLOR_RED, COLOR_CYAN, COLOR_YELLOW, COLOR_RESET)
 
-from core.sshexec_rules import ( DANGEROUS_PATTERNS)
+from code.sshexec_rules import ( DANGEROUS_PATTERNS)
 
-from core.sshexec_check import check_configs
-from core.sshexec_check import check_dependencies
-from core.sshexec_check import check_csv_file
+from code.sshexec_check import check_configs
+from code.sshexec_check import check_dependencies
+from code.sshexec_check import check_csv_file
 
-from core.sshexec_utils import create_latest_log_symlink
-from core.sshexec_utils import rename_nodelog_folders
-from core.sshexec_utils import convert_combined_log_to_xlsx
-from core.sshexec_utils import merge_nodelogs_to_combined
-from core.sshexec_utils import read_nodes
-from core.sshexec_utils import parse_args
+from code.sshexec_utils import create_latest_log_symlink
+from code.sshexec_utils import rename_nodelog_folders
+from code.sshexec_utils import convert_combined_log_to_xlsx
+from code.sshexec_utils import merge_nodelogs_to_combined
+from code.sshexec_utils import read_nodes
+from code.sshexec_utils import parse_args
 
 
 # 全局变量
@@ -429,7 +429,7 @@ def ensure_remote_dir_exists(sftp, remote_dir, result):
 
 def upload_package(client, package_path, result, upload_timeout):
     """上传文件或目录（重构后）"""
-    from core.sshexec_upload import FissionTransmission
+    from code.sshexec_upload import FissionTransmission
 
     # 获取绝对路径
     local_path = os.path.abspath(package_path)
@@ -1391,7 +1391,7 @@ def main():
     # 执行打包    
     if args.z:
         try:
-            from core.sshexec_utils import utils_package_latest_history
+            from code.sshexec_utils import utils_package_latest_history
             utils_package_latest_history()
             exit(0)
         except Exception as e:
@@ -1435,7 +1435,7 @@ def main():
     # 执行下载
     if args.d:
         try:
-            from core.sshexec_download import Downloader
+            from code.sshexec_download import Downloader
             
             downloader = Downloader(
                 remote_path=args.d,
@@ -1541,7 +1541,7 @@ def main():
 
         if args.p:
             if len(nodes) > 5:  # 节点数大于5时启用裂变传输
-                from core.sshexec_upload import FissionTransmission
+                from code.sshexec_upload import FissionTransmission
                 print(f"{COLOR_CYAN}检测到大量节点({len(nodes)}个)，启用裂变传输模式{COLOR_RESET}")
                 ft = FissionTransmission(
                     nodes=nodes,
