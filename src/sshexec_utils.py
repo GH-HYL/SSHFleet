@@ -22,7 +22,7 @@ def utils_arguments_confirm( args, nodes ):
     """输出显示参数信息并确认执行"""
 
     # 构建标题横幅
-    title = f"{TOOL_NAME} v{VERSION} - 执行参数确认"
+    title = f"           {TOOL_NAME} - 执行参数确认           "
     border = "═" * (len(title) + 10)
     
     print(f"\n{COLOR_CYAN}╔{border}╗{COLOR_RESET}")
@@ -329,7 +329,7 @@ def utils_remove_cmd_fist_last_same_symbol(cmd_str):
         cmd_str = cmd_str[1:-1]     # 实际移除操作
         return removed_symbol, cmd_str
     else:
-        return cmd_str
+        return removed_symbol = None, cmd_str
 
 def utils_create_latest_log_symlink():
     if not os.path.isdir('historys'):

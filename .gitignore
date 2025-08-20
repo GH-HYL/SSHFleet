@@ -1,79 +1,29 @@
-# Sync .project/sourceTexts/ folder (source text files)
+*
+!.gitignore
+!readme.md
 
-# Don't sync user-specific SQLite databases
-.project/*.sqlite
 
-# Don't sync SQLite auxiliary files
-.project/*.sqlite-wal
-.project/*.sqlite-shm
+!sshexec.py
+!git.sh
 
-# Don't sync user-specific files
-.project/complete_drafts.txt
-copilot-messages.log
 
-# Archive formats
-*.zip
-*.rar
-*.7z
-*.tar
-*.tar.gz
-*.tar.bz2
-*.tar.xz
-*.gz
-*.bz2
-*.xz
+!src/
+!src/sshexec_core.py
+!src/sshexec_utils.py
+!src/sshexec_tools.py
+!src/sshexec_class.py
+!src/sshexec_upload.py
+!src/sshexec_download.py
+!src/sshexec_check.py
+!src/sshexec_config.py
+!src/sshexec_rules.py
 
-# Windows executables and installers
-*.exe
-*.msi
-*.bat
-*.cmd
-*.com
-*.scr
-*.dll
 
-# macOS executables and disk images
-*.dmg
-*.pkg
+!packages/
+!packages/SuiBianQiMing/
+!packages/SuiBianQiMing/**
+!packages/myapp/
+!packages/myapp/**
 
-# Disk images and virtual machine files
-*.iso
-*.img
-*.vhd
-*.vmdk
-
-# Video formats
-*.mp4
-*.avi
-*.mov
-*.wmv
-*.flv
-*.mkv
-*.webm
-*.m4v
-*.3gp
-*.mpg
-*.mpeg
-
-# Image/Photo formats
-*.jpg
-*.jpeg
-*.png
-*.gif
-*.bmp
-*.tiff
-*.tif
-*.svg
-*.webp
-*.ico
-*.psd
-*.ai
-*.eps
-*.raw
-*.cr2
-*.nef
-*.dng
-
-# System files
-.DS_Store
-.project/attachments/
+!offline_packages/
+!offline_packages/*

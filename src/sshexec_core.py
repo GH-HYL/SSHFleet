@@ -65,13 +65,13 @@ def parse_args():
 
     return parser, args
 
-def core_read_nodes(csv_path):
+def core_read_nodeinfo(csv_path):
     '''读取CSV文件中的节点信息，返回一个包含节点信息的列表'''
 
     # 初始化变量
     ip_set = set()
-    nodes = []
-    nodes_error = []
+    nodeinfo = []
+    nodeinfo_error = []
     default_values = {
         'port': DEFAULT_PORT,
         'user': DEFAULT_USER,
@@ -118,7 +118,7 @@ def core_read_nodes(csv_path):
         
         # 如果有IP错误，跳过该行后续处理
         if error_rows_msgs:
-            nodes_error.append({
+            nodeinfo_error.append({
                 'row': row_num,
                 'ip': ip,
                 'errors': error_rows_msgs
@@ -181,7 +181,7 @@ def core_read_nodes(csv_path):
         
         # 检查是否有其他错误
         if error_rows_msgs:
-            nodes_error.append({
+            nodeinfo_error.append({
                 'row': row_num,
                 'ip': ip,
                 'errors': error_rows_msgs
@@ -194,15 +194,15 @@ def core_read_nodes(csv_path):
                 node_dict['user'],
                 node_dict['password']
             )
-            nodes.append(node_tuple)
+            nodeinfo.append(node_tuple)
     
     # 输出错误信息（如果有）
-    if nodes_error:
-        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:core_read_nodes]{COLOR_RESET} CSV文件中发现错误:", file=sys.stderr)
-        for error in nodes_error:
+    if nodeinfo_error:
+        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:core_read_nodeinfo]{COLOR_RESET} CSV文件中发现错误:", file=sys.stderr)
+        for error in nodeinfo_error:
             print(f"行 {error['row']} (IP: {error['ip']}):")
             for msg in error['errors']:
                 print(f"  - {msg}", file=sys.stderr)
         sys.exit(1)
     
-    return nodes
+    return nodeinfo

@@ -38,7 +38,7 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
 sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
 
 # 源代码模块导入
-from src.sshexec_core import parse_args, core_read_nodes
+from src.sshexec_core import parse_args, core_read_nodeinfo
 
 from src.sshexec_utils import utils_zip_latest_history, utils_arguments_confirm, utils_create_latest_log_symlink, rename_nodelog_folders, convert_combined_log_to_xlsx, merge_nodelogs_to_combined
 
@@ -1244,8 +1244,8 @@ def get_timeout_values(timeout_str):
 
 
 # aaaaa 定位注释，无视即可
-def main():
-    '''主程序入口'''
+def main_procedure():
+    '''面向过程的主程序入口'''
 
 
     # 处理终止信号
@@ -1274,32 +1274,33 @@ def main():
 
     # 读取节点信息
     try:
-        nodes = core_read_nodes(args.f)
+        nodeinfo = core_read_nodeinfo(args.f)
     except Exception as e:
         print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 读取节点信息失败: {str(e)}", file=sys.stderr)
         sys.exit(1)
 
     # 参数信息确认
     try:
-        utils_arguments_confirm(args,nodes)
+        utils_arguments_confirm(args,nodeinfo)
     except Exception as e:
         print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 参数信息确认失败: {str(e)}", file=sys.stderr)
         sys.exit(1)
 
-    """
-    远程执行开始
-    PS：如果下面的代码仍然出现参数问题，请检查上面合规性检查的代码
-    """
-    
+
+def main_object():
+    """面向对象的主程序入口"""
+    """PS：如果下面的代码仍然出现参数问题，请检查上面合规性检查的代码"""
+
+
+
+
+
     if args.u:
         pass
 
     if args.d:
         pass
 
-    
-
-# bbbbb 定位注释，无视即可
 
     # 执行下载
     if args.d:
@@ -1544,5 +1545,6 @@ def main():
             executor.shutdown(wait=False)
 
 if __name__ == "__main__":
-    main()
+    main_procedure()
+    main_object()
 

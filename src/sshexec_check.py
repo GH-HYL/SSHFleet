@@ -133,12 +133,14 @@ def check_arguments(args):
     # 检查CSV文件是否为空
     # 检查CSV文件扩展名，必须是csv
     if args.f:
-        csv_path = args.f
-        if os.path.getsize(csv_path) == 0:
-            print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} -f 参数指定的 CSV 文件为空：{csv_path}", file=sys.stderr)
+        if not os.path.exists(args.f):
+            print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} -f 参数指定的 CSV 文件不存在：{args.f}", file=sys.stderr)
             sys.exit(1)
-        if not csv_path.endswith('.csv'):
-            print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} -f 参数指定的 CSV 文件扩展名必须是 .csv，当前值：{csv_path}", file=sys.stderr)
+        if os.path.getsize(args.f) == 0:
+            print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} -f 参数指定的 CSV 文件为空：{args.f}", file=sys.stderr)
+            sys.exit(1)
+        if not args.f.endswith('.csv'):
+            print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} -f 参数指定的 CSV 文件扩展名必须是 .csv，当前值：{args.f}", file=sys.stderr)
             sys.exit(1)
 
     # -t 参数检查

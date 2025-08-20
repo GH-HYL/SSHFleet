@@ -4,7 +4,7 @@ git rm --cached <文件名>
 # 提交删除操作
 git commit -m "删除远程文件"
 # 推送到远程仓库
-git push origin main
+git push gitee main
 
 
 
