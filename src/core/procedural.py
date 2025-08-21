@@ -9,11 +9,12 @@ import ipaddress
 
 from typing import Optional
 
-from src.sshexec_config import COLOR_GREEN, COLOR_RED, COLOR_CYAN, COLOR_YELLOW, COLOR_RESET
-from src.sshexec_config import TOOL_NAME, VERSION, DEFAULT_SUDO_MODE, DEFAULT_TIMEOUT
-from src.sshexec_config import DEFAULT_PORT, DEFAULT_USER, DEFAULT_PASSWORD
+from src.config import COLOR_GREEN, COLOR_RED, COLOR_CYAN, COLOR_YELLOW, COLOR_RESET
+from src.config import TOOL_NAME, VERSION, DEFAULT_SUDO_MODE, DEFAULT_TIMEOUT
+from src.config import DEFAULT_PORT, DEFAULT_USER, DEFAULT_PASSWORD, DEFAULT_ENV
 
-from src.sshexec_check import check_arguments, check_field_value
+
+from src.check import check_arguments, check_field_value
 
 def parse_args():
     '''参数解析函数'''
@@ -35,16 +36,17 @@ def parse_args():
     try:
         parser.add_argument('-c', metavar='command', help='（命令模式）          远程执行命令')
         parser.add_argument('-s', metavar='script', help='（脚本模式）          远程执行脚本')
-        parser.add_argument('-f', metavar='file', help='                      节点信息的 CSV 文件')
         parser.add_argument('-u', metavar='upload', help=' （上传模式）          本地上传文件或目录路径（绝对路径）')
         parser.add_argument('-d', metavar='download', help=' （下载模式）          远程下载文件或目录路径（绝对路径）')
+        parser.add_argument('-z', action='store_true', help='            （打包模式）           打包最新日志到当前路径，注意：打包前会删除当前旧打包文件')
+        parser.add_argument('-f', metavar='file', help='                      节点信息的 CSV 文件 （ -c 或 -s 或 -u 或 -d 时必填）')
         # parser.add_argument('-n', metavar='number', type=int, default=0, help='     [默认值: 0]            工作线程数，0 表示最大并发线程数执行，其他值为指定并发线程数。') 
-        parser.add_argument('-n', metavar='number', type=int, help='             工作线程数，默认使用最大并发线程数执行，其他值为指定并发线程数。') 
-        parser.add_argument('-p', metavar='packages', help='                          上传文件或目录路径')
-        parser.add_argument('-m', metavar='mode', choices=['direct', 'sudo'], default=DEFAULT_SUDO_MODE, help=f'     [默认值: {DEFAULT_SUDO_MODE}]       执行命令或脚本的权限模式 ，“direct” 为普通执行，“sudo” 为以 sudo 权限执行')
-        parser.add_argument('-t', metavar='timeout', default=DEFAULT_TIMEOUT, help=f'     [默认值: {DEFAULT_TIMEOUT}]   设置连接和执行超时时间（秒），格式：连接超时-命令执行超时-上传超时')
-        parser.add_argument('-z', action='store_true', help='            （打包模式）           打包最新日志，注意：打包前会删除当前旧打包文件')
-        parser.add_argument('--disinteractive', action='store_true', help='                                  取消交互确认，直接执行命令')
+        parser.add_argument('-e', metavar='env', default=DEFAULT_ENV, type=str, help=f'             环境变量，默认为空，可在配置文件进行配置 （ -c 或 -s 专用，可选填）') 
+        parser.add_argument('-n', metavar='number', type=int, help='             工作线程数，默认使用最大并发线程数执行，其他值为指定并发线程数 （ -c 或 -s 专用，可选填）') 
+        parser.add_argument('-p', metavar='packages', help='                          上传文件或目录的路径、下载文件存放的目录路径（ -u 或 -d 时必填）')
+        parser.add_argument('-m', metavar='mode', choices=['direct', 'sudo'], default=DEFAULT_SUDO_MODE, help=f'     [默认值: {DEFAULT_SUDO_MODE}]       执行命令或脚本的权限模式 ，“direct” 为普通执行，“sudo” 为以 sudo 权限执行 （ -c 或 -s 专用，可选填）')
+        parser.add_argument('-t', metavar='timeout', default=DEFAULT_TIMEOUT, help=f'     [默认值: {DEFAULT_TIMEOUT}]   设置超时时间（秒），格式：连接超时-执行超时')
+        parser.add_argument('--disinteractive', action='store_true', help='                                  取消高危命令告警和配置信息确认的交互确认，直接执行命令')
     except Exception as e:
         print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:parse_args]{COLOR_RESET} 参数初始化失败: {str(e)}", file=sys.stderr)
         sys.exit(1)
@@ -65,13 +67,13 @@ def parse_args():
 
     return parser, args
 
-def core_read_nodeinfo(csv_path):
+def core_read_nodeinfos(csv_path):
     '''读取CSV文件中的节点信息，返回一个包含节点信息的列表'''
 
     # 初始化变量
     ip_set = set()
-    nodeinfo = []
-    nodeinfo_error = []
+    nodeinfos = []
+    nodeinfos_error = []
     default_values = {
         'port': DEFAULT_PORT,
         'user': DEFAULT_USER,
@@ -118,7 +120,7 @@ def core_read_nodeinfo(csv_path):
         
         # 如果有IP错误，跳过该行后续处理
         if error_rows_msgs:
-            nodeinfo_error.append({
+            nodeinfos_error.append({
                 'row': row_num,
                 'ip': ip,
                 'errors': error_rows_msgs
@@ -181,7 +183,7 @@ def core_read_nodeinfo(csv_path):
         
         # 检查是否有其他错误
         if error_rows_msgs:
-            nodeinfo_error.append({
+            nodeinfos_error.append({
                 'row': row_num,
                 'ip': ip,
                 'errors': error_rows_msgs
@@ -194,15 +196,15 @@ def core_read_nodeinfo(csv_path):
                 node_dict['user'],
                 node_dict['password']
             )
-            nodeinfo.append(node_tuple)
+            nodeinfos.append(node_tuple)
     
     # 输出错误信息（如果有）
-    if nodeinfo_error:
-        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:core_read_nodeinfo]{COLOR_RESET} CSV文件中发现错误:", file=sys.stderr)
-        for error in nodeinfo_error:
+    if nodeinfos_error:
+        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:core_read_nodeinfos]{COLOR_RESET} CSV文件中发现错误:", file=sys.stderr)
+        for error in nodeinfos_error:
             print(f"行 {error['row']} (IP: {error['ip']}):")
             for msg in error['errors']:
                 print(f"  - {msg}", file=sys.stderr)
         sys.exit(1)
     
-    return nodeinfo
+    return nodeinfos

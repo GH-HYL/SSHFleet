@@ -8,15 +8,20 @@
 
 
 !src/
-!src/sshexec_core.py
-!src/sshexec_utils.py
-!src/sshexec_tools.py
-!src/sshexec_class.py
-!src/sshexec_upload.py
-!src/sshexec_download.py
-!src/sshexec_check.py
-!src/sshexec_config.py
-!src/sshexec_rules.py
+!src/utils.py
+!src/tools.py
+!src/class_execinit.py
+!src/upload.py
+!src/download.py
+!src/check.py
+!src/config.py
+!src/rules.py
+
+
+
+!src/core/
+!src/core/*
+
 
 
 !packages/

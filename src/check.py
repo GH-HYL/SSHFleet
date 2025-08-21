@@ -15,13 +15,13 @@ from importlib.metadata import version
 
 # 源代码模块导入
 
-from src.sshexec_rules import DANGEROUS_PATTERNS
+from src.rules import DANGEROUS_PATTERNS
 
-from src.sshexec_config import DEFAULT_TIMEOUT_CONNECT, DEFAULT_TIMEOUT_CMD, DEFAULT_TIMEOUT_UPLOAD, DEFAULT_TIMEOUT_CLEANUP, DEFAULT_TIMEOUT_DOWNLOAD
-from src.sshexec_config import DEFAULT_SUDO_MODE, DEFAULT_DOWNLOAD_NUMBERS, DEFAULT_PORT, DEFAULT_USER, DEFAULT_PASSWORD
-from src.sshexec_config import COLOR_CYAN, COLOR_GREEN, COLOR_RED, COLOR_YELLOW, COLOR_RESET
+from src.config import DEFAULT_TIMEOUT_CONNECT, DEFAULT_TIMEOUT_CMD
+from src.config import DEFAULT_SUDO_MODE, DEFAULT_PORT, DEFAULT_USER, DEFAULT_PASSWORD
+from src.config import COLOR_CYAN, COLOR_GREEN, COLOR_RED, COLOR_YELLOW, COLOR_RESET
 
-from src.sshexec_tools import tools_get_user_confirmation
+from src.tools import tools_get_user_confirmation
 
 
 #aaaaa 定位注释，无视即可
@@ -81,20 +81,28 @@ def check_arguments(args):
 
 
     # -p 参数检查
-    # -p 两种情况 一种是 没有-d 就检查 参数指定的上传文件或目录存不存在 ，一种是 有-d 就检查 参数指定的下载文件目录存不存在且一定是目录不能是文件
     if args.p:
-        if not args.d:
+        # -p 两种情况 一种是 -u 就检查 参数指定的上传文件或目录存不存在 ，一种是 -d 就检查 必须是绝对路径 
+        if args.u:
             if not os.path.exists(args.p):
                 print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} -p 参数指定的上传文件或目录不存在：{args.p}", file=sys.stderr)
                 sys.exit(1)
-        else:
-            if not os.path.isdir(args.p):
-                print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} -p 参数指定的下载文件目录不存在或不是目录：{args.p}", file=sys.stderr)
+        elif args.d:
+            if not args.p.startswith('/'):
+                print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} -p 参数指定的下载文件目录必须是远程绝对路径，当前值：{args.p}", file=sys.stderr)
                 sys.exit(1)
+        # -p 不能搭配 -c 或 -s使用
+        elif args.c or args.s:
+            print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} -p 参数不能搭配 -c 或 -s 使用，请单独使用 -u 参数指定上传文件或目录后再使用 -c 或 -s", file=sys.stderr)
+            sys.exit(1)
+
+
+
+
 
 
     # -d 参数检查
-    # 有 -d 必须有 -p ，且-p 后面的字符串（路径或目录）一定是绝对路径 / 符号开头
+    # 有 -d 必须有 -p ，且-d 后面的字符串（路径或目录）一定是绝对路径 / 符号开头
     if args.d:
         if not args.p:
             print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} -d 参数必须搭配 -p 参数使用", file=sys.stderr)
@@ -102,6 +110,7 @@ def check_arguments(args):
         if not args.d.startswith('/'):
             print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} -d 参数必须是远程绝对路径，当前值：{args.d}", file=sys.stderr)
             sys.exit(1)
+
 
     # -m 参数检查
     if args.m:
@@ -113,6 +122,13 @@ def check_arguments(args):
         if not args.c.strip():
             print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} -c 参数不能为空，请提供要执行的命令", file=sys.stderr)
             sys.exit(1)
+        # 如果字符串的第一字母到第一空格之间截取的字符串是 for、while、until、if、case ，则提示-c命令模式不复杂命令
+        first_word = re.findall(r'^[^a-zA-Z]*([a-zA-Z]+)', args.c.strip())
+        if first_word and first_word[0] in ['for', 'while', 'until', 'if', 'case']:
+            print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} -c 参数指定的命令是复杂命令，不支持直接执行，请使用 -s 参数指定脚本文件", file=sys.stderr)
+            sys.exit(1)
+
+
 
     # -s 参数检查
     # 检查脚本文件是否为空
@@ -146,11 +162,11 @@ def check_arguments(args):
     # -t 参数检查
     if args.t:
         try:
-            connect_timeout, cmd_timeout, upload_timeout = map(int, args.t.split('-'))
-            if connect_timeout <= 0 or cmd_timeout <= 0 or upload_timeout <= 0:
+            connect_timeout, cmd_timeout = map(int, args.t.split('-'))
+            if connect_timeout <= 0 or cmd_timeout <= 0:
                 raise ValueError("超时时间必须是正整数")
         except ValueError as e:
-            print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} -t 参数格式错误，必须是 '连接超时-命令执行超时-上传超时' 格式的正整数，当前值：{args.t}", file=sys.stderr)
+            print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} -t 参数格式错误，必须是 '连接超时-执行超时' 格式的正整数，当前值：{args.t}", file=sys.stderr)
             sys.exit(1)
 
     # -n 参数检查
@@ -324,21 +340,15 @@ def check_configs():
     timeout_values = [
         DEFAULT_TIMEOUT_CONNECT,
         DEFAULT_TIMEOUT_CMD,
-        DEFAULT_TIMEOUT_UPLOAD,
-        DEFAULT_TIMEOUT_CLEANUP,
-        DEFAULT_TIMEOUT_DOWNLOAD,
+
     ]
-    for timeout_values in [DEFAULT_TIMEOUT_CONNECT, DEFAULT_TIMEOUT_CMD, DEFAULT_TIMEOUT_UPLOAD, DEFAULT_TIMEOUT_CLEANUP, DEFAULT_TIMEOUT_DOWNLOAD]:
+    for timeout_values in [DEFAULT_TIMEOUT_CONNECT, DEFAULT_TIMEOUT_CMD]:
         if not isinstance(timeout_values, int) or timeout_values <= 0:
             print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_configs]{COLOR_RESET} 等待超时默认值必须是正整数（单位：秒），存在错误配置数值：'{timeout_values}'", file=sys.stderr)
             sys.exit(1)
 
-    if DEFAULT_DOWNLOAD_NUMBERS is not None:
-        if not isinstance(DEFAULT_DOWNLOAD_NUMBERS, int) or DEFAULT_DOWNLOAD_NUMBERS <= 0 and DEFAULT_DOWNLOAD_NUMBERS:
-            print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_configs]{COLOR_RESET} 'DEFAULT_DOWNLOAD_NUMBERS'下载并发线程默认值必须是正整数，当前值：'{DEFAULT_DOWNLOAD_NUMBERS}'", file=sys.stderr)
-            sys.exit(1)
 
-    if DEFAULT_DOWNLOAD_NUMBERS is not None:
+    if DEFAULT_PORT is not None:
         if not isinstance(DEFAULT_PORT, int) or not (1 <= DEFAULT_PORT <= 65535):
             print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_configs]{COLOR_RESET} 'DEFAULT_PORT'CSV文件默认端口必须是正整数，且范围在1-65535之间，当前值：'{DEFAULT_PORT}'", file=sys.stderr)
             sys.exit(1)

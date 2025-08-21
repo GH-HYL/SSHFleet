@@ -3,7 +3,7 @@
 import sys
 import os
 
-from src.sshexec_config import COLOR_YELLOW, COLOR_RED, COLOR_RESET
+from src.config import COLOR_YELLOW, COLOR_RED, COLOR_RESET
 
 
 
@@ -23,22 +23,3 @@ def tools_get_user_confirmation(prompt, yorn=False):
         print(f"\n{COLOR_YELLOW}输入结束，操作已取消{COLOR_RESET}")
         sys.exit(1)
 
-
-
-def graceful_shutdown(signum, frame):
-    # print(f"\n{COLOR_RED}接收到终止信号，正在终止...{COLOR_RESET}")
-    # shutdown_event.set()
-    # with ssh_connection_lock:
-    #     for client in active_ssh_clients[:]:
-    #         try:
-    #             transport = client.get_transport()
-    #             if transport and transport.is_active():
-    #                 transport.close()
-    #         except Exception as e:
-    #             pass
-    #         active_ssh_clients.remove(client)
-    
-    # sys.stdout.flush()
-    # sys.stderr.flush()
-
-    os._exit(1)  
