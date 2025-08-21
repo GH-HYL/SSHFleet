@@ -1,53 +1,40 @@
 # -*- coding: utf-8 -*-
 # 面向对象核心文件
 
-from src.class_execinit import ExecutionInit
+from re import S
+from src.SSHExecutionManager import SSHExecutionManager
 from typing import  Dict
 import paramiko
 from datetime import datetime
 from time import sleep
 
-def core_ssh_exec_command(exec_init: ExecutionInit, ip: str, port: int, username: str, password: str, args) -> Dict:
-    """
-    执行SSH命令或脚本
-    :param exec_init: ExecutionInit实例
-    :param ip: 目标节点IP
-    :param port: 目标节点端口
-    :param username: 用户名
-    :param password: 密码
-    :param args: 命令行参数
-    :return: 包含执行结果的字典
-    """
-    # 初始化执行结果
+def core_ssh_exec_command(exec_init: SSHExecutionManager) -> Dict:
+    """SSH执行命令函数"""
+
     result = {
-        'target_ip': ip,
-        'port': port,
-        'user': username,
-        'command': args.c if args.c else args.s,
-        'return_code': None,
-        'success': False,
-        'result_type': {'name': '', 'en_name': '', 'keywords': ''},
-        'all_output': '',
-        'stdout': '',
-        'stderr': '',
-        'env': args.e if args.e else '',
-        'timeout': args.t,
-        'connect_start_time': None,
-        'connect_end_time': None,
-        'connect_duration': None,
-        'exec_start_time': None,
-        'exec_end_time': None,
-        'exec_duration': None,
-        'node_local_start_time': None,
-        'node_local_end_time': None
+        exec_init.ip: {
+            'port': exec_init.port,
+            'user': exec_init.user,
+            'password': exec_init.password,
+            'timeout': exec_init.timeout,
+            'env': exec_init.env,
+            'command': exec_init.command,
+            'output': exec_init.output,
+            'stdout': exec_init.stdout,
+            'stderr': exec_init.stderr,
+            'result_code': exec_init.result_code,
+            'result_bool': exec_init.result_bool,
+            'result_type': exec_init.result_type,
+            'target_start_time': exec_init.target_start_time,
+            'target_end_time': exec_init.target_end_time,
+            'connect_start_time': exec_init.connect_start_time,
+            'connect_end_time': exec_init.connect_end_time,
+            'connect_time': exec_init.connect_time,
+            'exec_start_time': exec_init.exec_start_time,
+            'exec_end_time': exec_init.exec_end_time,
+            'exec_time': exec_init.exec_time,
+            }
     }
-    
-    # 设置执行初始化对象属性
-    exec_init.remote_exec_ip = ip
-    exec_init.remote_exec_port = port
-    exec_init.remote_exec_user = username
-    exec_init.remote_exec_timeout = args.t
-    exec_init.remote_exec_env = args.e if args.e else ''
     
     # 拆分命令（如果是命令模式且有分号）
     if args.c and ';' in args.c:

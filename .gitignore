@@ -8,14 +8,9 @@
 
 
 !src/
-!src/utils.py
-!src/tools.py
-!src/class_execinit.py
-!src/upload.py
-!src/download.py
-!src/check.py
-!src/config.py
-!src/rules.py
+!src/*
+!src/sshexec.py.lnk
+
 
 
 
@@ -32,3 +27,9 @@
 
 !offline_packages/
 !offline_packages/*
+
+
+
+
+!面向对象的函数-批量远程执行需求.txt
+!上传下载的函数需求.txt

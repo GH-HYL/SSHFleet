@@ -9,12 +9,12 @@ import ipaddress
 
 from typing import Optional
 
-from src.config import COLOR_GREEN, COLOR_RED, COLOR_CYAN, COLOR_YELLOW, COLOR_RESET
-from src.config import TOOL_NAME, VERSION, DEFAULT_SUDO_MODE, DEFAULT_TIMEOUT
-from src.config import DEFAULT_PORT, DEFAULT_USER, DEFAULT_PASSWORD, DEFAULT_ENV
+from ..config import COLOR_GREEN, COLOR_RED, COLOR_CYAN, COLOR_YELLOW, COLOR_RESET
+from ..config import TOOL_NAME, VERSION, DEFAULT_SUDO_MODE, DEFAULT_TIMEOUT
+from ..config import DEFAULT_PORT, DEFAULT_USER, DEFAULT_PASSWORD, DEFAULT_ENV
 
 
-from src.check import check_arguments, check_field_value
+from ..check import check_arguments, check_field_value
 
 def parse_args():
     '''参数解析函数'''
@@ -189,14 +189,10 @@ def core_read_nodeinfos(csv_path):
                 'errors': error_rows_msgs
             })
         else:
-            # 将字典转换为元组并添加到结果列表中
-            node_tuple = (
-                node_dict['ip'],
-                int(node_dict['port']),  # 确保port是整数
-                node_dict['user'],
-                node_dict['password']
-            )
-            nodeinfos.append(node_tuple)
+            # 将没有错误信息的字典，添加到 nodeinfos
+            nodeinfos.append(node_dict)
+
+
     
     # 输出错误信息（如果有）
     if nodeinfos_error:
