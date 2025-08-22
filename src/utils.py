@@ -9,7 +9,7 @@ import tarfile
 
 from pathlib import Path
 
-from src.core.procedural import parse_args
+from src.core import parse_args
 
 from src.config import DEFAULT_TIMEOUT_CONNECT, DEFAULT_TIMEOUT_CMD
 from src.config import TOOL_NAME, VERSION, DEFAULT_SUDO_MODE, DEFAULT_PORT, DEFAULT_USER, DEFAULT_PASSWORD
@@ -26,8 +26,6 @@ def utils_arguments_confirm( args, nodes ):
         print(f"{COLOR_YELLOW} [非交互模式] 跳过执行参数确认，直接执行{COLOR_RESET}\n")
         return
 
-
-
     # 构建标题横幅
     title = f"           {TOOL_NAME} - 执行参数确认           "
     border = "═" * (len(title) + 10)
@@ -36,11 +34,12 @@ def utils_arguments_confirm( args, nodes ):
     print(f"{COLOR_CYAN}║  {title}  ║{COLOR_RESET}")
     print(f"{COLOR_CYAN}╚{border}╝{COLOR_RESET}\n")
     
-    # 1.构建信息表格
+    # 1.构建显示信息的表格
     info_table = []
     
     # 2. 填充参数信息
     if args.c:
+        # 检测并移除命令的边界符号
         remove_symbol, args.c = utils_remove_cmd_fist_last_same_symbol(args.c)
         if remove_symbol:
             print(f"{COLOR_YELLOW}▶ 重要提示      : {COLOR_RESET}系统检测并移除了命令的边界符号 [ {COLOR_RED}{remove_symbol}{COLOR_RESET} ] \n")
@@ -211,11 +210,8 @@ def utils_remove_cmd_fist_last_same_symbol(cmd_str):
     # 特殊符号黑名单，以下符号不移除
     forbidden_chars = r'^$*+?.()[]{}|\/'
 
-    # 判断并处理
-    if (len(cmd_str) > 1 and 
-        cmd_str[0] == cmd_str[-1] and 
-        not cmd_str[0].isalnum() and 
-        cmd_str[0] not in forbidden_chars):
+    # 判断并处理 , 命令大于一个字符、首尾相同、首尾不是字母或数字、首尾不在特殊符号黑名单中
+    if len(cmd_str) > 1 and cmd_str[0] == cmd_str[-1] and not cmd_str[0].isalnum() and cmd_str[0] not in forbidden_chars:
         
         removed_symbol = cmd_str[0]  # 记录被移除的符号
         cmd_str = cmd_str[1:-1]     # 实际移除操作

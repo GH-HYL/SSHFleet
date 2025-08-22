@@ -9,12 +9,15 @@ import ipaddress
 
 from typing import Optional
 
-from ..config import COLOR_GREEN, COLOR_RED, COLOR_CYAN, COLOR_YELLOW, COLOR_RESET
-from ..config import TOOL_NAME, VERSION, DEFAULT_SUDO_MODE, DEFAULT_TIMEOUT
-from ..config import DEFAULT_PORT, DEFAULT_USER, DEFAULT_PASSWORD, DEFAULT_ENV
+from src.check import check_arguments, check_field_value
+
+from src.SSHExecutionAttribute import SSHExecutionAttribute
+
+from src.config import COLOR_GREEN, COLOR_RED, COLOR_CYAN, COLOR_YELLOW, COLOR_RESET
+from src.config import TOOL_NAME, VERSION, DEBUG,DEFAULT_SUDO_MODE, DEFAULT_TIMEOUT
+from src.config import DEFAULT_PORT, DEFAULT_USER, DEFAULT_PASSWORD, DEFAULT_ENV
 
 
-from ..check import check_arguments, check_field_value
 
 def parse_args():
     '''参数解析函数'''
@@ -40,9 +43,9 @@ def parse_args():
         parser.add_argument('-d', metavar='download', help=' （下载模式）          远程下载文件或目录路径（绝对路径）')
         parser.add_argument('-z', action='store_true', help='            （打包模式）           打包最新日志到当前路径，注意：打包前会删除当前旧打包文件')
         parser.add_argument('-f', metavar='file', help='                      节点信息的 CSV 文件 （ -c 或 -s 或 -u 或 -d 时必填）')
-        # parser.add_argument('-n', metavar='number', type=int, default=0, help='     [默认值: 0]            工作线程数，0 表示最大并发线程数执行，其他值为指定并发线程数。') 
         parser.add_argument('-e', metavar='env', default=DEFAULT_ENV, type=str, help=f'             环境变量，默认为空，可在配置文件进行配置 （ -c 或 -s 专用，可选填）') 
-        parser.add_argument('-n', metavar='number', type=int, help='             工作线程数，默认使用最大并发线程数执行，其他值为指定并发线程数 （ -c 或 -s 专用，可选填）') 
+        parser.add_argument('-n', metavar='number', type=int, default=0, help='                 工作线程数，默认使用最大并发线程数执行，其他值为指定并发线程数 （ -c 或 -s 专用，可选填）') 
+        # parser.add_argument('-n', metavar='number', type=int, help='             工作线程数，默认使用最大并发线程数执行，其他值为指定并发线程数 （ -c 或 -s 专用，可选填）') 
         parser.add_argument('-p', metavar='packages', help='                          上传文件或目录的路径、下载文件存放的目录路径（ -u 或 -d 时必填）')
         parser.add_argument('-m', metavar='mode', choices=['direct', 'sudo'], default=DEFAULT_SUDO_MODE, help=f'     [默认值: {DEFAULT_SUDO_MODE}]       执行命令或脚本的权限模式 ，“direct” 为普通执行，“sudo” 为以 sudo 权限执行 （ -c 或 -s 专用，可选填）')
         parser.add_argument('-t', metavar='timeout', default=DEFAULT_TIMEOUT, help=f'     [默认值: {DEFAULT_TIMEOUT}]   设置超时时间（秒），格式：连接超时-执行超时')
@@ -65,7 +68,10 @@ def parse_args():
         print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:parse_args]{COLOR_RESET} 输入的参数合规性检查失败: {str(e)}", file=sys.stderr)
         sys.exit(1)
 
-    return parser, args
+    if DEBUG:
+        print(f"{COLOR_CYAN}[DEBUG]{COLOR_RESET}{COLOR_YELLOW}[function:parse_args]{COLOR_RESET} 参数解析成功，输入的参数信息: {args}")
+
+    return args
 
 def core_read_nodeinfos(csv_path):
     '''读取CSV文件中的节点信息，返回一个包含节点信息的列表'''
@@ -202,5 +208,49 @@ def core_read_nodeinfos(csv_path):
             for msg in error['errors']:
                 print(f"  - {msg}", file=sys.stderr)
         sys.exit(1)
-    
+
+    if len(nodeinfos) == 0:
+        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:core_read_nodeinfos]{COLOR_RESET} 有效节点信息列表为空，请检查CSV文件的节点信息配置", file=sys.stderr)
+        sys.exit(1)
+    elif len(nodeinfos) > 2000:
+        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:core_read_nodeinfos]{COLOR_RESET} 节点实际运行数量{len(nodeinfos)},超过2000个节点的阈值", file=sys.stderr)
+        sys.exit(1)
+
     return nodeinfos
+
+def core_create_ssh_execution_attribute(args, nodeinfos: list) -> list[SSHExecutionAttribute]:
+    """
+    创建SSHExecutionAttribute实例化对象列表
+    参数:
+        args: 命令行参数对象
+        nodeinfos: 节点信息列表，每个元素是一个包含节点信息的字典
+    返回:
+        list[SSHExecutionAttribute]: 实例化后的对象列表
+    """
+
+    # SSHExecutionAttribute实例化对象的列表，包含了所有执行需要的消息
+    runners: list[SSHExecutionAttribute] = []
+
+    for nodeinfo in nodeinfos:
+        try:
+            # 创建runner实例
+            runner = SSHExecutionAttribute(args, nodeinfo)
+
+            runners.append(runner)
+            
+        except Exception as e:
+            print(f"{COLOR_RED}[ERROR]{COLOR_RESET} 创建SSHExecutionAttribute实例失败: {str(e)}", file=sys.stderr)
+            continue
+    
+    if runners == 0:
+        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:core_create_ssh_execution_attribute]{COLOR_RESET} 实例化对象runner失败，无有效runner生成", file=sys.stderr)
+        sys.exit(1)
+    elif len(runners) != len(nodeinfos):
+        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:core_create_ssh_execution_attribute]{COLOR_RESET} 实例化对象runner异常，与有效节点信息数量不一致： 生成对象数量为{len(runners)}，有效节点数量为{len(nodeinfos)}", file=sys.stderr)
+        sys.exit(1)
+
+    if DEBUG:
+        print(f"{COLOR_GREEN}[INFO]{COLOR_RESET}{COLOR_YELLOW}[function:core_create_ssh_execution_attribute]{COLOR_RESET} 实例化对象runner成功，生成对象数量为{len(runners)}，有效节点数量为{len(nodeinfos)}，生成对象集合为{runners}")
+
+
+    return runners

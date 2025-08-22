@@ -16,6 +16,7 @@
 #     ├── upload.py             # 裂变上传文件  
 #     └── rules.py              # 警告规则文件
 
+from asyncio import runners
 import paramiko
 import os
 import shutil
@@ -41,7 +42,7 @@ sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
 sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
 
 # 源代码模块导入
-from src.core.procedural import parse_args, core_read_nodeinfos
+from src.core import parse_args, core_read_nodeinfos, core_create_ssh_execution_attribute
 
 from src.utils import utils_zip_latest_history, utils_arguments_confirm, utils_create_latest_log_symlink
 
@@ -59,7 +60,8 @@ def main():
 
     # 执行解析命令行参数
     try:
-        parser, args = parse_args()
+        args = parse_args()
+        
     except Exception as e:
         print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 解析命令行参数失败: {str(e)}", file=sys.stderr) 
         sys.exit(1)
@@ -72,8 +74,12 @@ def main():
             print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 打包历史记录失败: {str(e)}", file=sys.stderr)
             sys.exit(1)
             
-    # 执行检查函数（n个）
-    check_all(args)
+    # 执行全量检查函数（n个）
+    try:
+        check_all(args)
+    except Exception as e:
+        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 检查函数执行失败: {str(e)}", file=sys.stderr)
+        sys.exit(1)
 
     # 读取节点信息
     try:
@@ -89,7 +95,12 @@ def main():
         print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 参数信息确认失败: {str(e)}", file=sys.stderr)
         sys.exit(1)
 
-
+    # 实例化对象
+    try:
+        runners=core_create_ssh_execution_attribute(args,nodesinfos)
+    except Exception as e:
+        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 实例化对象失败: {str(e)}", file=sys.stderr)
+        sys.exit(1)
 
 
 

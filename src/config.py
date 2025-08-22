@@ -5,6 +5,9 @@
 VERSION = "1.0.223"
 # 工具名称 
 TOOL_NAME = "sshexec"
+# debug模式
+DEBUG = True
+
 
 # CSV文件默认IP端口 10022
 DEFAULT_PORT = 10022  

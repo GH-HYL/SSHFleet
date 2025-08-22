@@ -18,7 +18,7 @@ from importlib.metadata import version
 from src.rules import DANGEROUS_PATTERNS
 
 from src.config import DEFAULT_TIMEOUT_CONNECT, DEFAULT_TIMEOUT_CMD
-from src.config import DEFAULT_SUDO_MODE, DEFAULT_PORT, DEFAULT_USER, DEFAULT_PASSWORD
+from src.config import DEFAULT_SUDO_MODE, DEFAULT_PORT, DEBUG, DEFAULT_USER, DEFAULT_PASSWORD
 from src.config import COLOR_CYAN, COLOR_GREEN, COLOR_RED, COLOR_YELLOW, COLOR_RESET
 
 from src.tools import tools_get_user_confirmation
@@ -53,6 +53,8 @@ def check_all(args):
     else:
         print(f"{COLOR_YELLOW}[WARNING]{COLOR_RESET} [非交互模式] 忽略危险命令筛查存在风险，请注意！{COLOR_RESET}`\n")
 
+    if DEBUG:
+        print(f"{COLOR_CYAN}[DEBUG]{COLOR_RESET}{COLOR_YELLOW}[function:check_all]{COLOR_RESET} 执行全量检查函数成功")
 
 def check_arguments(args):
     '''检查命令行参数的有效性'''
