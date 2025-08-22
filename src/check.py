@@ -15,7 +15,7 @@ from importlib.metadata import version
 
 # 源代码模块导入
 
-from src.rules import DANGEROUS_PATTERNS
+from src.dict import DANGEROUS_PATTERNS
 
 from src.config import DEFAULT_TIMEOUT_CONNECT, DEFAULT_TIMEOUT_CMD
 from src.config import DEFAULT_SUDO_MODE, DEFAULT_PORT, DEBUG, DEFAULT_USER, DEFAULT_PASSWORD

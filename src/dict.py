@@ -1,5 +1,19 @@
 # -*- coding: utf-8 -*-
+# SSHexec 分类字典文件
 
+# 错误分类字典 - 关键词到中文分类的映射
+ERROR_CATEGORIES = {
+    "连接拒绝": ["connection refused", "connection reset", "refused"],
+    "认证失败": ["authentication failed", "password not accepted", "permission denied"],
+    "超时": ["timeout", "timed out"],
+    "网络不可达": ["no route to host", "network is unreachable", "host is unreachable"],
+    "DNS解析失败": ["name or service not known", "cannot resolve hostname"],
+    "SSH协议错误": ["ssh protocol error", "incompatible ssh version"],
+    "连接已关闭": ["connection lost", "connection closed"],
+    "文件不存在": ["no such file or directory", "file not found"],
+}
+
+# 高危命令字典 - 关键词到中文分类的映射
 DANGEROUS_PATTERNS = [
     {'name': '强制删除命令', 'regex': r'\brm\s+(-(r\s+f|f\s+r)|-rf|--no-preserve-root)\s+/(etc|bin|lib|usr|var|sys)(/|\b|$)', 'risk_level': 'critical'},
     {'name': '系统目录删除命令', 'regex': r'^\s*rm\s+(-rf\s+|--recursive\s+).*?/(etc|bin|lib|usr|var)(/|$|\s)', 'risk_level': 'critical'},

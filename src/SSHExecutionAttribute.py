@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*- 
 # SSHexec 类文件
 
+from mimetypes import init
 import os
 import sys
 from datetime import datetime
@@ -20,7 +21,9 @@ class SSHExecutionAttribute:
     user: Optional[str]             # 远程执行的用户
     password: Optional[str]         # 远程执行的密码
 
-    timeout: str                    # 连接超时时间和执行超时，用-号隔开，例如：10-30
+    connect_timeout: int                    # 连接超时时间
+    exec_timeout: int                       # 执行超时时间
+
     env: str                        # 远程执行的环境变量，默认空字符串
     command: Optional[str]              # 远程执行的命令
 
@@ -89,7 +92,8 @@ class SSHExecutionAttribute:
             self.password = nodeinfo.get('password')                      # 远程执行的密码
 
             # 数据来源： args
-            self.timeout = args.t                   # 连接超时时间和执行超时，用-号隔开，例如：10-30
+            self.connect_timeout = int(args.t.split('-')[0])                   # 连接超时时间
+            self.exec_timeout = int(args.t.split('-')[1])                   # 执行超时时间
             self.env = args.e                           # 远程执行的环境变量，默认空字符串
             self.command = args.c                         # 远程执行的命令
 

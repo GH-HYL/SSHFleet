@@ -42,13 +42,13 @@ def parse_args():
         parser.add_argument('-u', metavar='upload', help=' （上传模式）          本地上传文件或目录路径（绝对路径）')
         parser.add_argument('-d', metavar='download', help=' （下载模式）          远程下载文件或目录路径（绝对路径）')
         parser.add_argument('-z', action='store_true', help='            （打包模式）           打包最新日志到当前路径，注意：打包前会删除当前旧打包文件')
-        parser.add_argument('-f', metavar='file', help='                      节点信息的 CSV 文件 （ -c 或 -s 或 -u 或 -d 时必填）')
-        parser.add_argument('-e', metavar='env', default=DEFAULT_ENV, type=str, help=f'             环境变量，默认为空，可在配置文件进行配置 （ -c 或 -s 专用，可选填）') 
-        parser.add_argument('-n', metavar='number', type=int, default=0, help='                 工作线程数，默认使用最大并发线程数执行，其他值为指定并发线程数 （ -c 或 -s 专用，可选填）') 
         # parser.add_argument('-n', metavar='number', type=int, help='             工作线程数，默认使用最大并发线程数执行，其他值为指定并发线程数 （ -c 或 -s 专用，可选填）') 
+        parser.add_argument('-f', metavar='file', help='                      节点信息的 CSV 文件 （ -c 或 -s 或 -u 或 -d 时必填）')
         parser.add_argument('-p', metavar='packages', help='                          上传文件或目录的路径、下载文件存放的目录路径（ -u 或 -d 时必填）')
         parser.add_argument('-m', metavar='mode', choices=['direct', 'sudo'], default=DEFAULT_SUDO_MODE, help=f'     [默认值: {DEFAULT_SUDO_MODE}]       执行命令或脚本的权限模式 ，“direct” 为普通执行，“sudo” 为以 sudo 权限执行 （ -c 或 -s 专用，可选填）')
         parser.add_argument('-t', metavar='timeout', default=DEFAULT_TIMEOUT, help=f'     [默认值: {DEFAULT_TIMEOUT}]   设置超时时间（秒），格式：连接超时-执行超时')
+        parser.add_argument('-n', metavar='number', type=int, default=0, help='                 工作线程数，默认使用最大并发线程数执行，其他值为指定并发线程数 （ -c 或 -s 专用，可选填）') 
+        parser.add_argument('-e', metavar='env', default=DEFAULT_ENV, type=str, help=f'             环境变量，默认为空，可在配置文件进行配置 （ -c 或 -s 专用，可选填）') 
         parser.add_argument('--disinteractive', action='store_true', help='                                  取消高危命令告警和配置信息确认的交互确认，直接执行命令')
     except Exception as e:
         print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:parse_args]{COLOR_RESET} 参数初始化失败: {str(e)}", file=sys.stderr)
@@ -218,7 +218,7 @@ def core_read_nodeinfos(csv_path):
 
     return nodeinfos
 
-def core_create_ssh_execution_attribute(args, nodeinfos: list) -> list[SSHExecutionAttribute]:
+def core_create_ssh_execution_attribute(nodeinfos: list) -> list[SSHExecutionAttribute]:
     """
     创建SSHExecutionAttribute实例化对象列表
     参数:
@@ -234,7 +234,7 @@ def core_create_ssh_execution_attribute(args, nodeinfos: list) -> list[SSHExecut
     for nodeinfo in nodeinfos:
         try:
             # 创建runner实例
-            runner = SSHExecutionAttribute(args, nodeinfo)
+            runner = SSHExecutionAttribute(nodeinfo)
 
             runners.append(runner)
             
