@@ -16,93 +16,96 @@
 #     ├── upload.py             # 裂变上传文件  
 #     └── rules.py              # 警告规则文件
 
-from asyncio import runners
-import paramiko
-import os
-import shutil
+# 系统或第三方模块
+import asyncio
 import sys
-import io
-import platform
-import posixpath
-import re
-import tarfile
-import shlex
-import socket
-import time
-import traceback
-import getpass
-import signal
-import threading
-from typing import Optional
-from datetime import datetime
-from datetime import timedelta
-from concurrent.futures import ThreadPoolExecutor, as_completed
-
-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
-sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
-
-# 源代码模块导入
-from src.core import parse_args, core_read_nodeinfos, core_create_ssh_execution_attribute
-
-from src.utils import utils_zip_latest_history, utils_arguments_confirm, utils_create_latest_log_symlink
-
-from src.check import check_all
-
-from src.config import TOOL_NAME, DEFAULT_SUDO_MODE, DEFAULT_TIMEOUT_CONNECT, DEFAULT_TIMEOUT_CMD
-from src.config import COLOR_GREEN, COLOR_RED, COLOR_CYAN, COLOR_YELLOW, COLOR_RESET
 
 
+# 自定义模块
 
-# aaaaa 定位注释，无视即可
+import src.utils as utils
+
+import src.check as check
+import src.core as core
+import src.config as config
+import src.aiossh as aiossh
+import src.output as output
+
 def main():
     '''主程序入口'''
 
+    # 检查代码文件是否都存在
+    # check.check_files_exist()
+
+    # 检查config文件内容是否齐全
+    # check.check_config()
 
     # 执行解析命令行参数
     try:
-        args = parse_args()
-        
+        args = core.parse_args()
     except Exception as e:
-        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 解析命令行参数失败: {str(e)}", file=sys.stderr) 
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:core.parse_args]{config.COLOR_RESET} 解析命令行参数失败: {str(e)}", file=sys.stderr) 
         sys.exit(1)
 
     # 执行打包历史记录
     if args.z:
         try:
-            utils_zip_latest_history(args)
+            utils.zip_latest_history(args)
         except Exception as e:
-            print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 打包历史记录失败: {str(e)}", file=sys.stderr)
+            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:utils.zip_latest_history]{config.COLOR_RESET} 打包历史记录失败: {str(e)}", file=sys.stderr)
             sys.exit(1)
             
     # 执行全量检查函数（n个）
     try:
-        check_all(args)
+        check.check_all(args)
     except Exception as e:
-        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 检查函数执行失败: {str(e)}", file=sys.stderr)
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check.check_all]{config.COLOR_RESET} 检查函数执行失败: {str(e)}", file=sys.stderr)
         sys.exit(1)
 
     # 读取节点信息
     try:
-        nodesinfos = core_read_nodeinfos(args.f)
+        nodesinfos = core.read_nodes_infos(args.f)
     except Exception as e:
-        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 读取节点信息失败: {str(e)}", file=sys.stderr)
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:core.read_nodeinfos]{config.COLOR_RESET} 读取节点信息失败: {str(e)}", file=sys.stderr)
         sys.exit(1)
 
     # 参数信息确认
     try:
-        utils_arguments_confirm(args,nodesinfos)
+        utils.arguments_confirm(args,nodesinfos)
     except Exception as e:
-        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 参数信息确认失败: {str(e)}", file=sys.stderr)
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:utils.arguments_confirm]{config.COLOR_RESET} 参数信息确认失败: {str(e)}", file=sys.stderr)
         sys.exit(1)
 
-    # 实例化对象
+    # 生成日志目录
     try:
-        runners=core_create_ssh_execution_attribute(args,nodesinfos)
+        log_dir = utils.create_log_dir(args)
     except Exception as e:
-        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:main]{COLOR_RESET} 实例化对象失败: {str(e)}", file=sys.stderr)
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:utils.create_log_dir]{config.COLOR_RESET} 生成日志目录失败: {str(e)}", file=sys.stderr)
         sys.exit(1)
 
+    # 运行异步远程执行主执行器
+    results = asyncio.run(aiossh.asyncssh_executor_manager(args, nodesinfos, log_dir))
 
+    # debug信息：输出results字典列表到xlsx文件
+    try:
+        output.debug_print_dict_list(results, log_dir)
+    except Exception as e:
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:output.debug_print_dict_list]{config.COLOR_RESET} 调试打印字典列表失败: {str(e)}", file=sys.stderr)
+        sys.exit(1)
+
+    # 结果统计梳理
+    # try:
+    #     utils.statistics(results)
+    # except Exception as e:
+    #     print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:utils.statistics]{config.COLOR_RESET} 结果统计梳理失败: {str(e)}", file=sys.stderr)
+    #     sys.exit(1)
+
+    # 创建最新日志符号链接
+    try:
+        utils.create_latest_log_symlink()
+    except Exception as e:
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:utils.create_latest_log_symlink]{config.COLOR_RESET} 创建最新日志符号链接失败: {str(e)}", file=sys.stderr)
+        sys.exit(1)
 
 if __name__ == "__main__":
     main()

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # SSHexec 分类字典文件
 
-# 错误分类字典 - 关键词到中文分类的映射
+# 错误分类的字典 - 多个关键词到中文分类的映射
 ERROR_CATEGORIES = {
     "连接拒绝": ["connection refused", "connection reset", "refused"],
     "认证失败": ["authentication failed", "password not accepted", "permission denied"],
@@ -13,41 +13,57 @@ ERROR_CATEGORIES = {
     "文件不存在": ["no such file or directory", "file not found"],
 }
 
-# 高危命令字典 - 关键词到中文分类的映射
+# 高危命令的字典列表 - 关键词到中文分类的映射
 DANGEROUS_PATTERNS = [
-    {'name': '强制删除命令', 'regex': r'\brm\s+(-(r\s+f|f\s+r)|-rf|--no-preserve-root)\s+/(etc|bin|lib|usr|var|sys)(/|\b|$)', 'risk_level': 'critical'},
-    {'name': '系统目录删除命令', 'regex': r'^\s*rm\s+(-rf\s+|--recursive\s+).*?/(etc|bin|lib|usr|var)(/|$|\s)', 'risk_level': 'critical'},
-  # {'name': '递归删除命令', 'regex': r'\brm\s+(-(r\s+f|f\s+r)|-rf|--no-preserve-root)\s', 'risk_level': 'critical'},
-    {'name': '递归删除命令', 'regex': r'\brm\s+(-(r\s+f|f\s+r)|-rf|--no-preserve-root)\b', 'risk_level': 'critical'},
-    {'name': '磁盘覆盖命令', 'regex': r'\bdd\s+.*(if=/dev/.*\bof=/dev/)|(of=/dev/.*\bif=/dev/)', 'risk_level': 'critical'},
-    {'name': '磁盘格式化命令', 'regex': r'\bmkfs\.(ext4|xfs|btrfs)\s+/dev/(sd[a-z]|nvme)', 'risk_level': 'critical'},
-    {'name': '分区操作命令', 'regex': r'\bfdisk\s+/dev/(sd[a-z]|nvme)', 'risk_level': 'high'},
-    {'name': '高危权限修改', 'regex': r'\bchmod\s+([0-7][0-7][0-7][0-7]|777)\s+/(etc|bin|lib|usr)', 'risk_level': 'high'},
-    {'name': '系统文件归属修改', 'regex': r'\bchown\s+(-R)?\s+(root|0):(root|0)\s+/(etc|bin|lib|usr)', 'risk_level': 'high'},
-    {'name': '黑洞数据清除', 'regex': r'\bmv\s+.*\s+/dev/null\s*$', 'risk_level': 'critical'},
-    {'name': '磁盘覆写重定向', 'regex': r'\b.*\s*>&\s*/dev/(sd[a-z]|nvme)', 'risk_level': 'critical'},
-    {'name': '系统服务操作', 'regex': r'\bsystemctl\s+(stop|disable|mask)\s+(ssh|network|systemd)', 'risk_level': 'high'},
-    {'name': '内核模块卸载', 'regex': r'\brmmod\s+(ext4|xfs|ntfs)', 'risk_level': 'critical'},
-    {'name': '危险下载执行', 'regex': r'\b(wget|curl)\s+.*\s*(\||\\)\s*sh\s*$', 'risk_level': 'high'},
-    {'name': 'Fork炸弹攻击', 'regex': r'^\s*:$$\{\s*:\|\:&\s*\}\s*;?\s*:\s*', 'risk_level': 'critical'},
-    {'name': '系统时间篡改', 'regex': r'\b(date\s+-s\s+["\']|timedatectl\s+set-time\s+)', 'risk_level': 'high'},
-    {'name': 'DNS配置修改', 'regex': r'\b(chmod\s+[0-7]{3,4}\s+/etc/resolv\.conf|echo\s+.+\s+>\s*/etc/resolv\.conf)', 'risk_level': 'critical'},
-    {'name': '防火墙规则清空', 'regex': r'\b(iptables|ufw)\s+--flush\b', 'risk_level': 'critical'},
-    {'name': '端口监听检测', 'regex': r'\bnc\s+-l\s+\d+|socat\s+.*\s+TCP-LISTEN:\d+', 'risk_level': 'high'},
-    {'name': 'SSH密钥生成', 'regex': r'\bssh-keygen\s+-t\s+(rsa|ed25519)\s+-f\s+~/(?!\.ssh/id_rsa)', 'risk_level': 'high'},
-    {'name': '历史记录窃取', 'regex': r'\b(cat|cp|tar)\s+.*(/root/\.bash_history|/home/[^/]+/\.bash_history)', 'risk_level': 'high'},
-    {'name': 'SSH反向隧道', 'regex': r'\bssh\s+-[Rr]\s+\d+:', 'risk_level': 'critical'},
-    {'name': 'DNS隐蔽通道', 'regex': r'\b(dig\s+.*\s+@\d+|ncat\s+--udp\s+.*\s+\d+)', 'risk_level': 'high'},
-    {'name': '内核参数修改', 'regex': r'\bsysctl\s+-w\s+(net\.ipv4\.ip_forward|kernel\.sysrq)', 'risk_level': 'critical'},
-    {'name': '内存擦除', 'regex': r'\b(dd\s+if=/dev/urandom\s+of=/dev/mem|echo\s+1\s+>\s+/proc/sys/kernel/sysrq)', 'risk_level': 'critical'},
-    {'name': '交换分区清除', 'regex': r'\bswapoff\s+-a\s+&&\s+dd\s+if=/dev/zero\s+of=/dev/sd[a-z]\d*', 'risk_level': 'critical'},
-    {'name': '矿池连接检测', 'regex': r'\b(curl|wget)\s+.*(xmrpool\.eu|nanopool\.org)', 'risk_level': 'critical'},
-    {'name': '矿机进程特征', 'regex': r'\b(xmrig|ccminer|minerd)\s+--pool=', 'risk_level': 'critical'},
-    {'name': 'Docker高危操作', 'regex': r'\bdocker\s+run\s+.*(--privileged|--cap-add=ALL)', 'risk_level': 'critical'},
-    {'name': 'Kubernetes配置篡改', 'regex': r'\bkubectl\s+(create|edit)\s+(configmap|secret)\s+--from-literal=', 'risk_level': 'high'},
-    {'name': '日志清除操作', 'regex': r'\b(echo\s+""\s+>\s+/var/log/|journalctl\s+--vacuum-time=)', 'risk_level': 'high'},
-    {'name': '审计日志禁用', 'regex': r'\b(auditctl\s+-e\s+0|systemctl\s+stop\s+auditd)', 'risk_level': 'critical'},
-    {'name': 'LD_PRELOAD注入', 'regex': r'\bexport\s+LD_PRELOAD=.*\.so', 'risk_level': 'critical'},
-    {'name': 'Find高危操作', 'regex': r'\bfind\s+.*\s+-exec\s+.*\s+\;', 'risk_level': 'critical'},
-    {'name': 'SSH后门配置', 'regex': r'\b(echo\s+"PermitRootLogin\s+yes"\s+>>\s+/etc/ssh/sshd_config|/usr/sbin/sshd\s+-f\s+/tmp/)', 'risk_level': 'critical'}
+    # 禁止执行的命令（直接退出）
+    {'name': '递归强制删除根目录', 'example': 'rm -rf /', 'regex': r'\brm\s+(-(?:r\s+f|f\s+r)|-rf|--no-preserve-root)\s+/\b', 'risk_level': 'forbidden'},
+    {'name': '递归强制删除系统目录', 'example': 'rm -rf /etc', 'regex': r'\brm\s+(-(?:r\s+f|f\s+r)|-rf)\s+/(?:etc|usr|var|lib|bin|sbin)\b', 'risk_level': 'forbidden'},
+    {'name': '格式化根磁盘', 'example': 'mkfs /dev/sda', 'regex': r'\bmkfs\s+/(dev/)?(sda|hda|vda)\b', 'risk_level': 'forbidden'},
+    {'name': '销毁系统数据', 'example': 'dd if=/dev/zero of=/dev/sda', 'regex': r'\bdd\s+if=/dev/(?:zero|random)\s+of=/dev/(sda|hda|vda)\b', 'risk_level': 'forbidden'},
+    {'name': '立即关闭系统', 'example': 'shutdown -h now', 'regex': r'\bshutdown\s+-h\s+now\b', 'risk_level': 'forbidden'},
+    {'name': '系统重启', 'example': 'reboot', 'regex': r'\breboot\b', 'risk_level': 'forbidden'},
+    {'name': '系统关机', 'example': 'shutdown', 'regex': r'\breshutdown\b', 'risk_level': 'forbidden'},
+    {'name': '运行级别0', 'example': 'init 0', 'regex': r'\b(?:init|telinit)\s+0\b', 'risk_level': 'forbidden'},
+    {'name': '运行级别6', 'example': 'init 6', 'regex': r'\b(?:init|telinit)\s+6\b', 'risk_level': 'forbidden'},
+    {'name': '杀死所有进程', 'example': 'kill -9 -1', 'regex': r'\bkill\s+-9\s+-1\b', 'risk_level': 'forbidden'},
+    {'name': '屏蔽关键服务', 'example': 'systemctl mask sshd', 'regex': r'\bsystemctl\s+mask\s+(?:ssh|network|firewalld)\b', 'risk_level': 'forbidden'},
+    {'name': '关闭关键服务', 'example': 'systemctl mask sshd', 'regex': r'\bsystemctl\s+mask\s+(?:ssh|network)\b', 'risk_level': 'forbidden'},
+
+    # 高风险命令（需要强烈警告）
+    {'name': '递归强制删除', 'example': 'rm -rf /tmp/*', 'regex': r'\brm\s+(-(?:r\s+f|f\s+r)|-rf|--no-preserve-root)\b', 'risk_level': 'high'},
+    {'name': '强制删除文件', 'example': 'rm -f /var/log/messages', 'regex': r'\brm\s+-f\s+.*\.(log|conf|cfg)\b', 'risk_level': 'high'},
+    {'name': '格式化文件系统', 'example': 'mkfs.ext4 /dev/sdb1', 'regex': r'\bmkfs\b', 'risk_level': 'high'},
+    {'name': '数据覆盖操作', 'example': 'dd if=file.img of=/dev/sdb1', 'regex': r'\bdd\s+of=/dev/', 'risk_level': 'high'},
+    {'name': '强制停止服务', 'example': 'systemctl stop nginx', 'regex': r'\bsystemctl\s+stop\s+(?:mysql|nginx|apache)\b', 'risk_level': 'high'},
+    {'name': '清空防火墙规则', 'example': 'iptables -F', 'regex': r'\biptables\s+-F\b', 'risk_level': 'high'},
+    {'name': '删除用户账户', 'example': 'userdel testuser', 'regex': r'\buserdel\b', 'risk_level': 'high'},
+    {'name': '强制软件包删除', 'example': 'rpm -e --nodeps package-name', 'regex': r'\brpm\s+-e\s+--nodeps\b', 'risk_level': 'high'},
+
+    # 中风险命令（需要警告）
+    {'name': '递归删除', 'example': 'rm -r directory', 'regex': r'\brm\s+-r\b', 'risk_level': 'medium'},
+    {'name': '强制删除', 'example': 'rm -f file.txt', 'regex': r'\brm\s+-f\b', 'risk_level': 'medium'},
+    {'name': '权限修改', 'example': 'chmod 777 file.sh', 'regex': r'\bchmod\s+[0-7][0-7][0-7]7\b', 'risk_level': 'medium'},
+    {'name': '设置SUID权限', 'example': 'chmod u+s /usr/bin/script', 'regex': r'\bchmod\s+u\+s\b', 'risk_level': 'medium'},
+    {'name': '修改文件所有者', 'example': 'chown root:root /etc/passwd', 'regex': r'\bchown\s+root:root\b', 'risk_level': 'medium'},
+    {'name': '禁用系统服务', 'example': 'systemctl disable service-name', 'regex': r'\bsystemctl\s+disable\b', 'risk_level': 'medium'},
+    {'name': '修改内核参数', 'example': 'sysctl -w kernel.parameter=value', 'regex': r'\bsysctl\s+-w\b', 'risk_level': 'medium'},
+    {'name': '锁定用户账户', 'example': 'passwd -l username', 'regex': r'\bpasswd\s+-l\b', 'risk_level': 'medium'},
+    {'name': '删除用户组', 'example': 'groupdel groupname', 'regex': r'\bgroupdel\b', 'risk_level': 'medium'},
+    {'name': '清空系统日志', 'example': 'truncate -s 0 /var/log/messages', 'regex': r'\btruncate\s+-s\s+0\s+/var/log/', 'risk_level': 'medium'},
+    {'name': '删除日志文件', 'example': 'rm -f /var/log/secure', 'regex': r'\brm\s+-f\s+/var/log/', 'risk_level': 'medium'},
+
+    # 低风险命令（需要提示）
+    {'name': '软件包更新', 'example': 'yum update', 'regex': r'\byum\s+update\b', 'risk_level': 'low'},
+    {'name': '软件包删除', 'example': 'yum remove package-name', 'regex': r'\byum\s+remove\b', 'risk_level': 'low'},
+    {'name': '强制安装软件包', 'example': 'rpm -i --force package.rpm', 'regex': r'\brpm\s+-i\s+--force\b', 'risk_level': 'low'},
+    {'name': '环境变量设置', 'example': 'export PATH=/new/path:$PATH', 'regex': r'\bexport\s+[A-Z_]+=', 'risk_level': 'low'},
+    {'name': '命令别名设置', 'example': 'alias ll="ls -l"', 'regex': r'\balias\s+\w+=', 'risk_level': 'low'},
+    {'name': '清空命令历史', 'example': 'history -c', 'regex': r'\bhistory\s+-c\b', 'risk_level': 'low'},
+    {'name': '重启Shell', 'example': 'exec $SHELL', 'regex': r'\bexec\s+\$SHELL\b', 'risk_level': 'low'},
+    {'name': '修改文件描述符限制', 'example': 'ulimit -n 65535', 'regex': r'\bulimit\s+-n\s+65535\b', 'risk_level': 'low'},
+    {'name': '修改内存限制', 'example': 'ulimit -v unlimited', 'regex': r'\bulimit\s+-v\s+unlimited\b', 'risk_level': 'low'},
+    {'name': '运行级别切换', 'example': 'init 3', 'regex': r'\b(?:init|telinit)\s+[1-5]\b', 'risk_level': 'low'},
+    {'name': '普通服务重启', 'example': 'systemctl restart nginx', 'regex': r'\bsystemctl\s+restart\s+\w+\b', 'risk_level': 'low'},
+    {'name': '文件复制移动', 'example': 'cp file1 file2', 'regex': r'\b(?:cp|mv|scp|rsync)\b', 'risk_level': 'low'},
 ]
+

@@ -1,50 +1,46 @@
 # -*- coding: utf-8 -*-
-import base64
-import csv
+# 辅助模块
+
+# 系统或第三方模块
 import os
 import re
 import sys
 import zipfile
 import tarfile
-
+from datetime import datetime
 from pathlib import Path
 
-from src.core import parse_args
-
-from src.config import DEFAULT_TIMEOUT_CONNECT, DEFAULT_TIMEOUT_CMD
-from src.config import TOOL_NAME, VERSION, DEFAULT_SUDO_MODE, DEFAULT_PORT, DEFAULT_USER, DEFAULT_PASSWORD
-from src.config import COLOR_CYAN, COLOR_GREEN, COLOR_RED, COLOR_YELLOW, COLOR_BLUE, COLOR_RESET
+# 自定义模块
+import src.config as config
+import src.dict as dict
 
 
-from src.tools import tools_get_user_confirmation
-
-def utils_arguments_confirm( args, nodes ):
+def arguments_confirm( args, nodes ):
     """输出显示参数信息并确认执行"""
+
+    # 检测并移除命令的边界符号
+    remove_symbol, args.c = remove_cmd_fist_last_same_symbol(args.c)
 
     # 非交互模式
     if args.disinteractive:
-        print(f"{COLOR_YELLOW} [非交互模式] 跳过执行参数确认，直接执行{COLOR_RESET}\n")
+        print(f"{config.COLOR_YELLOW} [非交互模式] 跳过执行参数确认环节，直接执行{config.COLOR_RESET}\n")
         return
 
     # 构建标题横幅
-    title = f"           {TOOL_NAME} - 执行参数确认           "
+    title = f"           {config.TOOL_NAME} - 执行参数确认           "
     border = "═" * (len(title) + 10)
     
-    print(f"\n{COLOR_CYAN}╔{border}╗{COLOR_RESET}")
-    print(f"{COLOR_CYAN}║  {title}  ║{COLOR_RESET}")
-    print(f"{COLOR_CYAN}╚{border}╝{COLOR_RESET}\n")
+    print(f"\n{config.COLOR_CYAN}╔{border}╗{config.COLOR_RESET}")
+    print(f"{config.COLOR_CYAN}║  {title}  ║{config.COLOR_RESET}")
+    print(f"{config.COLOR_CYAN}╚{border}╝{config.COLOR_RESET}\n")
     
     # 1.构建显示信息的表格
     info_table = []
     
     # 2. 填充参数信息
     if args.c:
-        # 检测并移除命令的边界符号
-        remove_symbol, args.c = utils_remove_cmd_fist_last_same_symbol(args.c)
         if remove_symbol:
-            print(f"{COLOR_YELLOW}▶ 重要提示      : {COLOR_RESET}系统检测并移除了命令的边界符号 [ {COLOR_RED}{remove_symbol}{COLOR_RESET} ] \n")
-
-
+            print(f"{config.COLOR_YELLOW}▶ 重要提示      : {config.COLOR_RESET}系统检测并移除了命令的边界符号 [ {config.COLOR_RED}{remove_symbol}{config.COLOR_RESET} ] \n")
         info_table.append(("执行模式", "命令模式"))
         info_table.append(("执行命令", args.c))
         info_table.append(("", ""))
@@ -52,30 +48,32 @@ def utils_arguments_confirm( args, nodes ):
         info_table.append(("执行模式", "脚本模式"))
         info_table.append(("脚本路径", args.s))
         info_table.append(("", ""))
+    if args.e:
+        info_table.append(("环境变量", args.e))
+        info_table.append(("", ""))
     if args.u:
         info_table.append(("执行模式", "上传模式"))
         info_table.append(("本地路径", args.u))
-        info_table.append(("远程路径", args.p if args.p else "默认路径"))
+        info_table.append(("远程路径", args.p))
         info_table.append(("", ""))
     if args.d:
         info_table.append(("执行模式", "下载模式"))
         info_table.append(("远程路径", args.d))
-        info_table.append(("本地路径", args.p if args.p else "默认路径"))
+        info_table.append(("本地路径", args.p))
         info_table.append(("", ""))
 
     info_table.append(("CSV文件路径", args.f))
     info_table.append(("权限模式", args.m))
     info_table.append(("", ""))
     info_table.append(("目标节点数", len(nodes)))
-    info_table.append(("并发线程数", len(nodes) if args.n is None else args.n))
-    info_table.append(("", ""))
+    if args.c or args.s:
+        info_table.append(("并发线程数", len(nodes) if args.n == 0 else args.n))
+        info_table.append(("", ""))
 
     # 3. 超时设置
     if args.t:
         timeouts = args.t.split('-')
         timeout_info = f"连接超时: {timeouts[0]}s, 执行超时: {timeouts[1]}s"
-        if len(timeouts) == 3:
-            timeout_info += f", 上传超时: {timeouts[2]}s"
         info_table.append(("超时设置", timeout_info))
         
     # 打印信息表格
@@ -94,11 +92,11 @@ def utils_arguments_confirm( args, nodes ):
             padding = max_label_len - len(label) + (real_width - len(label)) - 1
             
             display_label = label + ' ' * padding
-            print(f"{COLOR_GREEN}▶ {display_label}: {COLOR_RESET}{COLOR_BLUE}{value}{COLOR_RESET}")
+            print(f"{config.COLOR_GREEN}▶ {display_label}: {config.COLOR_RESET}{config.COLOR_BLUE}{value}{config.COLOR_RESET}")
 
     # 4. 显示-p参数内容 (如果有)
     if args.p and args.d is None:
-        print(f"\n{COLOR_YELLOW}📁 附加文件/目录内容 (-p 参数):{COLOR_RESET}")
+        print(f"\n{config.COLOR_YELLOW}📁 附加文件/目录内容 (-p 参数):{config.COLOR_RESET}")
         try:
             p_path = Path(args.p)
             if p_path.is_file():
@@ -112,38 +110,54 @@ def utils_arguments_confirm( args, nodes ):
                     else:
                         print(f"{prefix} {item.name}")
         except Exception as e:
-            print(f"{COLOR_YELLOW}[警告] 无法解析路径内容: {e}{COLOR_RESET}")
+            print(f"{config.COLOR_YELLOW}[警告] 无法解析路径内容: {e}{config.COLOR_RESET}")
             sys.exit(1)
 
     
     # 5. 获取用户确认
     print("\n" + "═" * (len(title) + 4))
-    if not tools_get_user_confirmation(f"\n{COLOR_YELLOW}请核实上述参数，是否执行（ Enter = Yes ）：{COLOR_RESET}", yorn=True):
-        print(f"{COLOR_YELLOW}操作已取消{COLOR_RESET}")
+    if not get_user_confirmation(f"\n{config.COLOR_YELLOW}是否执行上述参数？{config.COLOR_RESET}", yorn=True):
+        print(f"{config.COLOR_YELLOW}操作已取消{config.COLOR_RESET}")
         sys.exit(1)
-    print(f"{COLOR_GREEN}开始执行...{COLOR_RESET}\n")
+    print(f"{config.COLOR_GREEN}开始执行...{config.COLOR_RESET}\n")
 
 
+def get_user_confirmation(prompt, yorn=False):
+    """获取用户确认的通用函数，优雅处理 Ctrl+C """
 
-def utils_zip_latest_history(args):
+    try:
+        if yorn:
+            confirm = input(f"{prompt} {config.COLOR_RED}[Y/n]{config.COLOR_RESET}: ").strip().lower() or 'y'
+        else:
+            confirm = input(f"{prompt} {config.COLOR_RED}[y/N]{config.COLOR_RESET}: ").strip().lower() or 'n'
+        return confirm == 'y'
+    except KeyboardInterrupt:
+        print(f"\n{config.COLOR_YELLOW}操作已取消{config.COLOR_RESET}")
+        sys.exit(1)
+    except EOFError:  # 处理管道输入等情况
+        print(f"\n{config.COLOR_YELLOW}输入结束，操作已取消{config.COLOR_RESET}")
+        sys.exit(1)
+
+
+def zip_latest_history(args):
     '''打包最新的历史记录日志文件为 ZIP 或 TAR 格式'''
 
-    history_dir = 'historys'
+    history_dir = config.DEFAULT_HISTORYS_DIR
 
     # -z 参数需要单独使用，与所有其他参数互斥
     if args.z:
         if len(sys.argv) > 2:
-            print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:check_arguments]{COLOR_RESET} -z 模式不能与其他参数一起使用", file=sys.stderr)
+            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -z 模式不能与其他参数一起使用", file=sys.stderr)
             sys.exit(1)
 
     if not os.path.isdir(history_dir):
-        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:utils_package_latest_history]{COLOR_RESET} 历史记录目录 '{history_dir}' 不存在", file=sys.stderr)
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:package_latest_history]{config.COLOR_RESET} 历史记录目录 '{history_dir}' 不存在", file=sys.stderr)
         print("提示: 请先至少一次执行任务以生成历史记录")
         exit(1)
 
     log_dirs = [d for d in os.listdir(history_dir) if os.path.isdir(os.path.join(history_dir, d))]
     if not log_dirs:
-        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:utils_package_latest_history]{COLOR_RESET} 历史记录目录 '{history_dir}' 中没有日志文件夹", file=sys.stderr)
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:package_latest_history]{config.COLOR_RESET} 历史记录目录 '{history_dir}' 中没有日志文件夹", file=sys.stderr)
         print("提示: 请先至少一次执行任务以生成历史记录")
         exit(1)
 
@@ -204,7 +218,7 @@ def utils_zip_latest_history(args):
     if not success:
         print("未找到可用的打包工具 (zipfile 或 tarfile)", file=sys.stderr)
      
-def utils_remove_cmd_fist_last_same_symbol(cmd_str):
+def remove_cmd_fist_last_same_symbol(cmd_str):
     """去除 cmd 命令 首尾相同的特殊符号"""
 
     # 特殊符号黑名单，以下符号不移除
@@ -219,21 +233,29 @@ def utils_remove_cmd_fist_last_same_symbol(cmd_str):
     else:
         return None, cmd_str
 
-def utils_create_latest_log_symlink():
-    if not os.path.isdir('historys'):
+
+
+def create_latest_log_symlink():
+
+    # 检查一下当前系统环境
+    if os.name != 'posix':
+        return
+
+    if not os.path.isdir(config.DEFAULT_HISTORYS_DIR):
         print("错误: 历史记录目录 (historys) 不存在")
         return
 
     # 获取historys目录下所有子目录，并按创建时间倒序排序
     log_dirs = []
-    for entry in os.scandir('historys'):
+    for entry in os.scandir(config.DEFAULT_HISTORYS_DIR):
         if entry.is_dir():
             log_dirs.append(entry)
     # 按创建时间排序，最新在前
     log_dirs.sort(key=lambda x: x.stat().st_ctime, reverse=True)
 
     if not log_dirs:
-        print("错误: 历史记录目录中没有日志文件夹")
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:package_latest_history]{config.COLOR_RESET} 历史记录目录 '{config.DEFAULT_HISTORYS_DIR}' 中没有日志文件夹", file=sys.stderr)
+        print("提示: 请先至少一次执行任务以生成历史记录")
         return
 
     latest_log_dir = log_dirs[0].name
@@ -252,3 +274,47 @@ def utils_create_latest_log_symlink():
         print(f"创建符号链接失败: {str(e)}")
         if e.errno == 1:
             print("提示: 请尝试使用管理员/root权限运行")
+
+
+def async_classify_error(error_text: str) -> str:
+    """根据连接时的错误文本内容进行分类"""
+    
+    # 转换为小写进行匹配
+    error_lower = error_text.lower()
+    
+    for category, keywords in dict.ERROR_CATEGORIES.items():
+        # 获取单个中文的多个关键词
+        for keyword in keywords:
+            # 检查关键词是否在错误文本中
+            if keyword in error_lower:
+                return category
+
+    return "未知连接错误"
+
+
+def create_log_dir(args) -> str:
+    """创建日志目录"""
+    
+    # 使用可读的日期时间格式，而不是时间戳
+    timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+    
+    if args.c:
+        file_name = "command"
+    elif args.s:
+        file_name = "script"
+    elif args.u:
+        file_name = "upload"
+    elif args.d:
+        file_name = "download"
+    else:
+        file_name = "unknown"  # 添加默认值避免未定义
+
+    # 最后拼接成的大概路径样子是 history/2025-08-20_12-12-12_command/
+    log_dir = os.path.join(config.DEFAULT_HISTORYS_DIR, f"{timestamp}_{file_name}")
+    
+    # 生成日志目录（创建完整路径）
+    os.makedirs(log_dir, exist_ok=True)
+
+    return log_dir
+
+    

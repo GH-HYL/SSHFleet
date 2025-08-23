@@ -1,22 +1,22 @@
 # -*- coding: utf-8 -*- 
 # SSHexec 核心文件
 
+# 系统或第三方模块
+from doctest import debug
 import sys
 import csv
+import getpass
+import csv
+import re
 import base64
 import getpass
-import ipaddress
-
 from typing import Optional
+from typing import List, Dict
 
-from src.check import check_arguments, check_field_value
-
-from src.SSHExecutionAttribute import SSHExecutionAttribute
-
-from src.config import COLOR_GREEN, COLOR_RED, COLOR_CYAN, COLOR_YELLOW, COLOR_RESET
-from src.config import TOOL_NAME, VERSION, DEBUG,DEFAULT_SUDO_MODE, DEFAULT_TIMEOUT
-from src.config import DEFAULT_PORT, DEFAULT_USER, DEFAULT_PASSWORD, DEFAULT_ENV
-
+# 自定义模块
+import src.config as config
+import src.utils as utils
+import src.check as check
 
 
 def parse_args():
@@ -24,7 +24,7 @@ def parse_args():
     import argparse
     
     parser = argparse.ArgumentParser(
-        description=f"\n{TOOL_NAME} v{VERSION} - SSH 批量执行和下载工具\n"
+        description=f"\n{config.TOOL_NAME} v{config.VERSION} - SSH 批量执行和下载工具\n"
                     "\n模式说明:\n"
                     "  执行模式: 使用 -c 或 -s 或 -g 或 -z 参数（互斥）\n"
                     "  模式说明：以上模式分别用于执行命令、执行脚本、下载远程文件或目录、打包日志\n"
@@ -34,7 +34,7 @@ def parse_args():
                     "  下载文件: python3 sshexec.py -g \"/path/to/remote\" -f nodes.csv\n"
                     "  打包日志: python3 sshexec.py -z",
         formatter_class=argparse.RawTextHelpFormatter,
-        usage=f"\npython3 {TOOL_NAME}.py  ( -c | -s | -g | -z )  ( -f ) [其他可选参数]\n"
+        usage=f"\npython3 {config.TOOL_NAME}.py  ( -c | -s | -g | -z )  ( -f ) [其他可选参数]\n"
     )
     try:
         parser.add_argument('-c', metavar='command', help='（命令模式）          远程执行命令')
@@ -42,16 +42,15 @@ def parse_args():
         parser.add_argument('-u', metavar='upload', help=' （上传模式）          本地上传文件或目录路径（绝对路径）')
         parser.add_argument('-d', metavar='download', help=' （下载模式）          远程下载文件或目录路径（绝对路径）')
         parser.add_argument('-z', action='store_true', help='            （打包模式）           打包最新日志到当前路径，注意：打包前会删除当前旧打包文件')
-        # parser.add_argument('-n', metavar='number', type=int, help='             工作线程数，默认使用最大并发线程数执行，其他值为指定并发线程数 （ -c 或 -s 专用，可选填）') 
         parser.add_argument('-f', metavar='file', help='                      节点信息的 CSV 文件 （ -c 或 -s 或 -u 或 -d 时必填）')
         parser.add_argument('-p', metavar='packages', help='                          上传文件或目录的路径、下载文件存放的目录路径（ -u 或 -d 时必填）')
-        parser.add_argument('-m', metavar='mode', choices=['direct', 'sudo'], default=DEFAULT_SUDO_MODE, help=f'     [默认值: {DEFAULT_SUDO_MODE}]       执行命令或脚本的权限模式 ，“direct” 为普通执行，“sudo” 为以 sudo 权限执行 （ -c 或 -s 专用，可选填）')
-        parser.add_argument('-t', metavar='timeout', default=DEFAULT_TIMEOUT, help=f'     [默认值: {DEFAULT_TIMEOUT}]   设置超时时间（秒），格式：连接超时-执行超时')
+        parser.add_argument('-m', metavar='mode', choices=['direct', 'sudo'],  help=f'     [默认值: {config.DEFAULT_SUDO_MODE if config.DEFAULT_SUDO_MODE else "direct"}]       执行命令或脚本的权限模式 ，“direct” 为普通执行，“sudo” 为以 sudo 权限执行 （ -c 或 -s 专用，可选填）')
+        parser.add_argument('-t', metavar='timeout', help=f'     [默认值: {config.DEFAULT_TIMEOUT if config.DEFAULT_TIMEOUT else "10-30"}]   设置超时时间（秒），格式：连接超时-执行超时')
         parser.add_argument('-n', metavar='number', type=int, default=0, help='                 工作线程数，默认使用最大并发线程数执行，其他值为指定并发线程数 （ -c 或 -s 专用，可选填）') 
-        parser.add_argument('-e', metavar='env', default=DEFAULT_ENV, type=str, help=f'             环境变量，默认为空，可在配置文件进行配置 （ -c 或 -s 专用，可选填）') 
-        parser.add_argument('--disinteractive', action='store_true', help='                                  取消高危命令告警和配置信息确认的交互确认，直接执行命令')
+        parser.add_argument('-e', metavar='env', default=config.DEFAULT_ENV, type=str, help=f'             环境变量，默认为空，可在配置文件进行配置 （ -c 或 -s 专用，可选填）') 
+        parser.add_argument('--disinteractive', action='store_true', help='                                取消高危命令告警和配置信息的交互确认，直接执行，默认需要交互确认')
     except Exception as e:
-        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:parse_args]{COLOR_RESET} 参数初始化失败: {str(e)}", file=sys.stderr)
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:parse_args]{config.COLOR_RESET} 参数初始化失败: {str(e)}", file=sys.stderr)
         sys.exit(1)
 
     # 未提供任何参数，输出帮助信息
@@ -61,196 +60,227 @@ def parse_args():
 
     args = parser.parse_args()
 
+    # 自动去除环境变量中的'export '，规范args.e的值
+    if args.e and args.e.startswith("export "):
+        args.env = args.e[len("export "):]
+        print(f"环境变量不需要输入'export ' , 已自动为您去除")
+
+    # 此处赋值，是防止config项被删除，导致默认值失效
+    args.m = config.DEFAULT_SUDO_MODE if config.DEFAULT_SUDO_MODE else 'direct'
+
+    # 此处赋值，是防止config项被删除，导致默认值失效
+    args.t = config.DEFAULT_TIMEOUT if config.DEFAULT_TIMEOUT else '10-30'
+        
     # 输入的参数合规性检查
     try:
-        check_arguments(args)
+        check.check_arguments(args)
     except Exception as e:
-        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:parse_args]{COLOR_RESET} 输入的参数合规性检查失败: {str(e)}", file=sys.stderr)
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:parse_args]{config.COLOR_RESET} 输入的参数合规性检查失败: {str(e)}", file=sys.stderr)
         sys.exit(1)
 
-    if DEBUG:
-        print(f"{COLOR_CYAN}[DEBUG]{COLOR_RESET}{COLOR_YELLOW}[function:parse_args]{COLOR_RESET} 参数解析成功，输入的参数信息: {args}")
+    if config.DEBUG:
+        print(f"{config.COLOR_CYAN}[DEBUG]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:parse_args]{config.COLOR_RESET} 参数解析成功，输入的参数信息: {args}")
 
     return args
 
-def core_read_nodeinfos(csv_path):
-    '''读取CSV文件中的节点信息，返回一个包含节点信息的列表'''
 
-    # 初始化变量
-    ip_set = set()
-    nodeinfos = []
-    nodeinfos_error = []
-    default_values = {
-        'port': DEFAULT_PORT,
-        'user': DEFAULT_USER,
-        'password': DEFAULT_PASSWORD
-    }
-    last_input_values:dict [str,Optional[str]] = {
-        'port': None,
-        'user': None,
-        'password': None
-    }
+def read_nodes_infos(csv_path: str) -> List[Dict[str, str]]:
+    """
+    从CSV文件中读取节点信息，并进行数据验证和处理。
+    
+    函数执行以下主要步骤：
+    1. 读取CSV文件内容，跳过空行和注释行（以#开头）
+    2. 检查并处理表头（支持中英文关键词）
+    3. 验证每个节点的IP、端口、用户名和密码字段
+    4. 处理空值并使用默认值或用户输入进行填充
+    5. 收集所有验证错误并在存在错误时退出程序
+    
+    参数:
+    csv_path (str): CSV文件的路径
+    
+    返回:
+    List[Dict[str, str]]: 处理后的节点信息列表，每个节点是一个字典，包含ip、port、user和password字段
+    
+    异常:
+    如果验证过程中发现错误，会打印所有错误信息并退出程序
+    """
+
+    # debug开启，将不再检查重复ip
+    debug = True
+
+    # 初始化存储字典
+    csv_infos = []  # 存储从CSV读取的原始内容
+    node_infos = []  # 存储处理后的节点信息
+    csv_errors = []  # 存储错误信息
+    
+    # 定义可能的表头关键词（中英文）
+    ip_keywords = ['ip', '地址']
+    port_keywords = ['port', '端口']
+    user_keywords = ['user', '用户', '账户', '账号']
+    password_keywords = ['passwd', 'password', '密码']
     
     # 读取CSV文件
-    with open(csv_path, 'r', encoding='utf-8') as f:
-        rows = list(csv.reader(f, delimiter=',', skipinitialspace=True))
+    try:
+        with open(csv_path, 'r', encoding='utf-8') as file:
+            reader = csv.reader(file)
+            for row in reader:
+                # 跳过空行和注释行
+                if not row or (row[0].startswith('#') and row[0].strip() != ''):
+                    continue
+                csv_infos.append(row)
+    except FileNotFoundError:
+        print(f"错误：文件 '{csv_path}' 未找到")
+        exit(1)
+    except Exception as e:
+        print(f"读取文件时发生错误: {e}")
+        exit(1)
     
-    # 检查header行
-    header_keywords = ['ip', 'port', 'user', 'passwd', 'password']
-    if rows and any(keyword in str(col).lower() for col in rows[0] for keyword in header_keywords):
-        rows = rows[1:]
+    # 检查表头
+    if csv_infos and any(
+        field.lower() in ip_keywords + port_keywords + user_keywords + password_keywords 
+        for field in csv_infos[0]
+    ):
+        csv_infos.pop(0)  # 移除表头行
     
-    # 处理每一行
-    for row_num, row in enumerate(rows, start=1):
-        # 跳过空行和注释行
-        if not row or all(col.strip() == '' for col in row) or row[0].strip().startswith('#'):
-            continue
+    # 处理端口和用户的默认值及用户输入标志
+    port_use_input = False  # 是否使用用户输入的端口值
+    port_input_value = None  # 用户输入的端口值
+    user_use_input = False  # 是否使用用户输入的用户名值
+    user_input_value = None  # 用户输入的用户名值
+    password_use_input = False  # 是否使用用户输入的密码值
+    password_input_value = None  # 用户输入的密码值
+    
+    # 处理每个节点
+    for idx, row in enumerate(csv_infos, start=1):
+        # 确保行有足够的列
+        while len(row) < 4:
+            row.append('')
         
-        node_dict = {}  # 临时存储字典格式的节点信息
-        error_rows_msgs = []
+        ip, port, user, password = row[:4]
+        errors = []
         
-        # 处理IP地址
-        ip = row[0].strip()
-        if not ip:
-            error_rows_msgs.append("IP地址不能为空")
+        # 验证IP地址
+        if not ip or ip.strip() == '':
+            errors.append("IP必须存在")
         else:
-            try:
-                ipaddress.ip_address(ip)
-                if ip in ip_set:
-                    error_rows_msgs.append(f"IP地址重复: {ip}")
-                else:
-                    ip_set.add(ip)
-                    node_dict['ip'] = ip
-            except ValueError:
-                error_rows_msgs.append(f"IP地址格式错误: {ip}")
-        
-        # 如果有IP错误，跳过该行后续处理
-        if error_rows_msgs:
-            nodeinfos_error.append({
-                'row': row_num,
-                'ip': ip,
-                'errors': error_rows_msgs
-            })
-            continue
-        
-        # 处理其他字段
-        
-        for i, field in enumerate(['port', 'user', 'password']):
-            col_index = i + 1
-            key_value = row[col_index].strip() if len(row) > col_index else ''
-            
-            # 如果CSV中有值且有效
-            if key_value:
-                is_valid, error_msg = check_field_value(field, key_value)
-                if is_valid:
-                    node_dict[field] = key_value
-                    continue
-                else:
-                    error_rows_msgs.append(error_msg)
-                    continue
-            
-            # CSV中无数值，尝试配置文件中默认值
-            if default_values[field] is not None:
-
-                # 这里的问题很大 ！！！！！！！！！！！！！！！！！！！！！！！！！！
-                if field == 'password':
-                    try:
-                        node_dict[field] = base64.b64decode(default_values[field].encode()).decode('utf-8')
-                        continue
-                    except Exception:
-                        default_values[field] = None
-                        # 这里要有个输入，并且覆盖配置文件的默认值，还有提示，而且如输入内容不合规，还得重新输入，还要注意continue的时机
-                else:
-                    node_dict[field] = default_values[field]
-                    continue
-            
-            # CSV中无数值，配置文件中无数值，尝试使用上次输入值
-            if last_input_values[field] is not None:
-                node_dict[field] = last_input_values[field]
-                continue
-            
-            # CSV中无数值，配置文件中无数值，上次输入值也无数值
+            ip = ip.strip()
+            # 简单的IP格式验证
+            ip_pattern = r'^(\d{1,3}\.){3}\d{1,3}$'
+            if not re.match(ip_pattern, ip):
+                errors.append("IP格式不正确")
+            # 检查IP是否重复（在当前已处理的节点中）
+            if not debug:  
+                for processed_node in node_infos:
+                    if processed_node['ip'] == ip:
+                        errors.append("IP地址重复")
+                        break
+        # 处理端口 - 按照优先级：CSV > config > 用户之前输入的值 > 用户输入新值
+        port = port.strip() if port else ''
+        if port:  # CSV中有值，最高优先级
+            if not port.isdigit() or not (1 <= int(port) <= 65535):
+                errors.append("端口必须是1-65535之间的整数，当前值为：" + port)
+        elif config.DEFAULT_PORT and config.DEFAULT_PORT != 'None':  # 使用配置的默认值
+            port = config.DEFAULT_PORT
+            # 验证配置的默认端口
+            if not str(port).isdigit() or not (1 <= int(port) <= 65535):
+                errors.append("配置文件中的默认端口格式错误")
+        elif port_use_input:  # 使用之前用户输入的值
+            port = port_input_value
+        else:  # 请求用户输入新值
             while True:
-                prompt = f"请输入 IP {node_dict['ip']} 的 {field} （行 {row_num}）: "
-                key_value_input = getpass.getpass(prompt) if field == 'password' else input(prompt).strip()
-                
-                is_valid, error_msg = check_field_value(field, key_value_input)
-                
-                if not is_valid:
-                    print(f"{COLOR_RED}输入错误:{COLOR_RESET} {error_msg}，请重新输入")
-                    continue
-                
-                node_dict[field] = key_value_input
-                
-                if input(f"是否所有后续未填写 {field} 的行都使用此值? (y/n): ").lower() == 'y':
-                    last_input_values[field] = key_value_input
-                
-                break
+                try:
+                    input_port = input(f"行 {idx} (IP: {ip if ip else '空值'}): 端口为空，请输入端口号: ")
+                    if input_port.isdigit() and 1 <= int(input_port) <= 65535:
+                        port = input_port
+                        # 询问是否将此端口号应用于所有后续端口为空的节点
+                        if not port_use_input and idx < len(csv_infos):  # 检查是否还有后续节点
+                            if utils.get_user_confirmation(f"\n{config.COLOR_YELLOW}是否将此端口号应用于所有后续端口为空的节点？{config.COLOR_RESET}", yorn=True):
+                                port_use_input = True
+                                port_input_value = port
+                        break
+                    else:
+                        print("端口必须是1-65535之间的整数")
+                except KeyboardInterrupt:
+                    print("\n用户取消输入")
+                    exit(1)
         
-        # 检查是否有其他错误
-        if error_rows_msgs:
-            nodeinfos_error.append({
-                'row': row_num,
-                'ip': ip,
-                'errors': error_rows_msgs
-            })
+        # 处理用户名 - 按照优先级：CSV > config > 用户之前输入的值 > 用户输入新值
+        user = user.strip() if user else ''
+        if user:  # CSV中有值，最高优先级
+            pass  # 已经有值，不需要处理
+        elif config.DEFAULT_USER and config.DEFAULT_USER != 'None':  # 使用配置的默认值
+            user = config.DEFAULT_USER
+        elif user_use_input:  # 使用之前用户输入的值
+            user = user_input_value
+        else:  # 请求用户输入新值
+            while True:
+                try:
+                    input_user = input(f"行 {idx} (IP: {ip if ip else '空值'}): 用户名为空，请输入用户名: ")
+                    if input_user.strip():
+                        user = input_user.strip()
+                        # 询问是否将此用户名应用于所有后续用户为空的节点
+                        if not user_use_input and idx < len(csv_infos):  # 检查是否还有后续节点
+                            if utils.get_user_confirmation(f"\n{config.COLOR_YELLOW}是否将此用户名应用于所有后续用户为空的节点？{config.COLOR_RESET}", yorn=True):
+                                user_use_input = True
+                                user_input_value = user
+                        break
+                    else:
+                        print("用户名不能为空")
+                except KeyboardInterrupt:
+                    print("\n用户取消输入")
+                    exit(1)
+        
+        # 处理密码 - 按照优先级：CSV > config > 用户之前输入的值 > 用户输入新值
+        password = password.strip() if password else ''
+        if password:  # CSV中有值，最高优先级
+            pass  # 已经有值，不需要处理
+        elif config.DEFAULT_PASSWORD and config.DEFAULT_PASSWORD != 'None':  # 使用配置的默认值
+            #配置文件中的密码是进过base64编码的，需要解码
+            password = base64.b64decode(config.DEFAULT_PASSWORD).decode('utf-8')
+        elif password_use_input:  # 使用之前用户输入的值
+            password = password_input_value
+        else:  # 请求用户输入新值
+            while True:
+                try:
+                    input_password = getpass.getpass(f"行 {idx} (IP: {ip if ip else '空值'}): 密码为空，请输入密码: ")
+                    if input_password:
+                        password = input_password
+                        # 询问是否将此密码应用于所有后续密码为空的节点
+                        if not password_use_input and idx < len(csv_infos):  # 检查是否还有后续节点
+                            if utils.get_user_confirmation(f"\n{config.COLOR_YELLOW}是否将此密码应用于所有后续密码为空的节点？{config.COLOR_RESET}", yorn=True):
+                                password_use_input = True
+                                password_input_value = password
+                        break
+                    else:
+                        print("密码不能为空，请重新输入")
+                except KeyboardInterrupt:
+                    print("\n用户取消输入")
+                    exit(1)
+        
+        # 如果有错误，添加到错误列表
+        if errors:
+            error_msg = "，".join(errors)
+            csv_errors.append(f"行 {idx} (IP: {ip if ip else '空值'}): - {error_msg}")
         else:
-            # 将没有错误信息的字典，添加到 nodeinfos
-            nodeinfos.append(node_dict)
-
-
+            # 验证通过，添加到节点列表
+            node_infos.append({
+                'ip': ip,
+                'port': port,
+                'user': user,
+                'password': password
+            })
     
-    # 输出错误信息（如果有）
-    if nodeinfos_error:
-        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:core_read_nodeinfos]{COLOR_RESET} CSV文件中发现错误:", file=sys.stderr)
-        for error in nodeinfos_error:
-            print(f"行 {error['row']} (IP: {error['ip']}):")
-            for msg in error['errors']:
-                print(f"  - {msg}", file=sys.stderr)
-        sys.exit(1)
-
-    if len(nodeinfos) == 0:
-        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:core_read_nodeinfos]{COLOR_RESET} 有效节点信息列表为空，请检查CSV文件的节点信息配置", file=sys.stderr)
-        sys.exit(1)
-    elif len(nodeinfos) > 2000:
-        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:core_read_nodeinfos]{COLOR_RESET} 节点实际运行数量{len(nodeinfos)},超过2000个节点的阈值", file=sys.stderr)
-        sys.exit(1)
-
-    return nodeinfos
-
-def core_create_ssh_execution_attribute(nodeinfos: list) -> list[SSHExecutionAttribute]:
-    """
-    创建SSHExecutionAttribute实例化对象列表
-    参数:
-        args: 命令行参数对象
-        nodeinfos: 节点信息列表，每个元素是一个包含节点信息的字典
-    返回:
-        list[SSHExecutionAttribute]: 实例化后的对象列表
-    """
-
-    # SSHExecutionAttribute实例化对象的列表，包含了所有执行需要的消息
-    runners: list[SSHExecutionAttribute] = []
-
-    for nodeinfo in nodeinfos:
-        try:
-            # 创建runner实例
-            runner = SSHExecutionAttribute(nodeinfo)
-
-            runners.append(runner)
-            
-        except Exception as e:
-            print(f"{COLOR_RED}[ERROR]{COLOR_RESET} 创建SSHExecutionAttribute实例失败: {str(e)}", file=sys.stderr)
-            continue
+    # 检查是否有错误
+    if csv_errors:
+        print("发现以下错误:")
+        for error in csv_errors:
+            print(error)
+        exit(1)
     
-    if runners == 0:
-        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:core_create_ssh_execution_attribute]{COLOR_RESET} 实例化对象runner失败，无有效runner生成", file=sys.stderr)
-        sys.exit(1)
-    elif len(runners) != len(nodeinfos):
-        print(f"{COLOR_RED}[ERROR]{COLOR_RESET}{COLOR_YELLOW}[function:core_create_ssh_execution_attribute]{COLOR_RESET} 实例化对象runner异常，与有效节点信息数量不一致： 生成对象数量为{len(runners)}，有效节点数量为{len(nodeinfos)}", file=sys.stderr)
-        sys.exit(1)
-
-    if DEBUG:
-        print(f"{COLOR_GREEN}[INFO]{COLOR_RESET}{COLOR_YELLOW}[function:core_create_ssh_execution_attribute]{COLOR_RESET} 实例化对象runner成功，生成对象数量为{len(runners)}，有效节点数量为{len(nodeinfos)}，生成对象集合为{runners}")
+    return node_infos
 
 
-    return runners
+def handle_interrupt(signum, frame):
+    print(f"\n{config.COLOR_RED}[INFO]{config.COLOR_RESET} 接收到Ctrl+C中断信号，开始退出...")
+
+
