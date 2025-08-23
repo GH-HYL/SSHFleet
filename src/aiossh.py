@@ -274,7 +274,7 @@ async def asyncssh_executor_manager(args, runners: List[Dict[str, str]], log_dir
     exec_timeout = int(timeout_parts[1])
     
     if args.m == 'sudo':
-        use_sudo = True
+        use_sudo = True1
     elif args.m == 'direct':
         use_sudo = False
 
