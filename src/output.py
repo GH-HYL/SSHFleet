@@ -30,9 +30,10 @@ def format_terminal_output(result: Dict) -> str:
     
     lines = [
         f"【{result['ip']}】 本次使用的命令是: {command}",
-        f"【{result['ip']}】 执行状态: {'成功' if result['exit_status_bool'] else '失败'} 执行耗时: {result['exec_time']:.2f}秒",
-        f"【{result['ip']}】 退出码: {result['exit_status'] } 退出分类: {result['exit_type']}",
-        f"【{result['ip']}】 输出内容: {result.get('output', '')}",
+        f"【{result['ip']}】 执行状态: {'成功' if result['exit_status_bool'] else '失败'} 执行耗时: {result['exec_time']}秒",
+        f"【{result['ip']}】 退出码: {result['exit_status'] } 退出分类: {result['result_type']}",
+        f"【{result['ip']}】 输出内容: {result.get('stdout', '')}",
+        f"【{result['ip']}】 输出: {result.get('output', '')}",
         f"【{result['ip']}】 " + "-" * 50  # 分割线
     ]
     
@@ -54,11 +55,12 @@ def format_terminal_output(result: Dict) -> str:
 
 
 
-def debug_print_dict_list(data: list[dict], log_dir: str):
+def debug_print_dict_list(final_results: list[dict], log_dir: str):
     """
     调试打印字典列表，并保存到xlsx文件
     Args:
-        data: 字典列表
+        final_results: 字典列表
+        log_dir: 日志目录
     """
 
     # debug开启，输出results字典列表到xlsx文件
@@ -71,11 +73,11 @@ def debug_print_dict_list(data: list[dict], log_dir: str):
     output_dir = log_dir
     os.makedirs(output_dir, exist_ok=True)
     
-    output_path = os.path.join(output_dir, f"debug_print_dict_list.xlsx")
+    output_path = os.path.join(output_dir, f"debug_result_dict.xlsx")
     
     try:
         # 将数据转换为DataFrame并保存为Excel
-        df = pd.DataFrame(data)
+        df = pd.DataFrame(final_results)
         
         # 保存到xlsx文件
         df.to_excel(output_path, index=False, engine='openpyxl')

@@ -42,7 +42,6 @@ def check_all(args):
 def check_arguments(args):
     '''检查命令行参数的有效性'''
 
-
     # windows路径兼容处理
     if args.s:
         args.s = args.s.replace("\\", "/")
@@ -82,9 +81,12 @@ def check_arguments(args):
             sys.exit(1)
 
 
-
-
-
+    if args.e:
+        # 内容必须是 环境变量=值 格式 值可以是单引号或双引号包裹的字符串
+        env_pattern = r'^[a-zA-Z_]+=[\'"]?[a-zA-Z0-9_./-]+[\'"]?$'
+        if not re.match(env_pattern, args.e):
+            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -e 参数格式错误，必须是 环境变量=值 格式 值可以是单引号或双引号包裹的字符串", file=sys.stderr)
+            sys.exit(1)
 
     # -d 参数检查
     # 有 -d 必须有 -p ，且-d 后面的字符串（路径或目录）一定是绝对路径 / 符号开头
@@ -112,6 +114,11 @@ def check_arguments(args):
         if first_word and first_word[0] in ['for', 'while', 'until', 'if', 'case']:
             print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -c 参数指定的命令是复杂命令，不支持直接执行，请使用 -s 参数指定脚本文件", file=sys.stderr)
             sys.exit(1)
+        # 检测到含有 export 的环境变量配置，请使用-e 参数指定环境变量
+        if 'export' in args.c:
+            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -c 参数指定的命令包含 export 环境变量配置，请使用 -e 参数指定环境变量", file=sys.stderr)
+            sys.exit(1)
+    
 
 
 

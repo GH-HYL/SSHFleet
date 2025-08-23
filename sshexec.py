@@ -84,18 +84,18 @@ def main():
         sys.exit(1)
 
     # 运行异步远程执行主执行器
-    results = asyncio.run(aiossh.asyncssh_executor_manager(args, nodesinfos, log_dir))
+    final_results = asyncio.run(aiossh.asyncssh_executor_manager(args, nodesinfos, log_dir))
 
     # debug信息：输出results字典列表到xlsx文件
     try:
-        output.debug_print_dict_list(results, log_dir)
+        output.debug_print_dict_list(final_results, log_dir)
     except Exception as e:
         print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:output.debug_print_dict_list]{config.COLOR_RESET} 调试打印字典列表失败: {str(e)}", file=sys.stderr)
         sys.exit(1)
 
     # 结果统计梳理
     # try:
-    #     utils.statistics(results)
+    #     utils.statistics(final_results)
     # except Exception as e:
     #     print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:utils.statistics]{config.COLOR_RESET} 结果统计梳理失败: {str(e)}", file=sys.stderr)
     #     sys.exit(1)
