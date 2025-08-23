@@ -67,7 +67,8 @@ def debug_print_dict_list(data: list[dict], log_dir: str):
         return
     
     # 生成输出路径
-    output_dir = log_dir+"/debug"
+    # output_dir = log_dir+"/debug"
+    output_dir = log_dir
     os.makedirs(output_dir, exist_ok=True)
     
     output_path = os.path.join(output_dir, f"debug_print_dict_list.xlsx")
@@ -78,9 +79,6 @@ def debug_print_dict_list(data: list[dict], log_dir: str):
         
         # 保存到xlsx文件
         df.to_excel(output_path, index=False, engine='openpyxl')
-        
-        print(f"调试数据已保存到: {output_path}")
-        print(f"共保存 {len(data)} 条记录，{len(df.columns)} 个字段")
         
         # 加载工作簿
         wb = load_workbook(output_path)
@@ -117,7 +115,7 @@ def debug_print_dict_list(data: list[dict], log_dir: str):
                     pass
             
             # 设置列宽（稍微增加一些边距）
-            adjusted_width = min(max_length + 2, 50)  # 最大宽度限制为50
+            adjusted_width = min(max_length + 2, 100)  # 最大宽度限制为100
             
             # 检查column_dimensions属性是否存在
             if hasattr(ws, 'column_dimensions'):

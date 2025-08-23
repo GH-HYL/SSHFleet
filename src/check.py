@@ -307,14 +307,14 @@ def check_command_dangerous_patterns(args, DANGEROUS_PATTERNS, validation_code=N
 
     # 5. 检查命令参数
     if args.c:
-        check_cmd_dangerous_patterns(args.c, DANGEROUS_PATTERNS, args.disinteractive)
+        check_dangerous_patterns(args.c, DANGEROUS_PATTERNS, args.disinteractive)
     
     # 6. 检查脚本文件
     if args.s:
-        check_cmd_dangerous_patterns(args.s, DANGEROUS_PATTERNS, args.disinteractive)
+        check_dangerous_patterns(args.s, DANGEROUS_PATTERNS, args.disinteractive)
 
 
-def check_cmd_dangerous_patterns(cmd_str, dangerous_dict, disinteractive=False):
+def check_dangerous_patterns(cmd_str, dangerous_dict, disinteractive=False):
     """检查命令或脚本内容是否包含危险模式"""
     
     if not cmd_str or not dangerous_dict:
@@ -347,6 +347,8 @@ def check_cmd_dangerous_patterns(cmd_str, dangerous_dict, disinteractive=False):
         # 处理单行命令
         lines = [cmd_str]
     
+    all_matches = []
+    
     # 按行检查内容
     for line_num, line_content in enumerate(lines, 1):
         stripped_line = line_content.strip()
@@ -369,21 +371,22 @@ def check_cmd_dangerous_patterns(cmd_str, dangerous_dict, disinteractive=False):
                     'is_script': is_script,
                     'script_path': script_path if is_script else None
                 }
-                
-                # 根据风险级别分类
-                if pattern['risk_level'] == 'forbidden':
-                    forbidden_matches.append(match_info)
-                else:
-                    warning_matches.append(match_info)
+                all_matches.append(match_info)
     
-    # 首先处理禁止执行的命令（无论是否交互模式都直接退出）
-    if forbidden_matches:
-        print_danger_warning(forbidden_matches, is_forbidden=True)
+    # 如果没有匹配，直接返回
+    if not all_matches:
+        return
+    
+    # 按风险级别排序：forbidden > high > medium > low
+    risk_order = {'forbidden': 0, 'high': 1, 'medium': 2, 'low': 3}
+    highest_risk_match = min(all_matches, key=lambda x: risk_order[x['pattern']['risk_level']])
+    
+    # 根据最高风险级别处理
+    if highest_risk_match['pattern']['risk_level'] == 'forbidden':
+        print_danger_warning([highest_risk_match], is_forbidden=True)
         sys.exit(1)
-    
-    # 然后处理警告级别的命令（在非交互模式下跳过警告）
-    if warning_matches and not disinteractive:
-        print_danger_warning(warning_matches, is_forbidden=False)
+    elif not disinteractive:
+        print_danger_warning([highest_risk_match], is_forbidden=False)
         
         # 获取用户确认
         if not utils.get_user_confirmation(f"\n{config.COLOR_YELLOW}已明确风险继续执行？{config.COLOR_RESET}", yorn=True):

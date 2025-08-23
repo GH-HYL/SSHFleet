@@ -120,11 +120,7 @@ async def asyncssh_connect_execute_output(
                     full_command = f"export {env} && {full_command}"
                 
                 # 执行命令
-                cmd_result = await conn.run(
-                    full_command, 
-                    timeout=exec_timeout,
-                    check=False,  # 不抛出异常，让我们自己处理退出码
-                )
+                cmd_result = await conn.run(full_command, timeout=exec_timeout, check=False)
                 
                 # 获取目标结束时间
                 date_result = await conn.run(date_cmd, timeout=3)
