@@ -3,14 +3,20 @@
 
 # 错误分类的字典 - 多个关键词到中文分类的映射
 ERROR_CATEGORIES = {
-    "连接拒绝": ["connection refused", "connection reset", "refused"],
-    "认证失败": ["authentication failed", "password not accepted", "permission denied"],
-    "超时": ["timeout", "timed out"],
-    "网络不可达": ["no route to host", "network is unreachable", "host is unreachable"],
-    "DNS解析失败": ["name or service not known", "cannot resolve hostname"],
-    "SSH协议错误": ["ssh protocol error", "incompatible ssh version"],
-    "连接已关闭": ["connection lost", "connection closed"],
-    "文件不存在": ["no such file or directory", "file not found"],
+    "连接拒绝": ["connection refused", "connection reset", "refused", "connect refused", "拒绝连接", "连接被拒绝", "conn refused", "reset by peer"],
+    "认证失败": ["authentication failed", "password not accepted", "permission denied", "access denied", "认证失败", "密码错误", "身份验证失败", "auth failed"],
+    "连接超时": ["timeout", "timed out", "time out", "连接超时", "connect timeout", "connection timeout", "timed out waiting"],
+    "网络不可达": ["no route to host", "network is unreachable", "host is unreachable", "network unreachable", "目标主机不可达", "无法访问目标主机", "无路由到主机"],
+    "DNS解析失败": ["name or service not known", "cannot resolve hostname", "dns resolution failed", "unknown host", "hostname not found", "DNS解析错误", "域名解析失败", "无法解析主机名"],
+    "SSH协议错误": ["ssh protocol error", "incompatible ssh version", "ssh handshake failed", "protocol mismatch", "SSH协议不兼容", "SSH握手失败", "协议错误"],
+    "连接中断": ["connection lost", "connection closed", "disconnected", "broken pipe", "socket closed", "连接中断", "连接已断开", "管道破裂"],
+    "端口被占用": ["address already in use", "port already in use", "端口被占用", "地址已使用"],
+    "防火墙阻止": ["firewall blocked", "connection filtered", "防火墙阻止", "连接被过滤", "blocked by firewall", "filtered"],
+    "证书错误": ["certificate error", "SSL error", "TLS handshake failed", "证书错误", "SSL握手失败", "cert verify failed"],
+    "协议不支持": ["protocol not supported", "unsupported protocol", "协议不支持"],
+    "主机名验证失败": ["hostname verification failed", "hostname mismatch", "主机名验证失败"],
+    "连接数限制": ["too many connections", "connection limit exceeded", "连接数过多", "达到连接限制"],
+    "网络配置错误": ["network configuration error", "invalid network config", "网络配置错误"]
 }
 
 # 高危命令的字典列表 - 关键词到中文分类的映射

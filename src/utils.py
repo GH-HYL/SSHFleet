@@ -7,8 +7,10 @@ import re
 import sys
 import zipfile
 import tarfile
+import shlex
 from datetime import datetime
 from pathlib import Path
+from typing import Dict
 
 # 自定义模块
 import src.config as config
@@ -317,4 +319,97 @@ def create_log_dir(args) -> str:
 
     return log_dir
 
+def parse_env_variables(env_str: str) -> Dict[str, str]:
+    """
+    将用户输入的环境变量字符串转换为字典
     
+    Args:
+        env_str: 环境变量字符串，支持多种分隔符格式
+        
+    Returns:
+        标准化后的环境变量字典
+    """
+    if not env_str or not env_str.strip():
+        return {}
+    
+    # 将各种键值分隔符统一替换为冒号
+    normalized_str = re.sub(r'[=:]', ':', env_str)
+    
+    # 将各种变量分隔符统一替换为逗号
+    normalized_str = re.sub(r'[,\s;]+', ',', normalized_str)
+    
+    # 分割键值对
+    env_pairs = []
+    for pair in normalized_str.split(','):
+        pair = pair.strip()
+        if pair and ':' in pair:
+            env_pairs.append(pair)
+    
+    # 构建字典
+    env_dict = {}
+    for pair in env_pairs:
+        key, value = pair.split(':', 1)
+        key = key.strip()
+        value = value.strip()
+        
+        # 移除值可能存在的引号
+        if (value.startswith('"') and value.endswith('"')) or \
+           (value.startswith("'") and value.endswith("'")):
+            value = value[1:-1]
+        
+        if key:  # 确保键不为空
+            env_dict[key] = value
+    
+    return env_dict
+
+
+import shlex
+
+def add_sudo_to_commands(cmd_string: str) -> str:
+    """
+    在命令行中的每个独立命令前添加 sudo 前缀，并生成完整的 bash -c 执行命令
+    
+    参数:
+        cmd_string: 原始命令行字符串，可能包含多个命令和分隔符
+        
+    返回:
+        完整的 bash -c 执行命令，每个子命令前都添加了 sudo，所有特殊字符已正确转义
+    """
+
+    # 使用 shlex.split 智能拆分命令行，正确处理引号、转义符和注释
+    tokens = shlex.split(cmd_string, comments=True)
+    
+    if not tokens:
+        return "bash -c ''"  # 返回空的 bash 命令
+    
+    result = []
+    i = 0
+    n = len(tokens)
+    
+    # 处理第一个命令
+    result.append("sudo " + tokens[i])
+    i += 1
+    
+    # 遍历剩余的 tokens
+    while i < n:
+        if tokens[i] in ['&&', '||', ';', '|', '&']:
+            result.append(" " + tokens[i] + " ")
+            i += 1
+            if i < n and tokens[i] not in ['&&', '||', ';', '|', '&']:
+                result.append("sudo " + tokens[i])
+                i += 1
+        else:
+            # 添加空格分隔普通 token
+            result.append(" " + tokens[i])
+            i += 1
+    
+    # 将结果拼接成完整命令
+    processed_command = "".join(result)
+    
+    # 使用 shlex.quote 进行安全转义，处理所有特殊字符
+    # 然后将转义后的命令包装在 bash -c 中
+    escaped_command = shlex.quote(processed_command)
+    full_command = f"bash -c {escaped_command}"
+
+    return full_command
+

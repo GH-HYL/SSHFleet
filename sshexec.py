@@ -86,6 +86,9 @@ def main():
     # 运行异步远程执行主执行器
     final_results = asyncio.run(aiossh.asyncssh_executor_manager(args, nodesinfos, log_dir))
 
+    if True:
+        print(final_results)
+
     # debug信息：输出results字典列表到xlsx文件
     try:
         output.debug_print_dict_list(final_results, log_dir)

@@ -20,24 +20,30 @@ def check_all(args):
     try:
         check_configs()
     except Exception as e:
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_all]{config.COLOR_RESET} 配置文件检查失败: {str(e)}", file=sys.stderr)
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_configs]{config.COLOR_RESET} 配置文件检查失败: {str(e)}", file=sys.stderr)
         sys.exit(1)
 
     # 执行系统环境依赖检查
     try:
         check_dependencies()
     except Exception as e:
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_all]{config.COLOR_RESET} 系统环境依赖检查失败: {str(e)}", file=sys.stderr)
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_dependencies]{config.COLOR_RESET} 系统环境依赖检查失败: {str(e)}", file=sys.stderr)
         sys.exit(1)
 
+    # 执行危险字典内容检查
     try:
-        check_command_dangerous_patterns(args, dict.DANGEROUS_PATTERNS)
+        check_dangerous_dict(dict.DANGEROUS_PATTERNS)
     except Exception as e:
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_all]{config.COLOR_RESET} 危险命令筛查失败: {str(e)}", file=sys.stderr)
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_dangerous_dict]{config.COLOR_RESET} 危险命令筛查失败: {str(e)}", file=sys.stderr)
         sys.exit(1)
 
-    if config.DEBUG:
-        print(f"{config.COLOR_CYAN}[DEBUG]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_all]{config.COLOR_RESET} 执行全量检查函数成功")
+    # 执行危险命令检查
+    try:
+        if args.c or args.s:
+            check_dangerous_patterns(args, dict.DANGEROUS_PATTERNS)
+    except Exception as e:
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_dangerous_patterns]{config.COLOR_RESET} 危险命令检查失败: {str(e)}", file=sys.stderr)
+        sys.exit(1)
 
 def check_arguments(args):
     '''检查命令行参数的有效性'''
@@ -173,9 +179,6 @@ def check_arguments(args):
             print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} --disinteractive 参数不能与 -z 一起使用", file=sys.stderr)
             sys.exit(1)
 
-
-
-
 def check_script_file(script_path):
     """检查脚本文件内容的有效性"""
 
@@ -255,7 +258,7 @@ def check_dependencies():
             sys.exit(1)
 
 
-def check_command_dangerous_patterns(args, DANGEROUS_PATTERNS, validation_code=None):
+def check_dangerous_dict(DANGEROUS_PATTERNS, validation_code=None):
     """
     检查命令或脚本内容是否包含危险模式
     包含规则完整性检查和防篡改验证
@@ -312,68 +315,85 @@ def check_command_dangerous_patterns(args, DANGEROUS_PATTERNS, validation_code=N
     # check_command_dangerous_patterns(args, DANGEROUS_PATTERNS, validation_code=validation_code)
 
 
-    # 5. 检查命令参数
-    if args.c:
-        check_dangerous_patterns(args.c, DANGEROUS_PATTERNS, args.disinteractive)
-    
-    # 6. 检查脚本文件
-    if args.s:
-        check_dangerous_patterns(args.s, DANGEROUS_PATTERNS, args.disinteractive)
-
-
-def check_dangerous_patterns(cmd_str, dangerous_dict, disinteractive=False):
+def check_dangerous_patterns(args, dangerous_dict, disinteractive=False):
     """检查命令或脚本内容是否包含危险模式"""
     
-    if not cmd_str or not dangerous_dict:
-        return
-
-    # 存储匹配到的危险模式
-    forbidden_matches = []  # 禁止执行的命令
-    warning_matches = []    # 需要警告的命令
-    
-    is_script = False
-    script_path = ""
+    is_script = True if args.s else False
+    script_path = args.s if args.s else ""
     
     # 检查是否是脚本文件路径
-    if isinstance(cmd_str, str) and os.path.isfile(cmd_str):
-        file_ext = os.path.splitext(cmd_str)[1].lower()
-        if file_ext in ('.sh', '.py', '.bash'):
-            is_script = True
-            script_path = cmd_str
-            try:
-                # 读取脚本文件内容
-                with open(cmd_str, 'r', encoding='utf-8') as f:
-                    lines = f.readlines()
-            except Exception as e:
-                print(f"{config.COLOR_RED}无法读取脚本文件: {cmd_str}, 错误: {e}{config.COLOR_RESET}")
-                return
-        else:
-            print(f"{config.COLOR_YELLOW}警告: 不支持的文件类型: {file_ext}{config.COLOR_RESET}")
-            return
+    if args.s:
+        try:
+            # 读取脚本文件内容
+            with open(args.s, 'r', encoding='utf-8') as f:
+                lines = f.readlines()
+        except Exception as e:
+            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_dangerous_patterns]{config.COLOR_RESET} 读取脚本内容失败: {str(e)}", file=sys.stderr)
+            exit(1)
     else:
-        # 处理单行命令
-        lines = [cmd_str]
+        lines = [args.c]
     
-    all_matches = []
-    
-    # 按行检查内容
+    # 预处理所有行：分割命令和处理前缀
+    processed_lines = []
     for line_num, line_content in enumerate(lines, 1):
         stripped_line = line_content.strip()
         
         # 跳过注释行和空行
         if not stripped_line or stripped_line.startswith('#'):
             continue
+        
+        # 第一步：按命令分隔符分割
+        commands = []
+        temp_line = stripped_line
+        
+        # 处理所有可能的分隔符
+        separators = [';', '&&', '||', '|', '&']
+        for sep in separators:
+            if sep in temp_line:
+                parts = temp_line.split(sep)
+                # 将分隔符前后的部分分别处理
+                for i, part in enumerate(parts):
+                    if part.strip():  # 非空部分
+                        commands.append(part.strip())
+                break  # 一次只处理一种分隔符，避免复杂嵌套
+        else:
+            # 如果没有分隔符，整个作为一条命令
+            commands = [temp_line]
+        
+        # 第二步：处理每条命令的前缀（如sudo）
+        final_commands = []
+        for cmd in commands:
+            # 去除常见的前缀命令
+            prefixes = ['sudo', 'time', 'nohup', 'setsid', 'stdbuf']
+            for prefix in prefixes:
+                if cmd.startswith(prefix + ' '):
+                    # 去掉前缀和后面的空格
+                    cmd = cmd[len(prefix):].strip()
+                    break  # 一次只去除一个前缀
             
+            if cmd:  # 如果去除前缀后还有内容
+                final_commands.append(cmd)
+        
+        # 将处理后的命令添加到最终行列表
+        processed_lines.extend([(line_num, cmd) for cmd in final_commands])
+    
+    all_matches = []
+    
+    # 检查处理后的命令
+    for line_info in processed_lines:
+        line_num, command = line_info
+        
         # 检查每个危险模式
         for pattern in dangerous_dict:
             # 跳过注释掉的正则规则
             if pattern['regex'].strip().startswith('#'):
                 continue
-                
-            if re.search(pattern['regex'], stripped_line, re.IGNORECASE):
+
+            # 使用正则表达式在命令中搜索匹配模式
+            if re.search(pattern['regex'], command, re.IGNORECASE):
                 match_info = {
                     'line': line_num,
-                    'content': stripped_line,
+                    'content': command,
                     'pattern': pattern,
                     'is_script': is_script,
                     'script_path': script_path if is_script else None
@@ -396,10 +416,9 @@ def check_dangerous_patterns(cmd_str, dangerous_dict, disinteractive=False):
         print_danger_warning([highest_risk_match], is_forbidden=False)
         
         # 获取用户确认
-        if not utils.get_user_confirmation(f"\n{config.COLOR_YELLOW}已明确风险继续执行？{config.COLOR_RESET}", yorn=True):
+        if not utils.get_user_confirmation(f"\n{config.COLOR_YELLOW}已明确风险继续执行？{config.COLOR_RESET}", yorn=False):
             print(f"{config.COLOR_YELLOW}操作已取消{config.COLOR_RESET}")
             sys.exit(1)
-
 
 def print_danger_warning(matches, is_forbidden=False):
     """打印危险命令警告信息（合并函数）"""

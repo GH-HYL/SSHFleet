@@ -22,38 +22,71 @@ def format_terminal_output(result: Dict) -> str:
     Returns:
         str: 格式化后的输出字符串
     """
+    # 提取变量
+    ip = result['ip']
+    
+    connect_bool = result['connect_bool']
+    connect_str = result['connect_str'] if  result['connect_str'] else '连接异常信息没有正确截取'
+    exit_bool = result['exit_bool']
+    exit_status = result['exit_status']
+    result_category = result['result_category'] if result['result_category'] else f'结果没有正常分类，连接异常信息为：{connect_str}，命令退出码为：{exit_status}'
+    
+    env = result['env']
+    command = result['command'] if 'command' in result else result['script']  
+    stdout = result['stdout']
+    
+    thread_time_cost = result['thread_time_cost']
+    shell_time_cost = result['shell_time_cost']
 
-    # 计算输出行数
+    result_category = result['result_category'] if result['result_category'] else f'结果没有正常分类，异常结果内容为：{connect_str}'
+
+    lines = []
+    # 第一行：连接状态
+    if connect_bool:
+        lines.append(f"【{ip}】 连接: 成功")
+    else:
+        lines.append(f"【{ip}】 连接: 异常")
+        lines.append(f"【{ip}】 异常原因: {connect_str}")
+        lines.append(f"【{ip}】 结果分类: {result_category}")
+        # 如果连接失败，直接返回
+        return "\n".join(lines)
+
+    # 第二行：命令和环境变量
+    lines.append(f'【{ip}】 执行: "{command}"' + (f' 环境变量: {env}' if env else ''))
+
+    # 第三行：执行结果
+    lines.append(f"【{ip}】 执行: {'成功' if exit_bool else '失败'}")
+
+    # 第四行：标准输出
+    lines.append(f"{stdout}")
+
+    # 第五行：退出码
+    lines.append(f"【{ip}】 退出码: {exit_status}")
+
+    # 第六行：执行耗时
+    lines.append(f"【{ip}】 线程耗时: {thread_time_cost}秒")
+    lines.append(f"【{ip}】 命令耗时: {shell_time_cost}秒")
     
-    # 确定使用的命令
-    command = result.get('script', result['command']) if 'script' in result else result['command']
-    
-    lines = [
-        f"【{result['ip']}】 本次使用的命令是: {command}",
-        f"【{result['ip']}】 执行状态: {'成功' if result['exit_status_bool'] else '失败'} 执行耗时: {result['exec_time']}秒",
-        f"【{result['ip']}】 退出码: {result['exit_status'] } 退出分类: {result['result_type']}",
-        f"【{result['ip']}】 输出内容: {result.get('stdout', '')}",
-        f"【{result['ip']}】 输出: {result.get('output', '')}",
-        f"【{result['ip']}】 " + "-" * 50  # 分割线
-    ]
+    # 第七行：结果分类
+    lines.append(f"【{ip}】 结果分类: {result_category}")
+
+    # 分割线
+    lines.append(f"{'=' * 50}")
     
     debug = False
     # 添加调试信息
     if debug:
-        debug_lines = [
-            "=== 调试信息 ===",
-            f"连接超时: {result['connect_timeout']}",
-            f"执行超时: {result['exec_timeout']}",
-            f"环境变量: {result['env']}",
-            f"本地开始时间: {result['exec_start_time']}",
-            f"本地结束时间: {result['exec_end_time']}",
-        ]
-        # 在主要信息前插入调试信息
-        lines = [f"【{result['ip']}】 {line}" for line in debug_lines] + lines
-    
+        lines.append(f"=== 以下为调试信息 ===")
+        lines.append(f"{ip}】 本地开始时间: {result['exec_start_time']}")
+        lines.append(f"{ip}】 本地结束时间: {result['exec_end_time']}")
+        lines.append(f"{ip}】 本地开始时间: {result['exec_start_time']}")
+        lines.append(f"{ip}】 本地结束时间: {result['exec_end_time']}")
+        lines.append(f"{ip}】 连接超时: {result['connect_timeout']}")
+        lines.append(f"{ip}】 执行超时: {result['exec_timeout']}")
+        lines.append(f"{ip}】 环境变量: {env}")
+        lines.append(f"{ip}】 本地开始时间: {result['exec_start_time']}")
+    # 字符串的列表 用\n连接，并返回连接后的字符串
     return "\n".join(lines)
-
-
 
 def debug_print_dict_list(final_results: list[dict], log_dir: str):
     """
