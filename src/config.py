@@ -10,7 +10,6 @@ DEFAULT_USER = "root"                          # CSV文件默认用户名
 DEFAULT_PASSWORD = "RG0zcip5c3k0Zw=="            # CSV文件默认密码（base64编码后的字符串），可以为空→"",为空后且csv未配置密码，可以在执行过程中使用交互方式输入密码
 
 DEFAULT_SUDO_MODE = "sudo"                       # sudo执行模式，默认值 "direct" or "sudo" （ -c 或 -s 专用，可选填）
-DEFAULT_ENV = ""                                 # 环境变量，默认值： 空字符串（ -c 或 -s 专用，可选填）
 
 DEFAULT_HISTORYS_DIR = "./historys"              # 历史记录存放目录
 DEFAULT_PACK_LATEST_LOG_FILE_DIR = "./"          # 打包最新日志文件目录

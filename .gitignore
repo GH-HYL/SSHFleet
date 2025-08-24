@@ -5,7 +5,7 @@
 
 !sshexec.py
 !git.sh
-
+!test.py
 
 !src/
 !src/*

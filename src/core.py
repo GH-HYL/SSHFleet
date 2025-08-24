@@ -26,6 +26,12 @@ def parse_args():
     parser = argparse.ArgumentParser(
         description=f"\n{config.TOOL_NAME} v{config.VERSION} - SSH 批量执行和下载工具\n"
                     "\n模式说明:\n"
+                    "  执行模式: 使用 -c 或 -s 或 -g 或 -z 参数（互斥）\n"
+                    "  模式说明：以上模式分别用于执行命令、执行脚本、下载远程文件或目录、打包日志\n"
+                    "\n示例：\n"
+                    "  执行命令: python3 sshexec.py -c \"ls -l\" -f nodes.csv -p /root/myfile.txt（-p 选填）\n"
+                    "  执行脚本: python3 sshexec.py -s script.sh -f nodes.csv -p /root/myfile.txt（-p 选填）\n"
+                    "  下载文件: python3 sshexec.py -g \"/path/to/remote\" -f nodes.csv\n"
                     "  打包日志: python3 sshexec.py -z",
         formatter_class=argparse.RawTextHelpFormatter,
         usage=f"\npython3 {config.TOOL_NAME}.py  ( -c | -s | -g | -z )  ( -f ) [其他可选参数]\n"
@@ -41,7 +47,7 @@ def parse_args():
         parser.add_argument('-m', metavar='mode', choices=['direct', 'sudo'],default=config.DEFAULT_SUDO_MODE,  help=f'     [默认值: {config.DEFAULT_SUDO_MODE if config.DEFAULT_SUDO_MODE else "direct"}]       执行命令或脚本的权限模式 ，“direct” 为普通执行，“sudo” 为以 sudo 权限执行 （ -c 或 -s 专用，可选填）')
         parser.add_argument('-t', metavar='timeout',default=config.DEFAULT_TIMEOUT, help=f'     [默认值: {config.DEFAULT_TIMEOUT if config.DEFAULT_TIMEOUT else "10-30"}]   设置超时时间（秒），格式：连接超时-执行超时')
         parser.add_argument('-n', metavar='number', type=int, default=0, help='                 工作线程数，默认使用最大并发线程数执行，其他值为指定并发线程数 （ -c 或 -s 专用，可选填）') 
-        parser.add_argument('-e', metavar='env', default=config.DEFAULT_ENV, type=str, help=f'             环境变量，默认为空，可在配置文件进行配置 （ -c 或 -s 专用，可选填）') 
+        parser.add_argument('-e', metavar='env', default="", type=str, help=f'             环境变量，默认为空，可在配置文件进行配置 （ -c 或 -s 专用，可选填）') 
         parser.add_argument('--disinteractive', action='store_true', help='                                取消高危命令告警和配置信息的交互确认，直接执行，默认需要交互确认')
     except Exception as e:
         print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:parse_args]{config.COLOR_RESET} 参数初始化失败: {str(e)}", file=sys.stderr)
