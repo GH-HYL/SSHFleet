@@ -246,6 +246,7 @@ def upload_file_or_dir(node_info: Dict[str, Any], args, use_rsync: bool) -> Dict
         "connect_bool": None,
         "connect_str": None,
         "transfer_stdout": None,
+        "match_error_str": None,
         "exit_bool": None,
         "exit_str": None,
         "result_category": None,
@@ -288,10 +289,11 @@ def upload_file_or_dir(node_info: Dict[str, Any], args, use_rsync: bool) -> Dict
             total_size = calculate_total_size(args.u)
             try:
                 with create_progress_bar(f"上传 {node_info['ip']}", total_size, 0) as pbar:
-                    result["transfer_stdout"] ,result["transfer_error"] = rsync_upload(args.u, args.p, node_info, pbar)
+                    result["transfer_stdout"] ,result["match_error_str"] = rsync_upload(args.u, args.p, node_info, pbar)
             except Exception as e:
                 result["exit_bool"] = False
-                result["exit_str"] = str(e)
+                result["exit_str"] = str(e) #这里的逻辑不对，只包括了rsync上传失败的信息，没有包括连接失败的信息
+                # 还要有个单独的 e 信息
         else:
             # 使用SFTP上传
             sftp = ssh.open_sftp()
