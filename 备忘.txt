@@ -1,0 +1,72 @@
+1.有个c命令 边界移除的功能，这个怎么传给 asyncssh，需要重新可考虑
+2.asyncssh对脚本内容的支持，需要梳理怎么传给脚本内容
+3.check 参数  的所有逻辑需要重构
+4.上传下载 能生效sudo吗
+5.超时时间不再是 10-30这种格式了，只是30
+
+
+
+使用paramiko  写单线程的执行上传下载两个功能函数，（不要用类）
+输入的函数参数:nodesinfos、args
+args这个参数又有很多数值：
+里面有args.u  有值就标识上传 upload u的值是本地需上传的路径（文件和文件夹都可能）
+args.u有值就是下载 download d是值是目标节点需要下载的路径（文件和文件夹都可能）
+args.p  是路径 path    在 upload 有值的前提，就是上传到的目标路径， download下就是下载到本地的路径
+args.t 是传输超时时间 还有个连接超时时间，这个你在传参的时候 配置的个默认10秒就行，可以不传这个连接超时的参
+nodesinfos里面的字典列表，ip 端口 用户 密码
+
+nodesinfos 是字典列表
+'ip': ip,
+'port': port,
+'user': user,
+'password': password
+
+上传下载统一需求：
+1.只有执行完上一个才能执行下一个节点
+2.弄个进度条（单独写个函数）展示任务进度，这个进度条是ip节点完成的进度
+3.任务结果返回字典列表
+4.确连接失败、传输失败、超时等异常 直接抛出异常，使用connect_str、exit_str分别在连接过程和传输过程中，接收异常事件
+字典的key内容如下（包括但不限于下面的内容，你可以增加，但不能删除）：
+    result = {
+        "ip": runner.get("ip"),                     # 目标节点IP
+        "connect_bool": None,                       # 连接状态：是否成功
+        "connect_str": None,                        # 连接结果内容(主要的采集异常文本)
+        "exit_bool": None,                          # 传输状态：是否成功
+        "exit_str": None,                           # 退出结果内容(主要的采集异常文本)
+        "result_category": None,                    # 结果分类，包括连接成功、执行成功、执行失败、执行超时、执行代码异常等 （这个分类我有专门的函数，你只管初始化就行，不需要后续处理，我会处理）
+
+        "upload_local": None,    #上传的本地文件路径
+        "upload_remote": None,    # 上传的目标存放路径
+        "download_loacl": None,     #下载到本地的路径
+        "download_remote": None,    #下载的远端路径
+
+        "thread_start_time": thread_start_time,     # 线程开始时间 
+        "thread_end_time": None,                    # 线程结束时间
+        "thread_time_cost": 0.0,                    # 执行耗时
+        
+        "port": None,                 # 目标节点端口
+        "user": None,                 # 目标节点用户名 
+        "password": None,         # 目标节点密码
+        
+        "connect_timeout": connect_timeout,         # 连接超时时间
+        "transfer_timeout": exec_timeout,               # 传输超时时间
+        
+    }
+
+
+下面是 单独的需求：
+下载文件 存放本地需要重命名， 不然多个文件存放一个路径 就重名了，重命名规则 源文件名+目标节点IP （filename_192.168.1.1.txt）
+上传 目标的路径要检测 目标路径存在性，不存在就递归创建
+下载 目标的路径要检测  目标不存在，不用管，传输工具会自动处理
+上传和下载的 本地路径不用管，我有其他的函数已经在运行前 检查结束了，到传给你参数时，一定是存在的
+
+
+
+
+
+
+
+
+
+
+
