@@ -1,3 +1,39 @@
+# 查询远程仓库别名
+git remote -v
+
+# 获取远程更新（Fetch）​
+git fetch origin
+
+# 如果你的主分支叫 main（GitHub 等平台现在的默认分支）
+git diff main origin/main
+
+# 或者如果你的主分支叫 master（较早仓库的默认分支）
+git diff master origin/master
+
+# 合并到本地分支（Merge）​
+# 1. 确保你当前在要同步的分支（例如 main 或 master）
+git checkout main
+
+# 2. 确保你当前在你要更新的分支上（比如 main）
+git checkout main
+
+# 3.执行合并
+git merge origin/main
+
+# 执行拉取=fetch+merge
+git pull origin main
+
+
+
+
+
+
+
+
+
+
+
+
 # 删除 Git 远程仓库中的文件
 # 先删除本地文件
 git rm --cached <文件名>

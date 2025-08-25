@@ -3,7 +3,12 @@ import paramiko
 import subprocess
 from datetime import datetime
 from tqdm import tqdm
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Tuple  
+import re
+
+
+
+
 
 def check_rsync_available() -> bool:
     """检查本地系统是否有rsync工具"""
@@ -16,14 +21,17 @@ def check_rsync_available() -> bool:
 def create_progress_bar(desc: str, total: int, position: int) -> tqdm:
     """创建进度条"""
     return tqdm(
-        total=total,
-        desc=desc,
-        position=position,
-        unit="B",
-        unit_scale=True,
-        unit_divisor=1024,
-        leave=False,
-        bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}]"
+        total=total,        # 总字节数，用于计算进度，调用时传入了文件（夹）的总字节数
+        desc=desc,          # 进度条的描述信息
+        position=position,  # 进度条位置，调用时赋值0，指定进度条位置（用于多个进度条）
+        unit="B",           # 进度条单位，字节
+        unit_scale=True,    # 自动缩放单位，如1024B->1KB
+        unit_divisor=1024,  # 单位除数，用于缩放单位，如1024B->1KB
+        leave=True,         # 上传完成后是否保留进度条
+        colour='green',      # 进度条颜色
+        # 进度条格式，{l_bar}左边部分（描述+百分比），{bar}进度条本身，{r_bar}- 右边部分（数值+时间）,
+        # {n_fmt}当前数值格式化，{total_fmt}总值格式化，{elapsed}已用时间，{remaining}预计剩余时间，{desc}进度条的描述信息,{rate_fmt}速率
+        bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}] {desc}"  
     )
 
 def sftp_upload_with_progress(sftp, local_path: str, remote_path: str, progress_bar: tqdm) -> None:
@@ -117,8 +125,9 @@ def sftp_download_with_progress(sftp, remote_path: str, local_path: str, ip: str
     
     process_item(remote_path, final_local_path)
 
-def rsync_upload(local_path: str, remote_path: str, node_info: Dict[str, Any], progress_bar: tqdm) -> None:
-    """使用rsync上传文件"""
+
+def rsync_upload(local_path: str, remote_path: str, node_info: Dict[str, Any], progress_bar: tqdm) -> Tuple[str, str]:
+    """使用rsync上传文件，返回所有输出内容"""
     user_host = f"{node_info['user']}@{node_info['ip']}"
     port = node_info['port']
     
@@ -132,27 +141,59 @@ def rsync_upload(local_path: str, remote_path: str, node_info: Dict[str, Any], p
         f"{user_host}:{remote_path}"
     ]
     
-    # 执行rsync命令并捕获输出
-    process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    # 执行rsync命令并捕获输出（stderr重定向到stdout）
+    process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     
+    # 收集所有输出
+    all_output_lines = []
+    
+    match_error = []
+
     # 解析rsync输出更新进度条
     while True:
-        line = process.stdout.readline()
+        line = process.stdout.readline() if process.stdout else ""
         if not line and process.poll() is not None:
             break
         
-        if line.strip():
-            # 简单的进度解析（实际可能需要更复杂的解析）
-            if line.endswith('%'):
-                try:
-                    percent = int(line.split()[-1].replace('%', ''))
-                    progress_bar.update(percent - progress_bar.n)
-                except:
-                    pass
-    
-    # 检查执行结果
+        all_output_lines.append(line)  # 收集所有输出内容
+        
+        # if line.strip() and '%' in line:
+        #     try:
+        #         # 分割行内容，提取百分比
+        #         parts = line.split()
+        #         for part in parts:
+        #             # if '%' in part:
+        #             #     percent = int(part.replace('%', ''))
+        #             #     progress_bar.update(percent - progress_bar.n)
+
+        #             # 检查是否有足够的部分，且第二个部分包含%
+        #             if len(parts) >= 2 and '%' in parts[1]:
+        #                 percent = int(parts[1].replace('%', ''))
+        #                 progress_bar.update(percent - progress_bar.n)
+        #                 break
+        #     except (ValueError, IndexError):
+        #         # 可以添加日志记录错误，但不要中断流程
+        #         pass
+        try:
+            match = re.search(r'(\d+)%', line)
+            if match:
+                percent = int(match.group(1))
+                progress_bar.update(percent - progress_bar.n)
+        except (ValueError, IndexError) as e:
+            # 可以添加日志记录错误，但不要中断流程
+            match_error.append(f"rsync上传失败 (返回码: {process.returncode}): {line}:异常信息{e}")
+            pass
+
+    # 等待进程完全结束并获取返回码
+    process.wait()
+    all_output = ''.join(all_output_lines)
+    match_error_str = '\n'.join(match_error)
+
     if process.returncode != 0:
-        raise Exception(f"rsync上传失败: {process.stderr.read()}")
+        raise Exception(f"rsync上传失败 (返回码: {process.returncode}): {all_output}")
+
+    return all_output, match_error_str
+
 
 def rsync_download(remote_path: str, local_path: str, node_info: Dict[str, Any], progress_bar: tqdm) -> None:
     """使用rsync下载文件"""
@@ -204,6 +245,7 @@ def upload_file_or_dir(node_info: Dict[str, Any], args, use_rsync: bool) -> Dict
         "ip": node_info.get("ip"),
         "connect_bool": None,
         "connect_str": None,
+        "transfer_stdout": None,
         "exit_bool": None,
         "exit_str": None,
         "result_category": None,
@@ -222,23 +264,34 @@ def upload_file_or_dir(node_info: Dict[str, Any], args, use_rsync: bool) -> Dict
     }
     
     try:
-        # 连接SSH
+        # 创建SSH客户端实例
         ssh = paramiko.SSHClient()
+        # 设置主机密钥策略 - 自动添加未知主机到本地known_hosts
         ssh.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-        ssh.connect(
-            hostname=node_info["ip"],
-            port=node_info["port"],
-            username=node_info["user"],
-            password=node_info["password"],
-            timeout=10
-        )
-        result["connect_bool"] = True
-        
+        try:
+            # 建立SSH连接
+            ssh.connect(
+                hostname=node_info["ip"],
+                port=node_info["port"],
+                username=node_info["user"],
+                password=node_info["password"],
+                timeout=10
+            )
+            # 标记连接成功
+            result["connect_bool"] = True
+        except Exception as e:
+            result["connect_bool"] = False
+            result["connect_str"] = str(e)
+
         if use_rsync:
             # 使用rsync上传
             total_size = calculate_total_size(args.u)
-            with create_progress_bar(f"上传 {node_info['ip']}", total_size, 0) as pbar:
-                rsync_upload(args.u, args.p, node_info, pbar)
+            try:
+                with create_progress_bar(f"上传 {node_info['ip']}", total_size, 0) as pbar:
+                    result["transfer_stdout"] ,result["transfer_error"] = rsync_upload(args.u, args.p, node_info, pbar)
+            except Exception as e:
+                result["exit_bool"] = False
+                result["exit_str"] = str(e)
         else:
             # 使用SFTP上传
             sftp = ssh.open_sftp()
@@ -349,6 +402,7 @@ def calculate_total_size(path: str) -> int:
         return os.path.getsize(path)
     elif os.path.isdir(path):
         total_size = 0
+        # 使用os.walk()递归遍历目录
         for dirpath, dirnames, filenames in os.walk(path):
             for f in filenames:
                 fp = os.path.join(dirpath, f)
@@ -372,9 +426,13 @@ def sftp_stat_recursive(sftp, remote_path: str) -> int:
     except:
         return 0
 
-def main_executor(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[str, Any]]:
+def execute_transfer(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[str, Any]]:
     """主执行函数"""
+
+    # 检查是否安装了rsync
     use_rsync = check_rsync_available()
+    
+    # 字典列表声明：用于存放所有节点执行结果
     results = []
     
     # 创建节点进度条
@@ -382,8 +440,7 @@ def main_executor(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[str,
     
     try:
         for i, node_info in enumerate(nodesinfos):
-            thread_start_time = datetime.now()
-            
+            # 检查上传还是下载操作
             if hasattr(args, 'u') and args.u:
                 # 上传操作
                 result = upload_file_or_dir(node_info, args, use_rsync)
@@ -401,3 +458,34 @@ def main_executor(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[str,
         node_pbar.close()
     
     return results
+
+def __init__(self):
+
+    from src.core import parse_args
+    args = parse_args()
+
+    args.u = True
+    args.p = "D:/Desktop/python/sshexec_async/test.txt"
+    # args.d = “”
+    # args.p = “”
+    args.t = 10
+
+    nodesinfos = [
+        {
+            "ip": "192.168.31.230",
+            "port": 10022,
+            "user": "root",
+            "password": "Dm3r*ysy4g"
+        },
+        {
+            "ip": "192.168.31.230",
+            "port": 10022,
+            "user": "jx_zyc",
+            "password": "Dm3r*ysy4g"
+        }
+    ]
+
+    execute_transfer(nodesinfos, args)
+
+
+
