@@ -13,7 +13,7 @@ import src.utils as utils
 import src.dict as dict
 import src.config as config
 
-
+@utils.func_time_cost
 def check_all(args):
 
     # 执行配置文件检查
@@ -45,10 +45,11 @@ def check_all(args):
         print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_dangerous_patterns]{config.COLOR_RESET} 危险命令检查失败: {str(e)}", file=sys.stderr)
         sys.exit(1)
 
+
 def check_arguments(args):
     '''检查命令行参数的有效性'''
-
-    # windows路径兼容处理
+    
+    # Windows路径兼容处理
     if args.s:
         args.s = args.s.replace("\\", "/")
     if args.f:
@@ -56,46 +57,31 @@ def check_arguments(args):
     if args.p:
         args.p = args.p.replace("\\", "/")
 
-    # 检查互斥参数
+    # 检查互斥执行模式参数
     lock_args = [args.c, args.s, args.u, args.d, args.z]
-
-    if sum(1 for arg in lock_args if arg) != 1:
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} 必须指定且只能指定一个执行模式参数：-c、-s、-u、-d 或 -z", file=sys.stderr)
-
+    lock_args_count = sum(1 for arg in lock_args if arg)
+    if lock_args_count != 1:
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} 执行模式参数：-c、-s、-u、-d、 -z 互斥，只能指定一个", file=sys.stderr)
         sys.exit(1)
 
-    # -c -s -u -d -z 必须有一个，且只能有一个
-    if not any(lock_args):
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} 必须指定且只能指定一个执行模式参数：-c、-s、-u、-d 或 -z", file=sys.stderr)
-        sys.exit(1)
-
-
-    # -p 参数检查
+    # 检查 -p 参数
     if args.p:
-        # -p 两种情况 一种是 -u 就检查 参数指定的上传文件或目录存不存在 ，一种是 -d 就检查 必须是绝对路径 
         if args.u:
+            # 上传模式：检查本地文件/目录是否存在
             if not os.path.exists(args.p):
                 print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -p 参数指定的上传文件或目录不存在：{args.p}", file=sys.stderr)
                 sys.exit(1)
         elif args.d:
+            # 下载模式：检查是否为远程绝对路径
             if not args.p.startswith('/'):
                 print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -p 参数指定的下载文件目录必须是远程绝对路径，当前值：{args.p}", file=sys.stderr)
                 sys.exit(1)
-        # -p 不能搭配 -c 或 -s使用
         elif args.c or args.s:
+            # -p 不能与 -c 或 -s 同时使用
             print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -p 参数不能搭配 -c 或 -s 使用，请单独使用 -u 参数指定上传文件或目录后再使用 -c 或 -s", file=sys.stderr)
             sys.exit(1)
 
-
-    if args.e:
-        # 内容必须是 环境变量=值 格式 值可以是单引号或双引号包裹的字符串
-        env_pattern = r'^[a-zA-Z_]+=[\'"]?[a-zA-Z0-9_./-]+[\'"]?$'
-        if not re.match(env_pattern, args.e):
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -e 参数格式错误，必须是 环境变量=值 格式 值可以是单引号或双引号包裹的字符串", file=sys.stderr)
-            sys.exit(1)
-
-    # -d 参数检查
-    # 有 -d 必须有 -p ，且-d 后面的字符串（路径或目录）一定是绝对路径 / 符号开头
+    # 检查 -d 参数
     if args.d:
         if not args.p:
             print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -d 参数必须搭配 -p 参数使用", file=sys.stderr)
@@ -104,33 +90,34 @@ def check_arguments(args):
             print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -d 参数必须是远程绝对路径，当前值：{args.d}", file=sys.stderr)
             sys.exit(1)
 
+    # 检查 -e 参数
+    if args.e:
+        env_pattern = r'^[a-zA-Z_]+=[\'"]?[a-zA-Z0-9_./-]+[\'"]?$'
+        if not re.match(env_pattern, args.e):
+            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -e 参数格式错误，必须是 环境变量=值 格式 值可以是单引号或双引号包裹的字符串", file=sys.stderr)
+            sys.exit(1)
 
-    # -m 参数检查
+    # 检查 -m 参数
     if args.m:
         if args.m not in ['direct', 'sudo']:
             print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -m 参数必须是 'direct' 或 'sudo'，当前值：{args.m}", file=sys.stderr)
 
-    # -c 参数检查
+    # 检查 -c 参数
     if args.c:
         if not args.c.strip():
             print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -c 参数不能为空，请提供要执行的命令", file=sys.stderr)
             sys.exit(1)
-        # 如果字符串的第一字母到第一空格之间截取的字符串是 for、while、until、if、case ，则提示-c命令模式不复杂命令
+        
         first_word = re.findall(r'^[^a-zA-Z]*([a-zA-Z]+)', args.c.strip())
         if first_word and first_word[0] in ['for', 'while', 'until', 'if', 'case']:
             print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -c 参数指定的命令是复杂命令，不支持直接执行，请使用 -s 参数指定脚本文件", file=sys.stderr)
             sys.exit(1)
-        # 检测到含有 export 的环境变量配置，请使用-e 参数指定环境变量
+        
         if 'export' in args.c:
             print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -c 参数指定的命令包含 export 环境变量配置，请使用 -e 参数指定环境变量", file=sys.stderr)
             sys.exit(1)
-    
 
-
-
-    # -s 参数检查
-    # 检查脚本文件是否为空
-    # 检查脚本文件扩展名，可以是sh，也可以是py
+    # 检查 -s 参数
     if args.s:
         script_path = args.s
         if os.path.getsize(script_path) == 0:
@@ -139,13 +126,9 @@ def check_arguments(args):
         if not script_path.endswith(('.sh', '.py')):
             print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -s 参数指定的脚本文件扩展名必须是 .sh 或 .py，当前值：{script_path}", file=sys.stderr)
             sys.exit(1)
-        # 检查脚本文件内容的有效性
         check_script_file(args.s)
 
-
-    # -f 参数检查
-    # 检查CSV文件是否为空
-    # 检查CSV文件扩展名，必须是csv
+    # 检查 -f 参数
     if args.f:
         if not os.path.exists(args.f):
             print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -f 参数指定的 CSV 文件不存在：{args.f}", file=sys.stderr)
@@ -157,7 +140,7 @@ def check_arguments(args):
             print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -f 参数指定的 CSV 文件扩展名必须是 .csv，当前值：{args.f}", file=sys.stderr)
             sys.exit(1)
 
-    # -t 参数检查
+    # 检查 -t 参数
     if args.t:
         try:
             connect_timeout, cmd_timeout = map(int, args.t.split('-'))
@@ -167,17 +150,17 @@ def check_arguments(args):
             print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -t 参数格式错误，必须是 '连接超时-执行超时' 格式的正整数，当前值：{args.t}", file=sys.stderr)
             sys.exit(1)
 
-    # -n 参数检查
+    # 检查 -n 参数
     if args.n is not None:
         if args.n < 0:
             print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -n 参数必须是非负整数，当前值：{args.n}", file=sys.stderr)
             sys.exit(1)
 
-    # --disinteractive 参数检查
-    if args.disinteractive:
-        if args.z:
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} --disinteractive 参数不能与 -z 一起使用", file=sys.stderr)
-            sys.exit(1)
+    # 检查 --disinteractive 参数
+    if args.disinteractive and args.z:
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} --disinteractive 参数不能与 -z 一起使用", file=sys.stderr)
+        sys.exit(1)
+
 
 def check_script_file(script_path):
     """检查脚本文件内容的有效性"""

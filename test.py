@@ -1,128 +1,99 @@
-# -*- coding: utf-8 -*-
-import argparse
-import sys
-from typing import Tuple, Optional
-from enum import Enum, auto
-import src.config as config
+import shlex
+import re
 
-class Mode(Enum):
-    COMMAND = auto()
-    SCRIPT = auto()
-    UPLOAD = auto()
-    DOWNLOAD = auto()
-    PACK = auto()
-
-def parse_args() -> argparse.Namespace:
-    """优化后的参数解析函数
-    
-    使用枚举类明确区分不同模式
-    添加参数分组使帮助信息更清晰
-    使用更简洁的参数验证方式
+def add_sudo_to_commands(cmd_string: str) -> str:
     """
-    parser = argparse.ArgumentParser(
-        description=f"\n{config.TOOL_NAME} v{config.VERSION} - SSH 批量执行和下载工具",
-        formatter_class=argparse.RawTextHelpFormatter,
-        usage=f"\npython3 {config.TOOL_NAME}.py  ( -c | -s | -g | -z )  ( -f ) [其他可选参数]\n"
-    )
+    在命令行中的每个独立命令前添加 sudo 前缀，但排除环境变量赋值和export命令
     
-    # 模式选择参数组 (互斥参数)
-    mode_group = parser.add_argument_group('模式选择 (必须选择一项)')
-    mode = mode_group.add_mutually_exclusive_group(required=True)
-    mode.add_argument('-c', metavar='command', help='命令模式 - 远程执行命令')
-    mode.add_argument('-s', metavar='script', help='脚本模式 - 远程执行脚本')
-    mode.add_argument('-u', metavar='upload', help='上传模式 - 本地上传文件或目录路径')
-    mode.add_argument('-d', metavar='download', help='下载模式 - 远程下载文件或目录路径')
-    mode.add_argument('-z', action='store_true', help=f'打包模式 - 打包最新日志到指定路径，输出路径为 {config.DEFAULT_PACK_LATEST_LOG_FILE_DIR}')
-    
-    # 必需参数组
-    required_group = parser.add_argument_group('必需参数')
-    required_group.add_argument('-f', metavar='file', help='节点信息的 CSV 文件 (除打包模式外必填)')
-    required_group.add_argument('-p', metavar='packages', help='上传/下载的文件路径 (上传/下载模式必填)')
-    
-    # 可选参数组
-    optional_group = parser.add_argument_group('可选参数')
-    optional_group.add_argument('-m', metavar='mode', choices=['direct', 'sudo'],
-                              default=config.DEFAULT_SUDO_MODE,
-                              help=f'执行权限模式 [默认: {config.DEFAULT_SUDO_MODE}]')
-    optional_group.add_argument('-t', metavar='timeout', default=config.DEFAULT_TIMEOUT,
-                              help=f'超时设置 [默认: {config.DEFAULT_TIMEOUT}] (格式: 连接超时-执行超时)')
-    optional_group.add_argument('-n', metavar='number', type=int, default=0,
-                              help='工作线程数 [默认: 最大并发]')
-    optional_group.add_argument('-e', metavar='env', default="",
-                              help='环境变量 [默认: 空]')
-    optional_group.add_argument('--disinteractive', action='store_true',
-                              help='取消交互确认直接执行')
-    
-    # 处理无参数情况
-    if len(sys.argv) == 1:
-        parser.print_help()
-        sys.exit(0)
-    
-    args = parser.parse_args()
-    
-    # 自动处理环境变量中的'export '
-    if args.e and args.e.startswith("export "):
-        args.e = args.e[len("export "):]
-        print("环境变量不需要输入'export '，已自动去除")
-    
-    return args
-
-def check_arguments(args: argparse.Namespace) -> None:
-    """优化后的参数检查函数
-    
-    使用更结构化的检查方式
-    提前返回错误而不是嵌套if
-    更清晰的错误消息
+    参数:
+        cmd_string: 原始命令行字符串，可能包含多个命令和分隔符
+        
+    返回:
+        完整的 bash -c 执行命令，每个子命令前都添加了 sudo，所有特殊字符已正确转义
     """
-    def get_current_mode() -> Optional[Mode]:
-        if args.c: return Mode.COMMAND
-        if args.s: return Mode.SCRIPT
-        if args.u: return Mode.UPLOAD
-        if args.d: return Mode.DOWNLOAD
-        if args.z: return Mode.PACK
-        return None
     
-    def validate_timeout(timeout_str: str) -> Tuple[int, int]:
-        try:
-            connect, cmd = map(int, timeout_str.split('-'))
-            if connect <= 0 or cmd <= 0:
-                raise ValueError("超时值必须为正整数")
-            return connect, cmd
-        except ValueError as e:
-            raise ValueError(f"无效的超时格式: {e}. 应为'连接超时-执行超时'")
+    # 移除注释
+    cmd_string = re.sub(r'#.*$', '', cmd_string).strip()
+    if not cmd_string:
+        return "bash -c ''"
     
-    mode = get_current_mode()
+    # 使用 shlex 拆分但保留引号信息用于重建
+    tokens = shlex.split(cmd_string, posix=True)
     
-    # 检查必需参数
-    if mode != Mode.PACK and not args.f:
-        raise ValueError("非打包模式必须指定节点文件(-f)")
+    result = []
+    i = 0
+    n = len(tokens)
+    in_assignment = False
+    current_command = []
     
-    if mode in (Mode.UPLOAD, Mode.DOWNLOAD) and not args.p:
-        raise ValueError("上传/下载模式必须指定文件路径(-p)")
+    def process_command(command_tokens):
+        """处理单个命令，决定是否添加sudo"""
+        if not command_tokens:
+            return ""
+        
+        # 检查是否是赋值或export命令
+        first_token = command_tokens[0]
+        if '=' in first_token and not first_token.startswith('='):
+            return " ".join(command_tokens)  # 变量赋值，不加sudo
+        
+        if first_token == 'export' and len(command_tokens) > 1 and '=' in command_tokens[1]:
+            return " ".join(command_tokens)  # export命令，不加sudo
+        
+        # 普通命令，添加sudo
+        return "sudo " + " ".join(command_tokens)
     
-    # 检查超时格式
-    try:
-        validate_timeout(args.t)
-    except ValueError as e:
-        raise ValueError(f"超时参数错误: {e}")
+    while i < n:
+        token = tokens[i]
+        
+        # 检查是否是命令分隔符
+        if token in ['&&', '||', ';', '|', '&']:
+            # 处理当前积累的命令
+            if current_command:
+                result.append(process_command(current_command))
+                current_command = []
+            
+            # 添加分隔符（注意空格处理）
+            if token in ['&&', '||', ';']:
+                result.append(f" {token} ")
+            elif token in ['|', '&']:
+                result.append(f"{token}")
+            i += 1
+        else:
+            current_command.append(token)
+            i += 1
     
-    # 检查线程数
-    if args.n < 0:
-        raise ValueError("线程数不能为负数")
+    # 处理最后一个命令
+    if current_command:
+        result.append(process_command(current_command))
     
-    # 检查环境变量格式
-    if args.e and '=' not in args.e:
-        raise ValueError("环境变量格式应为'VAR=value'")
+    # 构建完整命令
+    processed_command = "".join(result)
     
-    # 模式特定检查
-    if mode == Mode.COMMAND and not args.c.strip():
-        raise ValueError("命令模式必须指定非空命令")
+    # 安全转义
+    escaped_command = shlex.quote(processed_command)
+    return f"bash -c {escaped_command}"
+
+# 测试函数
+def test_add_sudo():
+    test_cases = [
+        "ls -la",
+        "VAR=value ls -la",
+        "export PATH=/usr/bin && ls -la",
+        "echo 'hello world' | grep hello",
+        "cd /tmp && pwd ; whoami",
+        "VAR=value ANOTHER=test echo 'test'",
+        "export TEST=123 && echo $TEST",
+        "ls -la | grep txt | wc -l",
+        "(cd /tmp && pwd)",  # 子shell - 这个会比较复杂
+        "echo 'test > file'",  # 引号内的重定向
+        "# 这是注释\nls -la",  # 带注释
+        "env VAR=value command",  # env命令
+    ]
     
-    if mode == Mode.SCRIPT and not args.s.strip():
-        raise ValueError("脚本模式必须指定非空脚本路径")
-    
-    if mode == Mode.UPLOAD and not args.u.strip():
-        raise ValueError("上传模式必须指定非空上传路径")
-    
-    if mode == Mode.DOWNLOAD and not args.d.strip():
-        raise ValueError("下载模式必须指定非空下载路径")
+    for test in test_cases:
+        print(f"输入: {test}")
+        print(f"输出: {add_sudo_to_commands(test)}")
+        print("-" * 50)
+
+if __name__ == "__main__":
+    test_add_sudo()

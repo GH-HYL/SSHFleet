@@ -2,6 +2,7 @@
 # -*- coding: utf-8 -*-
 # 打印结果模块
 
+# 系统或第三方模块
 import sys
 from typing import Dict
 import pandas as pd
@@ -9,7 +10,9 @@ import os
 from openpyxl import load_workbook
 from openpyxl.utils import get_column_letter
 
-from src import config
+# 自定义模块
+import src.utils as utils
+import src.config as config
 
 def format_terminal_output(result: Dict) -> str:
     """
@@ -88,6 +91,7 @@ def format_terminal_output(result: Dict) -> str:
     # 字符串的列表 用\n连接，并返回连接后的字符串
     return "\n".join(lines)
 
+@utils.func_time_cost
 def debug_print_dict_list(final_results: list[dict], log_dir: str):
     """
     调试打印字典列表，并保存到xlsx文件

@@ -10,7 +10,7 @@ import csv
 import re
 import base64
 import getpass
-from typing import Optional
+import argparse
 from typing import List, Dict
 
 # 自定义模块
@@ -18,10 +18,9 @@ import src.config as config
 import src.utils as utils
 import src.check as check
 
-
+@utils.func_time_cost
 def parse_args():
     '''参数解析函数'''
-    import argparse
     
     parser = argparse.ArgumentParser(
         description=f"\n{config.TOOL_NAME} v{config.VERSION} - SSH 批量执行和下载工具\n"
@@ -43,7 +42,7 @@ def parse_args():
         parser.add_argument('-d', metavar='download', help=' （下载模式）          远程下载文件或目录路径（绝对路径）')
         parser.add_argument('-z', action='store_true', help='            （打包模式）           打包最新日志到当前路径，注意：打包前会删除当前旧打包文件')
         parser.add_argument('-f', metavar='file', help='                      节点信息的 CSV 文件 （ -c 或 -s 或 -u 或 -d 时必填）')
-        parser.add_argument('-p', metavar='packages', help='                          上传文件或目录的路径、下载文件存放的目录路径（ -u 或 -d 时必填）')
+        parser.add_argument('-p', metavar='path', help='                          上传文件或目录的路径、下载文件存放的目录路径（ -u 或 -d 时必填）')
         parser.add_argument('-m', metavar='mode', choices=['direct', 'sudo'],default=config.DEFAULT_SUDO_MODE,  help=f'     [默认值: {config.DEFAULT_SUDO_MODE if config.DEFAULT_SUDO_MODE else "direct"}]       执行命令或脚本的权限模式 ，“direct” 为普通执行，“sudo” 为以 sudo 权限执行 （ -c 或 -s 专用，可选填）')
         parser.add_argument('-t', metavar='timeout',default=config.DEFAULT_TIMEOUT, help=f'     [默认值: {config.DEFAULT_TIMEOUT if config.DEFAULT_TIMEOUT else "10-30"}]   设置超时时间（秒），格式：连接超时-执行超时')
         parser.add_argument('-n', metavar='number', type=int, default=0, help='                 工作线程数，默认使用最大并发线程数执行，其他值为指定并发线程数 （ -c 或 -s 专用，可选填）') 
@@ -77,7 +76,7 @@ def parse_args():
 
     return args
 
-
+@utils.func_time_cost
 def read_nodes_infos(csv_path: str) -> List[Dict[str, str]]:
     """
     从CSV文件中读取节点信息，并进行数据验证和处理。

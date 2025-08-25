@@ -6,7 +6,7 @@ TOOL_NAME = "sshexec"                            # 工具名称
 DEBUG = False                                    # debug模式
 
 DEFAULT_PORT = 10022                             # CSV文件默认IP端口 10022
-DEFAULT_USER = "root"                          # CSV文件默认用户名
+DEFAULT_USER = "jx_zyc"                          # CSV文件默认用户名
 DEFAULT_PASSWORD = "RG0zcip5c3k0Zw=="            # CSV文件默认密码（base64编码后的字符串），可以为空→"",为空后且csv未配置密码，可以在执行过程中使用交互方式输入密码
 
 DEFAULT_SUDO_MODE = "sudo"                       # sudo执行模式，默认值 "direct" or "sudo" （ -c 或 -s 专用，可选填）

@@ -123,8 +123,10 @@ async def asyncssh_connect_execute_output(
                 shell_start_time_str_ns = date_result.stdout.strip() if date_result and date_result.stdout else "命令开始时间获取失败，请检查date命令返回结果"
                 # 开始计算纳秒级的目标执行时间，转化成'%Y-%m-%d_%H:%M:%S'
                 result["shell_start_time"] = datetime.fromtimestamp(int(shell_start_time_str_ns) / 1_000_000_000).strftime('%Y-%m-%d_%H:%M:%S.%f')[:-3]
+                
                 # 执行命令
-                cmd_result = await conn.run(full_command, timeout=exec_timeout, env=env, check=False, stdout=asyncssh.PIPE, stderr=asyncssh.STDOUT)
+                cmd_result = await conn.run(full_command, timeout=exec_timeout, check=False, stdout=asyncssh.PIPE, stderr=asyncssh.STDOUT)
+                
                 # 获取shell结束时间
                 date_result = await conn.run(date_cmd, timeout=3, check=False, stdout=asyncssh.PIPE, stderr=asyncssh.STDOUT)
                 shell_end_time_str_ns = date_result.stdout.strip() if date_result and date_result.stdout else "命令结束时间获取失败，请检查date命令返回结果"  
@@ -274,29 +276,20 @@ async def asyncssh_executor_manager(args, runners: List[Dict[str, str]], log_dir
 
     signal.signal(signal.SIGINT, core.handle_interrupt)
 
-    print(args.m)
-
     if args.m == "sudo":
         use_sudo = True
     else:
         use_sudo = False
-    print(use_sudo)
 
     # 解析超时参数
     timeout_parts = args.t.split('-')
     connect_timeout = int(timeout_parts[0])
     exec_timeout = int(timeout_parts[1])
     
-    # 解析环境变量参数
-    env = utils.parse_env_variables(args.e)
-
-
     # 确定要执行的命令
     if args.c:
         command = args.c
-        if use_sudo:
-            full_command = utils.add_sudo_to_commands(args.c)
-        full_command = command
+        full_command = utils.add_env_sudo_to_commands(args)
     else:
         # 读取脚本文件内容，这里可能存在重大隐患，直接读写作为命令执行，可能直接破坏脚本内容
         # 读取脚本文件内容，这里可能存在重大隐患，直接读写作为命令执行，可能直接破坏脚本内容
@@ -318,7 +311,7 @@ async def asyncssh_executor_manager(args, runners: List[Dict[str, str]], log_dir
             runners=runners,
             command=command,
             full_command=full_command,
-            env=env,
+            env=args.e,
             use_sudo=use_sudo,
             connect_timeout=connect_timeout,
             exec_timeout=exec_timeout,
