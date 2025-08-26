@@ -54,6 +54,8 @@ def check_arguments(args):
         args.s = args.s.replace("\\", "/")
     if args.f:
         args.f = args.f.replace("\\", "/")
+    if args.u:
+        args.u = args.u.replace("\\", "/")
     if args.p:
         args.p = args.p.replace("\\", "/")
 

@@ -3,6 +3,7 @@
 3.check 参数  的所有逻辑需要重构
 4.上传下载 能生效sudo吗
 5.超时时间不再是 10-30这种格式了，只是30
+6.args u  p 如果有数值要处理这个\
 
      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 78.5/78.5 KB 175.1 kB/s eta 0:00:00
 
@@ -69,7 +70,94 @@ nodesinfos 是字典列表
 
 
 
+我想使用​​Fabric 2+库 重构代码 （就是重写，重构，不是改造）
+上传下载 目标路径权限问题（如果使用sudo 就是默认免密的）：
+要支持sudo提权来上传路径root权限问题（我原来的代码没有sudo提权的变量 你加一个 use_sudo=True）
+所有上传下载rsync 可以使用--rsync-path参数"sudo rsync"（如果use_sudo=True） ， 如果对方没有sudo权限来提权（或者有交互输入密码的动作），你就改用sftp的方案来上传或下载
+sftp的sudo权限问题后续会说明
+各种逻辑判断嵌套，一定要写好功能分类函数，在执行的时候好调用
+整改代码逻辑是任何情况下都优先使用rsync工具
+我给你提供的附件代码是用来参考字典键值的赋值逻辑的，不是让你参考代码执行逻辑的，这次的代码，几乎是全部铲除全重写
+还收有进度条的逻辑 参考我的代码，有两个进度条 一个是完成节点的进度条 一个是单个节点传输文件的进度，输出到终端的时候 第一行是单节点进度，第二行是完成节点的进度，进度条的格式可以美化一下，我觉得pip install模块那种进度条就挺好看的(应该是用的tqdm模块制作的)，这个两行进度条需要原地\r刷新，不要\n
+注意单个节点ssh的连接 所有命令要复用，最后确保所有连接正确关闭
+加入ctrl -c  在任何步骤运行过程中 支持中断，并正确清理资源（尤其是upload），正确释放资源 确保所有连接正确关闭
 
+下面是代码逻辑顺序
+首先是init函数，做好各种初始化声明 字典声明，所有一切预备工作
+先检查本地有没有rsync工具  如果有先使用 我rysnc的逻辑（rysnc 那块的逻辑不要变   ，主要参考upload 的rsync逻辑，download的rsync我逻辑我还没有优化），如果本地没有rysnc ，就使用sftp传输
 
+下面是upload部分，
+1.如果本地有rsync工具，优先使用rsync工具上传
+2.先使用fabric远程连接预检查
+目标路径空间是否充足 更新disk_free1数值（这个检查需要判断目标路径所属磁盘空间是否充足，不一定是根目录），计算目标空间是否满足上传需求，不满足直接跳过节点返回 result字典的的result_category值设为磁盘空间不足 然后还有远程路径可写性检查，如果不可写，直接退出 返回 result_category值设为  目标路径写失败
 
+3.rysnc上传 逻辑参考我的代码 rsync_upload函数处理逻辑
+4.sftp上传，如果use_sudo  就先上传到家目录(如果家目录也权限不足就直接退出传输工作，直接返回 result_category值设为  权限不足) （注意要创建个临时的文件夹，叫.sshexec/upload_tmp/）防止家目录重名，先放这里，传输完成在 执行命令 sudo mv到指定路径(传输完成后要递归清理临时目录) ，如果不用sudo 就直接传输到目标路径
+5.结果更新result
+6.再检查 目标路径空间是否充足 更新disk_free2数值，数值留存用，不参与后续逻辑判断
+7 如果上面传输过程中，各种异常，比如超时，存储空间不足  等 还有其他可能你自己补充， 直接删除上传文件  如果usr_sudo 就用sudo提权清理  如果是超时 记得返回 result_category值设为  传输超时
+8， ssh.close()（如果Fabric库需要的）
+9 更新结束时间 并统计耗时 更新 对应result内容
 
+下面是download部分
+1.如果本地有rsync工具，优先使用rsync工具上传
+2.先使用fabric远程连接预检查，检查是否有rsync工具 结合本地是否有rsync 结果返回usd_rsync 其他的检查不需要
+3.rysnc下载 逻辑参考我的代码 rsync_upload函数处理逻辑(仿照upload)
+4.sftp下载，用不用sudo 都不用管，直接下载，没有权限下  直接返回 result_category值设为  权限不足
+6  如果上面超时，就直接退出，result_category值设为 传输超时
+5.结果更新result
+7ssh.close()（如果Fabric库需要的）
+8，更新结束时间 并统计耗时 更新 对应result内容
+
+如果是上传，就初始化的字典
+    result = {
+        "ip": node_info.get("ip"),
+        "connect_bool": None,   # 连接结果 bool
+        "connect_str": None,   # 连接返回内容：成功就是连接成功，失败就存放返回字符串内容
+        "disk_free1": None # 预计查的目标剩余空间大小 单位是kb
+        "disk_free2": None # 传输完成后剩余空间大小 单位是kb
+        "usd_rsync": None, # 是否使用rysnc  bool 
+        "transfer_stdout": None, # 存放 rsync传输的标准输出，用于更新进度条进度 逻辑参考我的代码 rsync_upload函数处理逻辑
+        "transfer_stderr": None, # 存放 rsync传输的标准错误，仅作为留存，没有什么实际意义
+        "stdout_match_error_str": None, # 存放 rysnc 匹配截取 进度使用 逻辑参考我的代码 rsync_upload函数处理逻辑
+        "transfer_error_str" None ,  # 所有执行上传下载的try 报错信息都存放这里
+        "exit_bool": None, # 传输结果 bool
+        "exit_status": None, # 传输返回值 int类型
+        "exit_str": None, #  存放传输过程中的返回字符串， 传输成功就是传输成功，失败（比如传输一半空间不足，比如传输文件目标权限不足）就存放返回字符串内容 
+        "result_category": None, # 结果分类，如果成功就直接返回 传输成功，如果传输错误，暂时不赋值，后面我自己写个分类函数来赋值，你不用管
+        "upload_local": args.u, # 路径
+        "upload_remote": args.p,  # 路径
+        "thread_start_time": thread_start_time, # 单节点的执行开始时间 使用date.date获取
+        "thread_end_time": None,  # 单节点的执行结束时间时间 使用date.date获取
+        "thread_time_cost": 0.0,  # 传输耗时
+        "port": node_info.get("port"),
+        "user": node_info.get("user"),
+        "password": node_info.get("password"),
+        "connect_timeout": 10,
+        "transfer_timeout": args.t,
+    }
+如果是下载，就初始化的字典
+        result = {
+        "ip": node_info.get("ip"),
+        "connect_bool": None,   # 连接结果 bool
+        "connect_str": None,   # 连接返回内容：成功就是连接成功，失败就存放返回字符串内容
+        "usd_rsync": None, # 是否使用rysnc  bool 
+        "transfer_stdout": None, # 存放 rsync传输的标准输出，用于更新进度条进度 逻辑参考我的代码 rsync_upload函数处理逻辑
+        "transfer_stderr": None, # 存放 rsync传输的标准错误，仅作为留存，没有什么实际意义
+        "stdout_match_error_str": None, # 存放 rysnc 匹配截取 进度使用 逻辑参考我的代码 rsync_upload函数处理逻辑
+        "transfer_error_str" None ,  # 所有执行上传下载的try 报错信息都存放这里
+        "exit_bool": None, # 传输结果 bool
+        "exit_status": None, # 传输返回值 int类型
+        "exit_str": None, #  存放传输过程中的返回字符串， 传输成功就是传输成功，失败（比如传输一半空间不足，比如传输文件目标权限不足）就存放返回字符串内容 
+        "result_category": None, # 结果分类，如果成功就直接返回 传输成功，如果传输错误，暂时不赋值，后面我自己写个分类函数来赋值，你不用管
+        "download_loacl": None,  # 路径
+        "download_remote": None,  # 路径
+        "thread_start_time": thread_start_time, # 单节点的执行开始时间 使用date.date获取
+        "thread_end_time": None,  # 单节点的执行结束时间时间 使用date.date获取
+        "thread_time_cost": 0.0,  # 传输耗时
+        "port": node_info.get("port"),
+        "user": node_info.get("user"),
+        "password": node_info.get("password"),
+        "connect_timeout": 10,
+        "transfer_timeout": args.t,
+}
