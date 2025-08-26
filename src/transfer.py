@@ -126,7 +126,7 @@ def sftp_download_with_progress(sftp, remote_path: str, local_path: str, ip: str
     process_item(remote_path, final_local_path)
 
 
-def rsync_upload(local_path: str, remote_path: str, node_info: Dict[str, Any], progress_bar: tqdm) -> Tuple[str, str]:
+def rsync_upload(local_path: str, remote_path: str, node_info: Dict[str, Any], progress_bar: tqdm) -> Tuple[str, str, bool]:
     """使用rsync上传文件，返回所有输出内容"""
     user_host = f"{node_info['user']}@{node_info['ip']}"
     port = node_info['port']
@@ -190,9 +190,13 @@ def rsync_upload(local_path: str, remote_path: str, node_info: Dict[str, Any], p
     match_error_str = '\n'.join(match_error)
 
     if process.returncode != 0:
+        exit_bool = False
         raise Exception(f"rsync上传失败 (返回码: {process.returncode}): {all_output}")
+    else:
+        exit_bool = True
 
-    return all_output, match_error_str
+
+    return all_output, match_error_str, exit_bool
 
 
 def rsync_download(remote_path: str, local_path: str, node_info: Dict[str, Any], progress_bar: tqdm) -> None:
@@ -289,11 +293,10 @@ def upload_file_or_dir(node_info: Dict[str, Any], args, use_rsync: bool) -> Dict
             total_size = calculate_total_size(args.u)
             try:
                 with create_progress_bar(f"上传 {node_info['ip']}", total_size, 0) as pbar:
-                    result["transfer_stdout"] ,result["match_error_str"] = rsync_upload(args.u, args.p, node_info, pbar)
+                    result["transfer_stdout"] ,result["match_error_str"], result["exit_bool"] = rsync_upload(args.u, args.p, node_info, pbar)
             except Exception as e:
                 result["exit_bool"] = False
-                result["exit_str"] = str(e) #这里的逻辑不对，只包括了rsync上传失败的信息，没有包括连接失败的信息
-                # 还要有个单独的 e 信息
+                result["exit_str"] = str(e)
         else:
             # 使用SFTP上传
             sftp = ssh.open_sftp()
