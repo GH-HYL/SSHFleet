@@ -174,7 +174,7 @@ def rsync_download(remote_path: str, local_path: str, node_info: Dict[str, Any],
             process.terminate()
             raise Exception("传输被中断")
             
-        line = process.stdout.readline()
+        line = process.stdout.readline() if process.stdout else ""
         if not line and process.poll() is not None:
             break
         
