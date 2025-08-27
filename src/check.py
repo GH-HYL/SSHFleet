@@ -16,12 +16,6 @@ import src.config as config
 
 def check_all(args):
 
-    # 执行配置文件检查
-    try:
-        check_configs()
-    except Exception as e:
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_configs]{config.COLOR_RESET} 配置文件检查失败: {str(e)}", file=sys.stderr)
-        sys.exit(1)
 
     # 执行系统环境依赖检查
     try:
@@ -49,16 +43,6 @@ def check_all(args):
 def check_arguments(args):
     '''检查命令行参数的有效性'''
     
-    # Windows路径兼容处理
-    if args.s:
-        args.s = args.s.replace("\\", "/")
-    if args.f:
-        args.f = args.f.replace("\\", "/")
-    if args.u:
-        args.u = args.u.replace("\\", "/")
-    if args.p:
-        args.p = args.p.replace("\\", "/")
-
     # 检查互斥执行模式参数
     lock_args = [args.c, args.s, args.u, args.d, args.z]
     lock_args_count = sum(1 for arg in lock_args if arg)
@@ -98,6 +82,9 @@ def check_arguments(args):
 
     # 检查 -e 参数
     if args.e:
+        if args.u or args.d:
+            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -e 参数不能搭配 -u 或 -d 参数使用", file=sys.stderr)
+            sys.exit(1)
         env_pattern = r'^[a-zA-Z_]+=[\'"]?[a-zA-Z0-9_./-]+[\'"]?$'
         if not re.match(env_pattern, args.e):
             print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -e 参数格式错误，必须是 环境变量=值 格式 值可以是单引号或双引号包裹的字符串", file=sys.stderr)
@@ -116,23 +103,22 @@ def check_arguments(args):
         
         first_word = re.findall(r'^[^a-zA-Z]*([a-zA-Z]+)', args.c.strip())
         if first_word and first_word[0] in ['for', 'while', 'until', 'if', 'case']:
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -c 参数指定的命令是复杂命令，不支持直接执行，请使用 -s 参数指定脚本文件", file=sys.stderr)
-            sys.exit(1)
-        
-        if 'export' in args.c:
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -c 参数指定的命令包含 export 环境变量配置，请使用 -e 参数指定环境变量", file=sys.stderr)
+            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -c 参数不兼容执行循环的命令，请使用脚本模式执行", file=sys.stderr)
             sys.exit(1)
 
     # 检查 -s 参数
     if args.s:
+        if os.path.isdir(args.s):
+            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -s 参数指定脚本路径不存在：{args.s}", file=sys.stderr)
+            sys.exit(1)
         script_path = args.s
         if os.path.getsize(script_path) == 0:
             print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -s 参数指定的脚本文件为空：{script_path}", file=sys.stderr)
             sys.exit(1)
         if not script_path.endswith(('.sh', '.py')):
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -s 参数指定的脚本文件扩展名必须是 .sh 或 .py，当前值：{script_path}", file=sys.stderr)
-            sys.exit(1)
-        check_script_file(args.s)
+                print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -s 参数指定的脚本文件扩展名必须是 .sh 或 .py，当前值：{script_path}", file=sys.stderr)
+                sys.exit(1)
+        check_script_file(script_path)
 
     # 检查 -f 参数
     if args.f:
@@ -142,24 +128,26 @@ def check_arguments(args):
         if os.path.getsize(args.f) == 0:
             print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -f 参数指定的 CSV 文件为空：{args.f}", file=sys.stderr)
             sys.exit(1)
-        if not args.f.endswith('.csv'):
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -f 参数指定的 CSV 文件扩展名必须是 .csv，当前值：{args.f}", file=sys.stderr)
+        # 不能是二进制文件
+        if b'\x00' in open(args.f, 'rb').read(1024):
+            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} 错误: {args.f} 是二进制文件", file=sys.stderr)
             sys.exit(1)
 
-    # 检查 -t 参数
-    if args.t:
-        try:
-            connect_timeout, cmd_timeout = map(int, args.t.split('-'))
-            if connect_timeout <= 0 or cmd_timeout <= 0:
-                raise ValueError("超时时间必须是正整数")
-        except ValueError as e:
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -t 参数格式错误，必须是 '连接超时-执行超时' 格式的正整数，当前值：{args.t}", file=sys.stderr)
-            sys.exit(1)
+    # # 检查 -t 参数
+    # if args.t:
+    #     if not args.t.isdigit():
+    #         print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -t 参数格式错误，命令或传输超时时间必须是正整数，当前值：{args.t}", file=sys.stderr)
+    #         sys.exit(1)
+
+    # if args.connect_timeout:
+    #     if not args.connect_timeout.isdigit():
+    #         print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} --conntimeout 参数格式错误，连接超时时间必须是正整数，当前值：{args.connect_timeout}", file=sys.stderr)
+    #         sys.exit(1)
 
     # 检查 -n 参数
-    if args.n is not None:
-        if args.n < 0:
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -n 参数必须是非负整数，当前值：{args.n}", file=sys.stderr)
+    if args.n:
+        if not args.n.isdigit():
+            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -n 参数格式错误，并发连接数必须是正整数，当前值：{args.n}", file=sys.stderr)
             sys.exit(1)
 
     # 检查 --disinteractive 参数
@@ -174,6 +162,12 @@ def check_script_file(script_path):
     # 脚本必须使用UTF-8编码（支持带BOM）
     with open(script_path, 'rb') as f:
         raw_data = f.read()
+
+        # 不能是二进制文件
+        if b'\x00' in raw_data:
+            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_script_file]{config.COLOR_RESET} 错误: {script_path} 是二进制文件", file=sys.stderr)
+            sys.exit(1)
+
         if raw_data.startswith(b'\xEF\xBB\xBF'):
             # 有BOM，去掉BOM
             data = raw_data[3:]
@@ -183,52 +177,169 @@ def check_script_file(script_path):
             print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_script_file]{config.COLOR_RESET} 错误: {script_path} 不是UTF-8编码", file=sys.stderr)
             sys.exit(1)
 
-    # 必须使用LF换行符(Unix格式)
-    if b'\r\n' in data:
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_script_file]{config.COLOR_RESET} 错误: {script_path} 不是LF换行符(Unix格式)", file=sys.stderr)
-        sys.exit(1)
+        # 必须使用LF换行符(Unix格式)
+        if b'\r\n' in data:
+            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_script_file]{config.COLOR_RESET} 错误: {script_path} 不是LF换行符(Unix格式)", file=sys.stderr)
+            sys.exit(1)
 
 
-def check_configs():
-    """检查配置文件的有效性"""
-
-    if config.DEFAULT_SUDO_MODE not in ['direct', 'sudo']:
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_configs]{config.COLOR_RESET} 'config.DEFAULT_SUDO_MODE'执行权限默认值必须是'direct'或'sudo'，当前值：'{config.DEFAULT_SUDO_MODE}'", file=sys.stderr)
-        sys.exit(1)
-
-    timeout_values = [
-        config.DEFAULT_TIMEOUT_CONNECT,
-        config.DEFAULT_TIMEOUT_CMD,
-
+def check_color_configs() -> None:
+    """
+    检查颜色配置是否正确，不依赖config的颜色配置
+    """
+    
+    # 必需的颜色配置项
+    REQUIRED_COLOR_CONFIGS = [
+        'COLOR_GREEN',
+        'COLOR_RED', 
+        'COLOR_CYAN',
+        'COLOR_YELLOW',
+        'COLOR_BLUE',
+        'COLOR_MAGENTA',
+        'COLOR_WHITE',
+        'COLOR_RESET'
     ]
-    for timeout_values in [config.DEFAULT_TIMEOUT_CONNECT, config.DEFAULT_TIMEOUT_CMD]:
-        if not isinstance(timeout_values, int) or timeout_values <= 0:
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_configs]{config.COLOR_RESET} 等待超时默认值必须是正整数（单位：秒），存在错误配置数值：'{timeout_values}'", file=sys.stderr)
-            sys.exit(1)
-
-
-    if config.DEFAULT_PORT is not None:
-        if not isinstance(config.DEFAULT_PORT, int) or not (1 <= config.DEFAULT_PORT <= 65535):
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_configs]{config.COLOR_RESET} 'config.DEFAULT_PORT'CSV文件默认端口必须是正整数，且范围在1-65535之间，当前值：'{config.DEFAULT_PORT}'", file=sys.stderr)
-            sys.exit(1)
-
-    if config.DEFAULT_USER is not None:
-        if not isinstance(config.DEFAULT_USER, str) :
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_configs]{config.COLOR_RESET} 'config.DEFAULT_USER'CSV文件默认用户名必须是非空字符串，当前值：'{config.DEFAULT_USER}'", file=sys.stderr)
-            sys.exit(1)
-
-    if config.DEFAULT_PASSWORD is not None:
-        if not isinstance(config.DEFAULT_PASSWORD, str) :
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_configs]{config.COLOR_RESET} 'config.DEFAULT_PASSWORD'CSV文件默认密码必须是字符串格式（base64编码后的字符串），当前值类型：'{type(config.DEFAULT_PASSWORD).__name__}'", file=sys.stderr)
-            sys.exit(1)
-
+    
+    # ANSI颜色转义序列的正则表达式模式
+    ANSI_COLOR_PATTERN = re.compile(r'^\033\[\d+(;\d+)*m$')
+    
+    # 预定义的默认颜色（用于所有输出）
+    DEFAULT_RED = '\033[31m'
+    DEFAULT_YELLOW = '\033[33m'
+    DEFAULT_RESET = '\033[0m'
+    
+    # 检查配置项是否存在
+    missing_colors = []
+    for color_name in REQUIRED_COLOR_CONFIGS:
+        if not hasattr(config, color_name):
+            missing_colors.append(color_name)
+    
+    if missing_colors:
+        error_msg = f"{DEFAULT_RED}[ERROR]{DEFAULT_RESET}{DEFAULT_YELLOW}[function:check_color_configs]{DEFAULT_RESET} 缺少颜色配置项: {', '.join(missing_colors)}"
+        print(error_msg, file=sys.stderr)
+        sys.exit(1)
+    
+    # 检查颜色格式是否正确
+    color_errors = []
+    for color_name in REQUIRED_COLOR_CONFIGS:
         try:
-            base64.b64decode(config.DEFAULT_PASSWORD.encode()).decode('utf-8')
+            color_value = getattr(config, color_name)
+            
+            if not isinstance(color_value, str):
+                color_errors.append(f"{color_name}: 必须是字符串类型")
+                continue
+            
+            if not ANSI_COLOR_PATTERN.match(color_value):
+                display_value = color_value.replace('\033', '\\033')
+                color_errors.append(f"{color_name}: 格式错误: '{display_value}'")
+                
         except Exception as e:
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_csv_file]{config.COLOR_RESET} 错误: 'config.DEFAULT_PASSWORD'配置的base64编码字符串解码失败: {str(e)}", file=sys.stderr)
-            print("提示: 请检查配置文件中的'config.DEFAULT_PASSWORD'是否正确（base64编码后的字符串）", file=sys.stderr)
-            sys.exit(1)
+            color_errors.append(f"{color_name}: 访问异常: {e}")
+    
+    if color_errors:
+        error_msg = "; ".join(color_errors)
+        full_error = f"{DEFAULT_RED}[ERROR]{DEFAULT_RESET}{DEFAULT_YELLOW}[function:check_color_configs]{DEFAULT_RESET} 颜色配置错误: {error_msg}"
+        print(full_error, file=sys.stderr)
+        sys.exit(1)
+    
 
+def check_configs() -> None:
+    """
+    检查配置文件必须存在的配置项及其数据类型
+    
+    Args:
+        config: 配置模块对象
+    """
+    
+    # 必需的配置项及其预期类型
+    REQUIRED_CONFIGS = {
+        'DEFAULT_PORT': int,
+        'DEFAULT_USER': str,
+        'DEFAULT_PASSWORD': str,
+        'DEFAULT_SUDO_MODE': str,
+        'DEFAULT_HISTORYS_DIR': str,
+        'DEFAULT_PACK_LATEST_LOG_FILE_DIR': str,
+        'DEFAULT_TIMEOUT_CONNECT': int,
+        'DEFAULT_TIMEOUT_EXCUTE': int,
+        'DEFAULT_TIMEOUT_TRANSFER': int
+    }
+    
+    # 检查配置项是否存在
+    missing_configs = []
+    for config_name in REQUIRED_CONFIGS.keys():
+        if not hasattr(config, config_name):
+            missing_configs.append(config_name)
+    
+    if missing_configs:
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_configs]{config.COLOR_RESET} 缺少必需的配置项: {', '.join(missing_configs)}", file=sys.stderr)
+        sys.exit(1)
+    
+    # 检查数据类型
+    type_errors = []
+    for config_name, expected_type in REQUIRED_CONFIGS.items():
+        value = getattr(config, config_name)
+        if not isinstance(value, expected_type):
+            type_errors.append(f"{config_name}: 期望类型 {expected_type.__name__}, 实际类型 {type(value).__name__}")
+    
+    if type_errors:
+        error_msg = "; ".join(type_errors)
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_configs]{config.COLOR_RESET} 配置项类型错误: {error_msg}", file=sys.stderr)
+        sys.exit(1)
+    
+    # 检查超时值必须是正整数
+    timeout_configs = {
+        'DEFAULT_PORT': '端口',
+        'DEFAULT_TIMEOUT_CONNECT': '连接超时',
+        'DEFAULT_TIMEOUT_EXCUTE': '执行超时',
+        'DEFAULT_TIMEOUT_TRANSFER': '传输超时'
+    }
+    
+    timeout_errors = []
+    for config_name, description in timeout_configs.items():
+        value = getattr(config, config_name)
+        if not isinstance(value, int) or value <= 0:
+            timeout_errors.append(f"{description}: '{value}'")
+    
+    if timeout_errors:
+        timeout_values = ", ".join(timeout_errors)
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_configs]{config.COLOR_RESET} 超时默认值必须是正整数（单位：秒），存在错误配置数值：'{timeout_values}'", file=sys.stderr)
+        sys.exit(1)
+    
+    # 检查目录配置必须有值且不为空
+    dir_configs = {
+        'DEFAULT_HISTORYS_DIR': '历史记录存放目录',
+        'DEFAULT_PACK_LATEST_LOG_FILE_DIR': '打包最新日志文件目录'
+    }
+
+    dir_errors = []
+    for config_name, description in dir_configs.items():
+        dir_path = getattr(config, config_name)
+        
+        # 检查是否为空或None
+        if not dir_path:
+            dir_errors.append(f"{description} 不能为空")
+            continue
+        
+    if dir_errors:
+        error_msg = "; ".join(dir_errors)
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_configs]{config.COLOR_RESET} 目录配置错误: {error_msg}", file=sys.stderr)
+        sys.exit(1)
+    
+    # 检查sudo模式是否有效
+    if config.DEFAULT_SUDO_MODE not in ['direct', 'sudo']:
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_configs]{config.COLOR_RESET} DEFAULT_SUDO_MODE 必须是 'direct' 或 'sudo', 当前值: '{config.DEFAULT_SUDO_MODE}'", file=sys.stderr)
+        sys.exit(1)
+    
+    # 检查密码是否为有效的base64（如果提供了密码）
+    if config.DEFAULT_PASSWORD:
+        try:
+            import binascii
+            # 尝试解码base64来验证格式
+            base64.b64decode(config.DEFAULT_PASSWORD)
+        except (binascii.Error, ValueError):
+            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_configs]{config.COLOR_RESET} DEFAULT_PASSWORD 不是有效的base64编码字符串", file=sys.stderr)
+            sys.exit(1)
+    
 
 
 def check_dependencies():

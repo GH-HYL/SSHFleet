@@ -547,6 +547,10 @@ def execute_transfer(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[s
     
     # 检查是否安装了rsync
     use_rsync = check_rsync_available()
+
+    # 输出使用的工具类型
+    if use_rsync:
+        print(f"本次使用工具类型: {'rsync' if use_rsync else 'sftp'}")
     
     results = []
     

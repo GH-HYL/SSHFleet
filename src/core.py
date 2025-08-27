@@ -19,30 +19,33 @@ def parse_args():
     '''参数解析函数'''
     
     parser = argparse.ArgumentParser(
-        description=f"\n{config.TOOL_NAME} v{config.VERSION} - SSH 批量执行和下载工具\n"
-                    "\n模式说明:\n"
-                    "  执行模式: 使用 -c 或 -s 或 -g 或 -z 参数（互斥）\n"
-                    "  模式说明：以上模式分别用于执行命令、执行脚本、下载远程文件或目录、打包日志\n"
+        description=f"\n基于Python3 AsyncSSH 的 批量执行和传输工具\n"
+                    "\n功能说明:\n"
+                    "  执行模式: 命令、脚本、上传、下载、打包\n"
+                    "  模式说明：以上模式分别用于执行命令、执行脚本、上传本地文件或目录到远程主机、下载远程文件或目录到本地主机，打包最新日志到当前路径\n"
                     "\n示例：\n"
-                    "  执行命令: python3 sshexec.py -c \"ls -l\" -f nodes.csv -p /root/myfile.txt（-p 选填）\n"
-                    "  执行脚本: python3 sshexec.py -s script.sh -f nodes.csv -p /root/myfile.txt（-p 选填）\n"
-                    "  下载文件: python3 sshexec.py -g \"/path/to/remote\" -f nodes.csv\n"
-                    "  打包日志: python3 sshexec.py -z",
+                    "  命令模式: python3 sshexec.py -c \"ls -l\" -f nodes.csv\n"
+                    "  脚本模式: python3 sshexec.py -s script.sh -f nodes.csv\n"
+                    "  上传模式: python3 sshexec.py -u /local/path -p /remote/path -f nodes.csv \n"
+                    "  下载模式: python3 sshexec.py -d /remote/path -p /local/path -f nodes.csv\n"
+                    "  打包模式: python3 sshexec.py -z\n",
         formatter_class=argparse.RawTextHelpFormatter,
-        usage=f"\npython3 {config.TOOL_NAME}.py  ( -c | -s | -g | -z )  ( -f ) [其他可选参数]\n"
+        usage=f"\npython3 sshexec.py  ( -c | -s | -u | -d | -z )  ( -f ) ( -p ) [其他可选参数]\n"
     )
     try:
         parser.add_argument('-c', metavar='command', help='（命令模式）          远程执行命令')
         parser.add_argument('-s', metavar='script', help='（脚本模式）          远程执行脚本')
-        parser.add_argument('-u', metavar='upload', help=' （上传模式）          本地上传文件或目录路径（绝对路径）')
+        parser.add_argument('-u', metavar='upload', help=' （上传模式）          本地上传文件或目录路径')
         parser.add_argument('-d', metavar='download', help=' （下载模式）          远程下载文件或目录路径（绝对路径）')
         parser.add_argument('-z', action='store_true', help='            （打包模式）           打包最新日志到当前路径，注意：打包前会删除当前旧打包文件')
-        parser.add_argument('-f', metavar='file', help='                      节点信息的 CSV 文件 （ -c 或 -s 或 -u 或 -d 时必填）')
+        parser.add_argument('-f', metavar='csv_file', help='                      节点信息的 CSV 文件 （ -c 或 -s 或 -u 或 -d 时必填）')
         parser.add_argument('-p', metavar='path', help='                          上传文件或目录的路径、下载文件存放的目录路径（ -u 或 -d 时必填）')
         parser.add_argument('-m', metavar='mode', choices=['direct', 'sudo'],default=config.DEFAULT_SUDO_MODE,  help=f'     [默认值: {config.DEFAULT_SUDO_MODE if config.DEFAULT_SUDO_MODE else "direct"}]       执行命令或脚本的权限模式 ，“direct” 为普通执行，“sudo” 为以 sudo 权限执行 （ -c 或 -s 专用，可选填）')
-        parser.add_argument('-t', metavar='timeout',default=config.DEFAULT_TIMEOUT, help=f'     [默认值: {config.DEFAULT_TIMEOUT if config.DEFAULT_TIMEOUT else "10-30"}]   设置超时时间（秒），格式：连接超时-执行超时')
+        parser.add_argument('-t', metavar='execute_timeout',type=int, help=f'     [默认值: 命令模式默认{config.DEFAULT_TIMEOUT_EXCUTE if config.DEFAULT_TIMEOUT_EXCUTE else "60"}秒；传输传输模式默认{config.DEFAULT_TIMEOUT_TRANSFER if config.DEFAULT_TIMEOUT_TRANSFER else "300"}秒]   设置超时时间（秒）')
         parser.add_argument('-n', metavar='number', type=int, default=0, help='                 工作线程数，默认使用最大并发线程数执行，其他值为指定并发线程数 （ -c 或 -s 专用，可选填）') 
         parser.add_argument('-e', metavar='env', default="", type=str, help=f'             环境变量，默认为空，可在配置文件进行配置 （ -c 或 -s 专用，可选填）') 
+        parser.add_argument('-k', metavar='key',type=str, help=f'     [默认值:家目录私钥]  秘钥登陆：使用秘钥登录，将应用到所有链接，可指定秘钥文件路径')
+        parser.add_argument('--conntime', metavar='connect_timeout',type=int, default=config.DEFAULT_TIMEOUT_CONNECT, help=f'     [默认值: {config.DEFAULT_TIMEOUT_CONNECT if config.DEFAULT_TIMEOUT_CONNECT else "10"}]秒   设置超时时间（秒）')
         parser.add_argument('--disinteractive', action='store_true', help='                                取消高危命令告警和配置信息的交互确认，直接执行，默认需要交互确认')
     except Exception as e:
         print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:parse_args]{config.COLOR_RESET} 参数初始化失败: {str(e)}", file=sys.stderr)
@@ -55,20 +58,26 @@ def parse_args():
 
     args = parser.parse_args()
 
+    # 根据模式设置超时时间
+    if (args.c or args.s) and args.t is None:
+        args.t = config.DEFAULT_TIMEOUT_EXCUTE
+    elif (args.u or args.d) and args.t is None:
+        args.t = config.DEFAULT_TIMEOUT_TRANSFER
+
     # 自动去除环境变量中的'export '，规范args.e的值
     if args.e and args.e.startswith("export "):
         args.e = args.e[len("export "):]
         print(f"环境变量不需要输入'export ' , 已自动为您去除")
 
-    # 输入的参数合规性检查
-    try:
-        check.check_arguments(args)
-    except Exception as e:
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:parse_args]{config.COLOR_RESET} 输入的参数合规性检查失败: {str(e)}", file=sys.stderr)
-        sys.exit(1)
-
-    if config.DEBUG:
-        print(f"{config.COLOR_CYAN}[DEBUG]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:parse_args]{config.COLOR_RESET} 参数解析成功，输入的参数信息: {args}")
+    # Windows路径兼容处理
+    if args.s:
+        args.s = args.s.replace("\\", "/")
+    if args.f:
+        args.f = args.f.replace("\\", "/")
+    if args.u:
+        args.u = args.u.replace("\\", "/")
+    if args.p:
+        args.p = args.p.replace("\\", "/")
 
     return args
 
@@ -118,11 +127,8 @@ def read_nodes_infos(csv_path: str) -> List[Dict[str, str]]:
                 if not row or (row[0].startswith('#') and row[0].strip() != ''):
                     continue
                 csv_infos.append(row)
-    except FileNotFoundError:
-        print(f"错误：文件 '{csv_path}' 未找到")
-        exit(1)
     except Exception as e:
-        print(f"读取文件时发生错误: {e}")
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:read_nodes_infos]{config.COLOR_RESET} 读取文件时发生错误: {e}")
         exit(1)
     
     # 检查表头

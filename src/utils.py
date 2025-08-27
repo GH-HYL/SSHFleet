@@ -43,13 +43,16 @@ def arguments_confirm( args, nodes ):
         # 检测并移除命令的边界符号
         remove_symbol, args.c = remove_cmd_fist_last_same_symbol(args.c)
 
+    # 未输入并发数，默认使用nodes数量进行并发
+    args.n = len(nodes) if args.n == 0 else args.n
+
     # 非交互模式
     if args.disinteractive:
         print(f"{config.COLOR_YELLOW} [非交互模式] 跳过执行参数确认环节，直接执行{config.COLOR_RESET}\n")
         return
 
     # 构建标题横幅
-    title = f"           {config.TOOL_NAME} - 执行参数确认           "
+    title = f"           SSHExec - 执行参数确认           "
     border = "═" * (len(title) + 10)
     
     print(f"\n{config.COLOR_CYAN}╔{border}╗{config.COLOR_RESET}")
@@ -60,9 +63,10 @@ def arguments_confirm( args, nodes ):
     info_table = []
     
     # 2. 填充参数信息
+    info_table.append(("权限类型", args.m))
     if args.c:
         if remove_symbol:
-            print(f"{config.COLOR_YELLOW}▶ 重要提示      : {config.COLOR_RESET}系统检测并移除了命令的边界符号 [ {config.COLOR_RED}{remove_symbol}{config.COLOR_RESET} ] \n")
+            print(f"{config.COLOR_YELLOW}▶ 重要提示: {config.COLOR_RESET}系统检测并移除了命令的边界符号 [ {config.COLOR_RED}{remove_symbol}{config.COLOR_RESET} ] \n")
         info_table.append(("执行模式", "命令模式"))
         info_table.append(("执行命令", args.c))
         info_table.append(("", ""))
@@ -85,19 +89,19 @@ def arguments_confirm( args, nodes ):
         info_table.append(("", ""))
 
     info_table.append(("CSV文件路径", args.f))
-    info_table.append(("权限模式", args.m))
-    info_table.append(("", ""))
-    info_table.append(("目标节点数", len(nodes)))
+    info_table.append(("节点数量", len(nodes)))
     if args.c or args.s:
-        info_table.append(("并发线程数", len(nodes) if args.n == 0 else args.n))
+        info_table.append(("并发数值", args.n))
         info_table.append(("", ""))
 
     # 3. 超时设置
+    if args.conntime:
+        info_table.append(("连接超时", f"{args.conntime}s"))
     if args.t:
-        timeouts = args.t.split('-')
-        timeout_info = f"连接超时: {timeouts[0]}s, 执行超时: {timeouts[1]}s"
-        info_table.append(("超时设置", timeout_info))
-        
+        if args.c or args.s:
+            info_table.append(("执行超时", f"{args.t}s"))
+        if args.u or args.d:
+            info_table.append(("传输超时", f"{args.t}s"))
     # 打印信息表格
     max_label_len = max(len(label) for label, _ in info_table if label)  # 基础字符长度
 
@@ -114,7 +118,7 @@ def arguments_confirm( args, nodes ):
             padding = max_label_len - len(label) + (real_width - len(label)) - 1
             
             display_label = label + ' ' * padding
-            print(f"{config.COLOR_GREEN}▶ {display_label}: {config.COLOR_RESET}{config.COLOR_BLUE}{value}{config.COLOR_RESET}")
+            print(f"{config.COLOR_GREEN}▶ {display_label}-→   {config.COLOR_RESET}{config.COLOR_BLUE}{value}{config.COLOR_RESET}")
 
     # 4. 显示-p参数内容 (如果有)
     if args.u:

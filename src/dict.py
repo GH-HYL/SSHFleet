@@ -3,8 +3,8 @@
 
 # 错误分类的字典 - 多个关键词到中文分类的映射
 ERROR_CATEGORIES = {
-    "连接拒绝": ["connection refused", "connection reset", "refused", "connect refused", "拒绝连接", "连接被拒绝", "conn refused", "reset by peer"],
-    "认证失败": ["authentication failed", "password not accepted", "permission denied", "access denied", "认证失败", "密码错误", "身份验证失败", "auth failed"],
+    "拒绝网络连接": ["connection refused", "connection reset", "refused", "connect refused", "拒绝连接", "连接被拒绝", "拒绝网络连接", "conn refused", "reset by peer"],
+    "身份验证失败": ["authentication failed", "password not accepted", "permission denied", "access denied", "认证失败", "密码错误", "身份验证失败", "auth failed"],
     "连接超时": ["timeout", "timed out", "time out", "连接超时", "connect timeout", "connection timeout", "timed out waiting"],
     "网络不可达": ["no route to host", "network is unreachable", "host is unreachable", "network unreachable", "目标主机不可达", "无法访问目标主机", "无路由到主机"],
     "DNS解析失败": ["name or service not known", "cannot resolve hostname", "dns resolution failed", "unknown host", "hostname not found", "DNS解析错误", "域名解析失败", "无法解析主机名"],

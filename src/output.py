@@ -46,6 +46,7 @@ def format_terminal_output(result: Dict) -> str:
         lines.append(f"【{ip}】 连接: 异常")
         lines.append(f"【{ip}】 异常原因: {connect_str}")
         lines.append(f"【{ip}】 结果分类: {result_category}")
+        lines.append(f"{'=' * 50}")
         # 如果连接失败，直接返回
         return "\n".join(lines)
 
@@ -106,7 +107,6 @@ def debug_print_dict_list(final_results: list[dict], log_dir: str):
         return
     
     # 生成输出路径
-    # output_dir = log_dir+"/debug"
     output_dir = log_dir
     os.makedirs(output_dir, exist_ok=True)
     

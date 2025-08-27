@@ -190,14 +190,11 @@ async def create_asyncio_task(
         exec_timeout: 执行超时时间
         env: 环境变量
         use_sudo: 是否使用sudo
-        max_concurrency: 最大并发数，0表示无限制
+        max_concurrency: 最大并发数
         
     Returns:
         List[Dict]: 所有节点的执行结果列表
     """
-    # 如果没有指定最大并发数，则使用节点数量
-    if max_concurrency == 0:
-        max_concurrency = len(runners)
 
     # 使用信号量控制并发
     semaphore = asyncio.Semaphore(max_concurrency)
@@ -281,9 +278,8 @@ async def asyncssh_executor_manager(args, runners: List[Dict[str, str]], log_dir
         use_sudo = False
 
     # 解析超时参数
-    timeout_parts = args.t.split('-')
-    connect_timeout = int(timeout_parts[0])
-    exec_timeout = int(timeout_parts[1])
+    connect_timeout = args.conntime
+    exec_timeout = args.t
     
     # 确定要执行的命令
     if args.c:

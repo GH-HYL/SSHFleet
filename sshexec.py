@@ -29,17 +29,38 @@ import src.config as config
 def main():
     '''主程序入口'''
 
+    # 检查颜色配置是否安全配置
+    try:
+        check.check_color_configs()
+    except Exception as e:
+        print(f"\033[31m[ERROR]\033[0m\033[33m[function:check.check_color_configs]\033[0m 检查颜色配置是否安全配置失败: {str(e)}", file=sys.stderr)
+        sys.exit(1)
+
+    # 执行配置文件检查
+    try:
+        check.check_configs()
+    except Exception as e:
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_configs]{config.COLOR_RESET} 配置文件检查失败: {str(e)}", file=sys.stderr)
+        sys.exit(1)
+
     # 检查代码文件是否都存在
     # check.check_files_exist()
 
     # 检查config文件内容是否齐全
     # check.check_config()
 
-    # 执行解析命令行参数
+    # 参数解析
     try:
         args = core.parse_args()
     except Exception as e:
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:core.parse_args]{config.COLOR_RESET} 解析命令行参数失败: {str(e)}", file=sys.stderr) 
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:core.parse_args]{config.COLOR_RESET} 解析参数失败: {str(e)}", file=sys.stderr) 
+        sys.exit(1)
+
+    # 参数合规性检查
+    try:
+        check.check_arguments(args)
+    except Exception as e:
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:parse_args]{config.COLOR_RESET} 输入的参数合规性检查失败: {str(e)}", file=sys.stderr)
         sys.exit(1)
 
     # 执行打包历史记录
