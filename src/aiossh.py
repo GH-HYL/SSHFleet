@@ -23,13 +23,12 @@
 #     └── Result Consumer
 
 # 系统或第三方模块
+import os
 import asyncio
 import asyncssh
 import threading
 import queue
-import os
 import signal
-import shlex
 from datetime import datetime
 from typing import Dict, List, Optional
 
@@ -342,3 +341,7 @@ async def asyncssh_executor_manager(args, runners: List[Dict[str, str]], log_dir
 
     return final_results
 
+def execute_asyncssh(args, nodesinfos, log_dir):
+    # 将asyncio模块加载到确认执行后，优化main文件启动速度
+        final_results = asyncio.run(asyncssh_executor_manager(args, nodesinfos, log_dir))
+        return final_results

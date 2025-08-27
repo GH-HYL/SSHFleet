@@ -17,19 +17,13 @@
 #     └── rules.py              # 警告规则文件
 
 # 系统或第三方模块
-import asyncio
 import sys
-from datetime import datetime
 
 # 自定义模块
-
 import src.utils as utils
-
 import src.check as check
 import src.core as core
 import src.config as config
-import src.aiossh as aiossh
-import src.output as output
 
 
 def main():
@@ -84,14 +78,19 @@ def main():
         print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:utils.create_log_dir]{config.COLOR_RESET} 生成日志目录失败: {str(e)}", file=sys.stderr)
         sys.exit(1)
 
-    # 运行异步远程执行主执行器
-    final_results = asyncio.run(aiossh.asyncssh_executor_manager(args, nodesinfos, log_dir))
+    if args.c or args.s:
+        import src.aiossh as aiossh
+        # 运行asyncssh主执行器
+        final_results = aiossh.execute_asyncssh(args, nodesinfos, log_dir)
 
-    if True:
-        print(final_results)
-
-    # debug信息：输出results字典列表到xlsx文件
+    if args.u or args.d:
+        # 运行传输文件主执行器
+        import src.transfer as transfer
+        final_results = transfer.execute_transfer(nodesinfos, args)
+    
     try:
+        import src.output as output
+        # debug信息：输出results字典列表到xlsx文件
         output.debug_print_dict_list(final_results, log_dir)
     except Exception as e:
         print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:output.debug_print_dict_list]{config.COLOR_RESET} 调试打印字典列表失败: {str(e)}", file=sys.stderr)

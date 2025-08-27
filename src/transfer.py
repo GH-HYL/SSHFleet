@@ -4,10 +4,9 @@ import subprocess
 import signal
 from datetime import datetime
 from tqdm import tqdm
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any
 from fabric import Connection, Config
 from invoke.exceptions import UnexpectedExit
-from paramiko.ssh_exception import SSHException
 
 # 全局变量用于跟踪是否被中断
 interrupted = False
@@ -539,9 +538,12 @@ def download_file_or_dir(node_info: Dict[str, Any], args: Any,
     
     return result
 
-def execute_transfer(nodesinfos: List[Dict[str, Any]], args: Any, use_sudo: bool = False) -> List[Dict[str, Any]]:
+def execute_transfer(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[str, Any]]:
     """主执行函数"""
     register_interrupt_handler()
+    
+    # 是否用sudo
+    use_sudo = True if args.m == "sudo" else False
     
     # 检查是否安装了rsync
     use_rsync = check_rsync_available()
@@ -570,34 +572,5 @@ def execute_transfer(nodesinfos: List[Dict[str, Any]], args: Any, use_sudo: bool
                 node_pbar.set_postfix(ip=node_info["ip"], status="错误")
                 continue
     
+    
     return results
-
-def __init__():
-    """初始化函数"""
-    from src.core import parse_args
-    args = parse_args()
-
-    args.u = "D:/Desktop/python/sshexec_async/test.txt"
-    args.p = "/tmp/"
-    args.t = 10
-
-    nodesinfos = [
-        {
-            "ip": "192.168.31.230",
-            "port": 10022,
-            "user": "root",
-            "password": "Dm3r*ysy4g"
-        },
-        {
-            "ip": "192.168.31.230",
-            "port": 10022,
-            "user": "jx_zyc",
-            "password": "Dm3r*ysy4g"
-        }
-    ]
-
-    results = execute_transfer(nodesinfos, args, use_sudo=True)
-    print(results)
-
-if __name__ == "__main__":
-    __init__()

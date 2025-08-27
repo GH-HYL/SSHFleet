@@ -5,17 +5,12 @@
 import os
 import re
 import sys
-import zipfile
-import tarfile
-import shlex
+
 from datetime import datetime
 from pathlib import Path
-from typing import Dict
-from functools import wraps
 
 # 自定义模块
 import src.config as config
-import src.dict as dict
 
 def func_time_cost(func):
     """
@@ -25,21 +20,28 @@ def func_time_cost(func):
     Returns:
         wrapper: 包装后的函数
     """
+    from functools import wraps
+    
     @wraps(func)
     def wrapper(*args, **kwargs):
         start_time = datetime.now()
         result = func(*args, **kwargs)
         end_time = datetime.now()
-        print(f"{config.COLOR_GREEN}[DEBUG]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:{func.__name__}]{config.COLOR_RESET} 执行耗时: {end_time - start_time}")
+        # 计算耗时
+        cost_time = end_time - start_time
+        # 转换为毫秒
+        cost_time_ms = cost_time.total_seconds() * 1000
+        print(f"{config.COLOR_GREEN}[DEBUG]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:{func.__name__}]{config.COLOR_RESET} 执行耗时: {cost_time_ms:.2f}ms.")
         return result
     return wrapper
 
-@func_time_cost
+
 def arguments_confirm( args, nodes ):
     """输出显示参数信息并确认执行"""
 
-    # 检测并移除命令的边界符号
-    remove_symbol, args.c = remove_cmd_fist_last_same_symbol(args.c)
+    if args.c:
+        # 检测并移除命令的边界符号
+        remove_symbol, args.c = remove_cmd_fist_last_same_symbol(args.c)
 
     # 非交互模式
     if args.disinteractive:
@@ -115,16 +117,16 @@ def arguments_confirm( args, nodes ):
             print(f"{config.COLOR_GREEN}▶ {display_label}: {config.COLOR_RESET}{config.COLOR_BLUE}{value}{config.COLOR_RESET}")
 
     # 4. 显示-p参数内容 (如果有)
-    if args.p and args.d is None:
-        print(f"\n{config.COLOR_YELLOW}📁 附加文件/目录内容 (-p 参数):{config.COLOR_RESET}")
+    if args.u:
+        print(f"\n{config.COLOR_YELLOW}📁 上传文件/目录内容 (-u 参数):{config.COLOR_RESET}")
         try:
-            p_path = Path(args.p)
-            if p_path.is_file():
-                print(f"└── {p_path.name} (文件)")
-            elif p_path.is_dir():
-                print(f"└── {p_path.name}/")
-                for i, item in enumerate(p_path.iterdir()):
-                    prefix = "    ├──" if i < len(list(p_path.iterdir()))-1 else "    └──"
+            u_path = Path(args.u)
+            if u_path.is_file():
+                print(f"└── {u_path.name} (文件)")
+            elif u_path.is_dir():
+                print(f"└── {u_path.name}/")
+                for i, item in enumerate(u_path.iterdir()):
+                    prefix = "    ├──" if i < len(list(u_path.iterdir()))-1 else "    └──"
                     if item.is_dir():
                         print(f"{prefix} {item.name}/")
                     else:
@@ -158,7 +160,7 @@ def get_user_confirmation(prompt, yorn=False):
         print(f"\n{config.COLOR_YELLOW}输入结束，操作已取消{config.COLOR_RESET}")
         sys.exit(1)
 
-@func_time_cost
+
 def zip_latest_history(args):
     '''打包最新的历史记录日志文件为 ZIP 或 TAR 格式'''
 
@@ -212,6 +214,7 @@ def zip_latest_history(args):
     # 尝试使用 ZIP 打包
     if not success:
         try:
+            import zipfile
             with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_STORED) as zipf:
                 source_dir = os.path.join(history_dir, latest_log_dir)
                 for root, _, files in os.walk(source_dir):
@@ -227,6 +230,7 @@ def zip_latest_history(args):
     # 如果 ZIP 打包失败，尝试使用 TAR 打包
     if not success:
         try:
+            import tarfile
             source_dir = os.path.join(history_dir, latest_log_dir)
             with tarfile.open(tar_path, "w") as tar:
                 tar.add(source_dir, arcname=os.path.basename(source_dir))
@@ -298,6 +302,7 @@ def create_latest_log_symlink():
 
 def async_classify_error(error_text: str) -> str:
     """根据连接时的错误文本内容进行分类"""
+    import src.dict as dict
     
     # 转换为小写进行匹配
     error_lower = error_text.lower()
@@ -311,7 +316,7 @@ def async_classify_error(error_text: str) -> str:
 
     return "未知连接错误"
 
-@func_time_cost
+
 def create_log_dir(args) -> str:
     """创建日志目录"""
     
@@ -353,20 +358,16 @@ def add_env_sudo_to_commands(args) -> str:
     Returns:
         str: 组合后的完整命令字符串
     """
-    # 获取参数
-    command = args.c
-    mode = args.m
-    env_vars = args.e
+    import shlex
     
     # 安全处理命令字符串
-    safe_command = shlex.quote(command)
+    safe_command = shlex.quote(args.c)
     
     # 检查是否需要sudo
-    use_sudo = 'sudo' in str(mode).lower()
-    sudo_prefix = 'sudo ' if use_sudo else ''
+    sudo_prefix = 'sudo ' if args.m == "sudo" else ''
     
     # 构建环境变量部分
-    env_prefix = f"{env_vars} " if env_vars else ''
+    env_prefix = f"{args.e} " if args.e else ''
     
     # 组合完整命令
     full_command = f"{env_prefix}{sudo_prefix}bash -c {safe_command}"

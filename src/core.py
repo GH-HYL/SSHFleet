@@ -2,14 +2,9 @@
 # SSHexec 核心文件
 
 # 系统或第三方模块
-from doctest import debug
 import sys
-import csv
-import getpass
-import csv
 import re
 import base64
-import getpass
 import argparse
 from typing import List, Dict
 
@@ -18,7 +13,8 @@ import src.config as config
 import src.utils as utils
 import src.check as check
 
-@utils.func_time_cost
+
+
 def parse_args():
     '''参数解析函数'''
     
@@ -76,7 +72,7 @@ def parse_args():
 
     return args
 
-@utils.func_time_cost
+
 def read_nodes_infos(csv_path: str) -> List[Dict[str, str]]:
     """
     从CSV文件中读取节点信息，并进行数据验证和处理。
@@ -114,6 +110,7 @@ def read_nodes_infos(csv_path: str) -> List[Dict[str, str]]:
     
     # 读取CSV文件
     try:
+        import csv
         with open(csv_path, 'r', encoding='utf-8') as file:
             reader = csv.reader(file)
             for row in reader:
@@ -233,6 +230,8 @@ def read_nodes_infos(csv_path: str) -> List[Dict[str, str]]:
         elif password_use_input:  # 使用之前用户输入的值
             password = password_input_value
         else:  # 请求用户输入新值
+            # 输出信息时才导入getpass模块，优化不必要的模块导入
+            import getpass
             while True:
                 try:
                     input_password = getpass.getpass(f"行 {idx} (IP: {ip if ip else '空值'}): 密码为空，请输入密码: ")

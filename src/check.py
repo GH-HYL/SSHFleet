@@ -13,7 +13,7 @@ import src.utils as utils
 import src.dict as dict
 import src.config as config
 
-@utils.func_time_cost
+
 def check_all(args):
 
     # 执行配置文件检查
@@ -68,19 +68,23 @@ def check_arguments(args):
 
     # 检查 -p 参数
     if args.p:
-        if args.u:
-            # 上传模式：检查本地文件/目录是否存在
-            if not os.path.exists(args.p):
-                print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -p 参数指定的上传文件或目录不存在：{args.p}", file=sys.stderr)
-                sys.exit(1)
-        elif args.d:
-            # 下载模式：检查是否为远程绝对路径
-            if not args.p.startswith('/'):
-                print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -p 参数指定的下载文件目录必须是远程绝对路径，当前值：{args.p}", file=sys.stderr)
+        if args.d:
+            # 下载模式：检查本路路径是否是文件夹
+            if not os.path.isdir(args.p):
+                print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -p 参数指定的下载文件目录必须是本地文件夹路径，当前值：{args.p}", file=sys.stderr)
                 sys.exit(1)
         elif args.c or args.s:
             # -p 不能与 -c 或 -s 同时使用
             print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -p 参数不能搭配 -c 或 -s 使用，请单独使用 -u 参数指定上传文件或目录后再使用 -c 或 -s", file=sys.stderr)
+            sys.exit(1)
+
+    # 检查 -u 参数
+    if args.u:
+        if not args.p:
+            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -u 参数必须搭配 -p 参数使用", file=sys.stderr)
+            sys.exit(1)
+        if not os.path.exists(args.u) :
+            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -u 参数指定的上传文件或目录不存在：{args.u}", file=sys.stderr)
             sys.exit(1)
 
     # 检查 -d 参数
