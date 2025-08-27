@@ -4,7 +4,11 @@
 4.上传下载 能生效sudo吗
 5.ssh支持秘钥连接
 6.args u  p 如果有数值要处理这个\
+7进度更新不一致：​​
+rsync 使用百分比更新进度（0-100）
 
+SFTP 使用字节数更新进度
+这可能导致进度条显示不一致，但你已经通过 execute_transfer中的 total=100 if use_rsync else total_size做了区分
 
 
 

@@ -3,10 +3,14 @@ import re
 import subprocess
 import signal
 from datetime import datetime
-from tqdm import tqdm
 from typing import List, Dict, Any
 from fabric import Connection, Config
 from invoke.exceptions import UnexpectedExit
+from posixpath import join as posix_join
+from rich.progress import Progress, BarColumn, TextColumn, TimeRemainingColumn, TransferSpeedColumn
+from rich.live import Live
+from rich.layout import Layout
+from rich.console import Console
 
 # 全局变量用于跟踪是否被中断
 interrupted = False
@@ -29,20 +33,6 @@ def check_rsync_available() -> bool:
     except (subprocess.CalledProcessError, FileNotFoundError):
         return False
 
-def create_progress_bar(desc: str, total: int, position: int) -> tqdm:
-    """创建进度条"""
-    return tqdm(
-        total=total,
-        desc=desc,
-        position=position,
-        unit="B",
-        unit_scale=True,
-        unit_divisor=1024,
-        leave=True,
-        colour='green',
-        bar_format="{l_bar}{bar}| {n_fmt}/{total_fmt} [{elapsed}<{remaining}] {desc}"
-    )
-
 def check_remote_rsync(conn: Connection) -> bool:
     """检查远程主机是否有rsync工具"""
     try:
@@ -63,8 +53,16 @@ def check_disk_space(conn: Connection, path: str) -> int:
 
 def check_path_writable(conn: Connection, path: str, use_sudo: bool = False) -> bool:
     """检查远程路径是否可写"""
+
     test_file = f"{path}/.write_test_{os.urandom(4).hex()}"
     try:
+        # 先尝试删除测试文件（如果存在）
+        if use_sudo:
+            conn.sudo(f"rm -f {test_file}", hide=True)
+        else:
+            conn.run(f"rm -f {test_file}", hide=True)
+        
+        # 然后进行测试
         if use_sudo:
             conn.sudo(f"touch {test_file}", hide=True)
             conn.sudo(f"rm -f {test_file}", hide=True)
@@ -89,14 +87,28 @@ def calculate_local_size(path: str) -> int:
         return total
     return 0
 
-def rsync_upload(local_path: str, remote_path: str, node_info: Dict[str, Any], progress_bar: tqdm, result: Dict[str, Any], use_sudo: bool = False) -> None:
+
+def remote_path_exists(conn, path, use_sudo):
+    cmd = f"test -e {path} && echo exists || echo not_exists"
+    try:
+        result = conn.sudo(cmd, hide=True) if use_sudo else conn.run(cmd, hide=True)
+        return "exists" in result.stdout
+    except UnexpectedExit:
+        return False
+
+def rsync_upload(local_path: str, remote_path: str, node_info: Dict[str, Any], 
+                progress: Progress, task_id: int, result: Dict[str, Any], use_sudo: bool = False) -> None:
     """使用rsync上传文件"""
     user_host = f"{node_info['user']}@{node_info['ip']}"
     port = node_info['port']
     
-
-    # 没有传输密码！！！！！！！！！！！！！！！！！！！！！！！！！！！！！！！！！！！！！！！！！！！！！！！！
     rsync_path = "sudo rsync" if use_sudo else "rsync"
+    
+    # 处理文件夹上传的路径
+    if os.path.isdir(local_path):
+        basename = os.path.basename(local_path.rstrip('/'))
+        remote_path = posix_join(remote_path.rstrip('/'), basename)
+    
     
     cmd = [
         "rsync",
@@ -127,7 +139,7 @@ def rsync_upload(local_path: str, remote_path: str, node_info: Dict[str, Any], p
             match = re.search(r'(\d+)%', line)
             if match:
                 percent = int(match.group(1))
-                progress_bar.update(percent - progress_bar.n)
+                progress.update(task_id, advance=percent - progress.tasks[task_id].completed)
         except (ValueError, IndexError):
             stdout_match_error.append(f"标准输出匹配传输进度失败: {line}")
 
@@ -142,7 +154,7 @@ def rsync_upload(local_path: str, remote_path: str, node_info: Dict[str, Any], p
         raise Exception(f"rsync上传失败: {result['transfer_stderr']}")
 
 def rsync_download(remote_path: str, local_path: str, node_info: Dict[str, Any], 
-                  progress_bar: tqdm, result: Dict[str, Any], use_sudo: bool = False) -> None:
+                  progress: Progress, task_id: int, result: Dict[str, Any], use_sudo: bool = False) -> None:
     """使用rsync下载文件"""
     user_host = f"{node_info['user']}@{node_info['ip']}"
     port = node_info['port']
@@ -182,7 +194,7 @@ def rsync_download(remote_path: str, local_path: str, node_info: Dict[str, Any],
         if line.strip() and line.endswith('%'):
             try:
                 percent = int(line.split()[-1].replace('%', ''))
-                progress_bar.update(percent - progress_bar.n)
+                progress.update(task_id, advance=percent - progress.tasks[task_id].completed)
             except:
                 stdout_match_error.append(f"标准输出匹配传输进度失败: {line}")
 
@@ -197,26 +209,46 @@ def rsync_download(remote_path: str, local_path: str, node_info: Dict[str, Any],
         raise Exception(f"rsync下载失败: {result['transfer_stderr']}")
 
 def sftp_upload_with_sudo(conn: Connection, local_path: str, remote_path: str, 
-                         progress_bar: tqdm, size: int) -> None:
+                         progress: Progress, task_id: int, size: int) -> None:
     """使用SFTP上传文件并通过sudo移动到目标位置"""
     home_dir = conn.run("echo $HOME", hide=True).stdout.strip()
     tmp_dir = f"{home_dir}/.sshexec/upload_tmp/{os.urandom(4).hex()}"
     
     try:
-        # 创建临时目录
+        # 创建临时目录结构
         conn.run(f"mkdir -p {tmp_dir}", hide=True)
+        
+        basename = os.path.basename(local_path.rstrip('/'))
+        final_remote_path = posix_join(remote_path.rstrip('/'), basename) if os.path.isdir(local_path) else remote_path
         
         # 上传到临时目录
         with conn.sftp() as sftp:
             if os.path.isdir(local_path):
+                # 处理文件夹上传
+                tmp_target = f"{tmp_dir}/{basename}"
+                conn.run(f"mkdir -p {tmp_target}", hide=True)
+                
                 for root, dirs, files in os.walk(local_path):
-                    remote_dir = root.replace(local_path, tmp_dir).replace('\\', '/')
-                    sftp.mkdir(remote_dir)
+                    for dir_name in dirs:
+                        remote_dir = os.path.join(root, dir_name).replace(local_path, tmp_target).replace('\\', '/')
+                        try:
+                            sftp.mkdir(remote_dir)
+                        except IOError as e:
+                            if "File exists" not in str(e):
+                                raise
                     
                     for file in files:
                         local_file = os.path.join(root, file)
-                        remote_file = os.path.join(remote_dir, file).replace('\\', '/')
+                        remote_file = os.path.join(root, file).replace(local_path, tmp_target).replace('\\', '/')
                         
+                        
+                        if os.path.islink(local_file):
+                            link_target = os.readlink(local_file)
+                            sftp.symlink(link_target, remote_file)
+                            progress.update(task_id, advance=1)
+                            continue
+                        
+                        file_size = os.path.getsize(local_file)
                         with open(local_file, 'rb') as f:
                             with sftp.file(remote_file, 'wb') as remote_f:
                                 while True:
@@ -226,8 +258,9 @@ def sftp_upload_with_sudo(conn: Connection, local_path: str, remote_path: str,
                                     if not data:
                                         break
                                     remote_f.write(data)
-                                    progress_bar.update(len(data))
+                                    progress.update(task_id, advance=len(data))
             else:
+                # 处理单个文件上传
                 remote_file = f"{tmp_dir}/{os.path.basename(local_path)}"
                 with open(local_path, 'rb') as f:
                     with sftp.file(remote_file, 'wb') as remote_f:
@@ -238,32 +271,50 @@ def sftp_upload_with_sudo(conn: Connection, local_path: str, remote_path: str,
                             if not data:
                                 break
                             remote_f.write(data)
-                            progress_bar.update(len(data))
+                            progress.update(task_id, advance=len(data))
         
         # 使用sudo移动到目标位置
-        conn.sudo(f"mkdir -p {remote_path}", hide=True)
-        conn.sudo(f"mv {tmp_dir}/* {remote_path}/", hide=True)
+        if os.path.isdir(local_path):
+            # 确保目标目录存在
+            conn.sudo(f"mkdir -p {remote_path}/{basename}", hide=True)
+            # 移动文件夹内容而不是整个文件夹
+            conn.sudo(f"cp -r {tmp_dir}/{basename}/* {remote_path}/{basename}/", hide=True)
+        else:
+            conn.sudo(f"mkdir -p {remote_path}", hide=True)
+            conn.sudo(f"mv {tmp_dir}/* {remote_path}/", hide=True)
         
     finally:
         # 清理临时目录
-        conn.run(f"rm -rf {tmp_dir}", hide=True)
+        cleanup_result = conn.run(f"rm -rf {tmp_dir}", hide=True, warn=True)
+        if cleanup_result.failed:
+            print(f"警告: 传输预检查的目标是否可写入的临时目录清理失败: {cleanup_result.stderr}")
 
 def sftp_upload_without_sudo(conn: Connection, local_path: str, remote_path: str, 
-                            progress_bar: tqdm, size: int) -> None:
+                           progress: Progress, task_id: int, size: int) -> None:
     """使用SFTP直接上传文件到目标位置"""
     with conn.sftp() as sftp:
         if os.path.isdir(local_path):
+            # 处理文件夹上传
+            basename = os.path.basename(local_path.rstrip('/'))
+            remote_path = posix_join(remote_path.rstrip('/'), basename)
+            
             for root, dirs, files in os.walk(local_path):
-                remote_dir = root.replace(local_path, remote_path).replace('\\', '/')
-                try:
+                for dir_name in dirs:
+                    remote_dir = os.path.join(root, dir_name).replace(local_path, remote_path).replace('\\', '/')
                     sftp.mkdir(remote_dir)
-                except IOError:
-                    pass
                 
                 for file in files:
                     local_file = os.path.join(root, file)
-                    remote_file = os.path.join(remote_dir, file).replace('\\', '/')
+                    remote_file = os.path.join(root, file).replace(local_path, remote_path).replace('\\', '/')
                     
+                        
+                    if os.path.islink(local_file):  # 新增符号链接检查
+                        link_target = os.readlink(local_file)
+                        sftp.symlink(link_target, remote_file)
+                        progress.update(task_id, advance=1)
+                        continue
+                    
+                    file_size = os.path.getsize(local_file)
                     with open(local_file, 'rb') as f:
                         with sftp.file(remote_file, 'wb') as remote_f:
                             while True:
@@ -273,9 +324,11 @@ def sftp_upload_without_sudo(conn: Connection, local_path: str, remote_path: str
                                 if not data:
                                     break
                                 remote_f.write(data)
-                                progress_bar.update(len(data))
+                                progress.update(task_id, advance=len(data))
         else:
-            remote_file = f"{remote_path}/{os.path.basename(local_path)}"
+            # 处理单个文件上传
+            file_size = os.path.getsize(local_path)
+            remote_file = f"{remote_path.rstrip('/')}/{os.path.basename(local_path)}"
             with open(local_path, 'rb') as f:
                 with sftp.file(remote_file, 'wb') as remote_f:
                     while True:
@@ -285,10 +338,10 @@ def sftp_upload_without_sudo(conn: Connection, local_path: str, remote_path: str
                         if not data:
                             break
                         remote_f.write(data)
-                        progress_bar.update(len(data))
+                        progress.update(task_id, advance=len(data))
 
 def sftp_download(conn: Connection, remote_path: str, local_path: str, 
-                 progress_bar: tqdm, size: int) -> None:
+                 progress: Progress, task_id: int, size: int) -> None:
     """使用SFTP下载文件"""
     base_name = os.path.basename(remote_path.rstrip('/'))
     renamed_local_path = f"{base_name}_{conn.host}"
@@ -302,8 +355,10 @@ def sftp_download(conn: Connection, remote_path: str, local_path: str,
             attrs = sftp.stat(remote_item)
             if attrs.st_mode & 0o170000 == 0o120000:  # 符号链接
                 link_target = sftp.readlink(remote_item)
-                os.symlink(link_target, local_item)
-                progress_bar.update(1)
+                # 检查链接目标是否在安全范围内
+                if not link_target.startswith(('..', '/')):
+                    os.symlink(link_target, local_item)
+                progress.update(task_id, advance=1)
                 return
             
             if attrs.st_mode & 0o40000:  # 目录
@@ -323,11 +378,11 @@ def sftp_download(conn: Connection, remote_path: str, local_path: str,
                             if not data:
                                 break
                             local_f.write(data)
-                            progress_bar.update(len(data))
+                            progress.update(task_id, advance=len(data))
         
         process_item(remote_path, final_local_path)
 
-def upload_file_or_dir(node_info: Dict[str, Any], args: Any, use_rsync: bool, use_sudo: bool = False) -> Dict[str, Any]:
+def upload_file_or_dir(node_info: Dict[str, Any], args: Any, use_rsync: bool, progress: Progress, task_id: int, use_sudo: bool = False, total_size: int = 0) -> Dict[str, Any]:
     """上传文件或目录到远程节点"""
     thread_start_time = datetime.now()
     result = {
@@ -360,16 +415,17 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, use_rsync: bool, us
     }
     
     try:
-        # 计算本地文件大小
-        total_size = calculate_local_size(args.u)
-        
+
         # 建立连接
         config = Config(overrides={'sudo': {'password': node_info.get("password")}})
         conn = Connection(
             host=node_info["ip"],
             port=node_info["port"],
             user=node_info["user"],
-            connect_kwargs={"password": node_info["password"]},
+            connect_kwargs={
+                "password": node_info["password"],
+                "timeout": args.t if hasattr(args, 't') else 10,
+            },
             config=config
         )
         
@@ -382,10 +438,19 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, use_rsync: bool, us
             result["connect_str"] = str(e)
             raise
         
-        # 预检查 # 这里检查目标路径是否存在，如果不存在，直接就报错了返回 -1了，没法检查真实的路径disk_free
+        # 预检查
+        remote_path = args.p
+        if os.path.isdir(args.u):
+            basename = os.path.basename(args.u.rstrip('/'))
+            remote_path = posix_join(args.p.rstrip('/'), basename)
+
+        if remote_path_exists(conn, remote_path, use_sudo):
+            raise Exception(f"目标路径 {remote_path} 已存在")
+
         disk_free = check_disk_space(conn, args.p)
         result["disk_free1"] = disk_free
-        
+
+            
         if disk_free < total_size / 1024:  # 转换为KB比较
             result["result_category"] = "磁盘空间不足"
             raise Exception("目标磁盘空间不足")
@@ -394,18 +459,24 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, use_rsync: bool, us
             result["result_category"] = "目标路径写失败"
             raise Exception("目标路径不可写")
         
+        # 更新进度条描述和总大小
+        progress.update(
+            task_id,
+            description=f"上传 {node_info['ip']}",
+            total=total_size,
+            ip=node_info["ip"]
+        )
+        
         # 优先使用rsync
         if use_rsync and check_remote_rsync(conn):
             result["usd_rsync"] = True
-            with create_progress_bar(f"上传 {node_info['ip']}", total_size, 0) as pbar:
-                rsync_upload(args.u, args.p, node_info, pbar, result, use_sudo)
+            rsync_upload(args.u, args.p, node_info, progress, task_id, result, use_sudo)
         else:
             result["usd_rsync"] = False
-            with create_progress_bar(f"上传 {node_info['ip']}", total_size, 0) as pbar:
-                if use_sudo:
-                    sftp_upload_with_sudo(conn, args.u, args.p, pbar, total_size)
-                else:
-                    sftp_upload_without_sudo(conn, args.u, args.p, pbar, total_size)
+            if use_sudo:
+                sftp_upload_with_sudo(conn, args.u, args.p, progress, task_id, total_size)
+            else:
+                sftp_upload_without_sudo(conn, args.u, args.p, progress, task_id, total_size)
         
         # 传输后检查
         result["disk_free2"] = check_disk_space(conn, args.p)
@@ -424,16 +495,37 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, use_rsync: bool, us
             result["result_category"] = "传输失败"
             
         # 清理部分上传的文件
-        if "upload_remote" in result and result["upload_remote"]:
+        # 只在特定条件下清理
+        should_cleanup = (
+            interrupted  # 用户主动中断
+            or ("disk space" in str(e).lower())  # 磁盘空间不足
+            or ("no space" in str(e).lower())  # 另一种磁盘空间错误
+        )
+
+        if should_cleanup and "upload_remote" in result:
             try:
+                remote_path = result["upload_remote"]
+                if os.path.isdir(args.u):
+                    basename = os.path.basename(args.u.rstrip('/'))
+                    remote_path = posix_join(remote_path.rstrip('/'), basename)
+                
+                # 更精确的安全删除命令
+                clean_cmd = f"""
+                    find {remote_path} -type f -exec rm -f {{}} \\; && 
+                    find {remote_path} -type d -empty -delete
+                """
                 if use_sudo:
-                    conn.sudo(f"rm -rf {result['upload_remote']}", hide=True)
+                    conn.sudo(clean_cmd, hide=True)
                 else:
-                    conn.run(f"rm -rf {result['upload_remote']}", hide=True)
-            except:
-                pass
+                    conn.run(clean_cmd, hide=True)
+            except Exception as cleanup_err:
+                result["cleanup_error"] = str(cleanup_err)
+
+
     finally:
-        if 'conn' in locals() and conn.is_connected:
+        if hasattr(conn, 'sftp') and conn.sftp is not None:
+            conn.sftp.close()
+        if conn.is_connected:
             conn.close()
         
         result["thread_end_time"] = datetime.now()
@@ -442,7 +534,7 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, use_rsync: bool, us
     return result
 
 def download_file_or_dir(node_info: Dict[str, Any], args: Any, 
-                        use_rsync: bool, use_sudo: bool = False) -> Dict[str, Any]:
+                        use_rsync: bool, progress: Progress, task_id: int, use_sudo: bool = False, total_size: int = 0) -> Dict[str, Any]:
     """从远程节点下载文件或目录"""
     thread_start_time = datetime.now()
     result = {
@@ -479,7 +571,10 @@ def download_file_or_dir(node_info: Dict[str, Any], args: Any,
             host=node_info["ip"],
             port=node_info["port"],
             user=node_info["user"],
-            connect_kwargs={"password": node_info["password"]},
+            connect_kwargs={
+                "password": node_info["password"],
+                "timeout": args.t if hasattr(args, 't') else 10,
+            },
             config=config
         )
         
@@ -503,15 +598,21 @@ def download_file_or_dir(node_info: Dict[str, Any], args: Any,
         except:
             total_size = 1024 * 1024  # 默认1MB
         
+        # 更新进度条描述和总大小
+        progress.update(
+            task_id,
+            description=f"下载 {node_info['ip']}",
+            total=total_size,
+            ip=node_info["ip"]
+        )
+        
         # 优先使用rsync
         if use_rsync and check_remote_rsync(conn):
             result["usd_rsync"] = True
-            with create_progress_bar(f"下载 {node_info['ip']}", total_size, 0) as pbar:
-                rsync_download(args.d, args.p, node_info, pbar, result, use_sudo)
+            rsync_download(args.d, args.p, node_info, progress, task_id, result, use_sudo)
         else:
             result["usd_rsync"] = False
-            with create_progress_bar(f"下载 {node_info['ip']}", total_size, 0) as pbar:
-                sftp_download(conn, args.d, args.p, pbar, total_size)
+            sftp_download(conn, args.d, args.p, progress, task_id, total_size)
         
         result["exit_bool"] = True
         result["exit_str"] = "传输成功"
@@ -530,7 +631,9 @@ def download_file_or_dir(node_info: Dict[str, Any], args: Any,
         else:
             result["result_category"] = "传输失败"
     finally:
-        if 'conn' in locals() and conn.is_connected:
+        if hasattr(conn, 'sftp') and conn.sftp is not None:
+            conn.sftp.close()
+        if conn.is_connected:
             conn.close()
         
         result["thread_end_time"] = datetime.now()
@@ -548,33 +651,89 @@ def execute_transfer(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[s
     # 检查是否安装了rsync
     use_rsync = check_rsync_available()
 
-    # 输出使用的工具类型
-    if use_rsync:
-        print(f"本次使用工具类型: {'rsync' if use_rsync else 'sftp'}")
+    # 计算本地文件大小
+    total_size = calculate_local_size(args.u)
+    
+    # 创建布局
+    layout = Layout()
+    layout.split_column(
+        Layout(name="transfer_progress", size=1),
+        Layout(name="node_progress", size=1)
+    )
+    
+    # 创建进度条
+    transfer_progress = Progress(
+        TextColumn("[bold blue]{task.description}", justify="right"),
+        BarColumn(bar_width=40, complete_style="green", finished_style="blue"),
+        "[progress.percentage]{task.percentage:>3.0f}%",
+        TimeRemainingColumn(),
+        TransferSpeedColumn(),
+        TextColumn("[bold]{task.fields[ip]}"),
+    )
+    
+    node_progress = Progress(
+        TextColumn("[bold blue]节点进度", justify="right"),
+        BarColumn(bar_width=40, complete_style="yellow", finished_style="green"),
+        "[progress.percentage]{task.percentage:>3.0f}%",
+        "[{task.completed}/{task.total}]",
+        TimeRemainingColumn(),
+    )
+    
+    layout["transfer_progress"].update(transfer_progress)
+    layout["node_progress"].update(node_progress)
+    
+    # 添加任务
+    transfer_task = transfer_progress.add_task("准备传输...", total=100, ip="")
+    node_task = node_progress.add_task("节点进度", total=len(nodesinfos))
     
     results = []
     
-    # 创建节点进度条
-    with create_progress_bar("节点完成进度", len(nodesinfos), 1) as node_pbar:
+    with Live(layout, console=Console(), refresh_per_second=10):
         for node_info in nodesinfos:
             if interrupted:
                 break
                 
             try:
+                # 更新传输进度条描述
+                transfer_progress.update(
+                    transfer_task,
+                    description="传输中",
+                    ip=node_info["ip"],
+                    total=100 if use_rsync else total_size,
+                    completed=0
+                )
+                
                 if hasattr(args, 'u') and args.u:
-                    result = upload_file_or_dir(node_info, args, use_rsync, use_sudo)
+                    result = upload_file_or_dir(node_info, args, use_rsync, transfer_progress, transfer_task, use_sudo, total_size)
                 elif hasattr(args, 'd') and args.d:
-                    result = download_file_or_dir(node_info, args, use_rsync, use_sudo)
+                    result = download_file_or_dir(node_info, args, use_rsync, transfer_progress, transfer_task, use_sudo, total_size)
                 else:
                     raise ValueError("必须指定上传(-u)或下载(-d)参数")
                 
                 results.append(result)
-                node_pbar.update(1)
-                node_pbar.set_postfix(ip=node_info["ip"], status="完成" if result["exit_bool"] else "失败")
+                node_progress.update(node_task, advance=1)
+                
+                # 更新传输进度条状态
+                if result["exit_bool"]:
+                    transfer_progress.update(
+                        transfer_task,
+                        description="[green]✓ 完成",
+                        ip=node_info["ip"]
+                    )
+                else:
+                    transfer_progress.update(
+                        transfer_task,
+                        description="[red]✗ 失败",
+                        ip=node_info["ip"]
+                    )
+                
             except Exception as e:
-                node_pbar.update(1)
-                node_pbar.set_postfix(ip=node_info["ip"], status="错误")
+                node_progress.update(node_task, advance=1)
+                transfer_progress.update(
+                    transfer_task,
+                    description="[red]✗ 错误",
+                    ip=node_info["ip"]
+                )
                 continue
-    
     
     return results
