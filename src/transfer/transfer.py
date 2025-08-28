@@ -1,32 +1,27 @@
+from nt import close
 import os
 import re
 import subprocess
 import signal
 from datetime import datetime
 from typing import List, Dict, Any, Optional, Tuple
-from fabric import Connection, Config
+from unittest import result
 from invoke.exceptions import UnexpectedExit
 from posixpath import join as posix_join
-from rich.progress import Progress, BarColumn, TextColumn, TimeRemainingColumn, TransferSpeedColumn
+from fabric import Connection, Config
+from rich.progress import Progress, BarColumn, TextColumn, TimeRemainingColumn, TransferSpeedColumn, DownloadColumn, TaskID
 from rich.live import Live
 from rich.layout import Layout
 from rich.console import Console
 
+# 自定义模块
+import src.transfer.transfer_utils as transfer_utils
+import src.transfer.transfer_ckeck as transfer_ckeck
+import src.utils as utils
+
 # 全局中断标志
 interrupted = False
 
-# ======================
-# 工具函数区
-# ======================
-def handle_interrupt(signum, frame):
-    """全局中断信号处理器"""
-    global interrupted
-    interrupted = True
-    print("\n检测到中断信号，正在清理资源并退出...")
-
-def register_interrupt_handler():
-    """注册中断信号处理器"""
-    signal.signal(signal.SIGINT, handle_interrupt)
 
 def create_ssh_connection(node_info: Dict[str, Any], args: Any) -> Connection:
     """
@@ -37,36 +32,43 @@ def create_ssh_connection(node_info: Dict[str, Any], args: Any) -> Connection:
     Returns:
         fabric.Connection对象
     """
-    config = Config(overrides={'sudo': {'password': node_info.get("password")}})
-    return Connection(
-        host=node_info["ip"],
-        port=node_info["port"],
-        user=node_info["user"],
-        connect_kwargs={
-            "password": node_info["password"],
-            "timeout": getattr(args, 't', 10),  # 默认超时10秒
-        },
-        config=config
-    )
+    # connect_ssh_config = Config(overrides={'sudo': {}})  # 不提供密码参数
 
-def check_remote_command(conn: Connection, command: str, use_sudo: bool = False) -> bool:
-    """
-    检查远程命令是否可用
-    Args:
-        conn: 已建立的连接
-        command: 要检查的命令
-        use_sudo: 是否使用sudo
-    Returns:
-        bool: 命令是否可用
-    """
-    try:
-        if use_sudo:
-            conn.sudo(f"{command} --version", hide=True)
-        else:
-            conn.run(f"{command} --version", hide=True)
-        return True
-    except UnexpectedExit:
-        return False
+    # 使用目标节点的密码进行sudo交互密码验证，虽然不是最优解，但在目标节点密码已知的情况下，是一个简单的解决方案
+    # 注意：如果目标节点密码为空，或者目标节点密码与当前用户密码不同，那么使用该方法可能失败（sudo不需要密码验证，可无视）
+    # 重要这行是为了在sudo不需要密码的情况下，也能使用conn.sudo来执行命令，可以使代码清晰，且兼顾上面的情况
+    connect_ssh_config = Config(overrides={'sudo': {'password': node_info.get("password")}})
+
+    if args.k:
+        # 秘钥连接
+        conn = Connection(
+            host=node_info["ip"],
+            port=node_info["port"],
+            user=node_info["user"],
+            connect_timeout=getattr(args, 'conntime', 10),  # 默认连接超时10秒
+            connect_kwargs={
+                "key_filename": args.k,  # 最常用：直接指定密钥文件路径
+                "look_for_keys": True,   # 备用：自动查找本地密钥
+                "timeout": 10,  # 默认执行超时10秒
+            },
+            config=connect_ssh_config,
+        )
+
+    else:
+        # 密码连接
+        conn = Connection(
+            host=node_info["ip"],
+            port=node_info["port"],
+            user=node_info["user"],
+            connect_timeout=getattr(args, 'conntime', 10),  # 默认连接超时10秒
+            connect_kwargs={
+                "password": node_info["password"],
+                "timeout": 10,  # 默认执行超时10秒
+            },
+            config=connect_ssh_config,
+        )
+
+    return conn
 
 def safe_remote_remove(conn: Connection, path: str, use_sudo: bool = False) -> Tuple[bool, Optional[str]]:
     """
@@ -91,94 +93,7 @@ def safe_remote_remove(conn: Connection, path: str, use_sudo: bool = False) -> T
     except Exception as e:
         return False, str(e)
 
-# ======================
-# 检查函数区
-# ======================
-def check_rsync_available() -> bool:
-    """检查本地系统是否有rsync工具"""
-    try:
-        subprocess.run(["rsync", "--version"], capture_output=True, check=True)
-        return True
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        return False
-
-def check_remote_rsync(conn: Connection) -> bool:
-    """检查远程主机是否有rsync工具"""
-    return check_remote_command(conn, "rsync")
-
-def check_disk_space(conn: Connection, path: str) -> int:
-    """
-    检查远程路径所在磁盘的剩余空间(KB)
-    Returns:
-        int: 剩余空间(KB)，-1表示检查失败
-    """
-    try:
-        cmd = f"df -k --output=avail {path} | tail -n 1"
-        result = conn.run(cmd, hide=True)
-        return int(result.stdout.strip())
-    except UnexpectedExit:
-        return -1
-
-def check_path_writable(conn: Connection, path: str, use_sudo: bool = False) -> bool:
-    """
-    检查远程路径是否可写
-    实现方式：
-    1. 尝试创建临时文件
-    2. 写入后删除
-    """
-    test_file = f"{path}/.write_test_{os.urandom(4).hex()}"
-    try:
-        # 先尝试删除可能存在的测试文件
-        if use_sudo:
-            conn.sudo(f"rm -f {test_file}", hide=True)
-            conn.sudo(f"touch {test_file}", hide=True)
-            conn.sudo(f"rm -f {test_file}", hide=True)
-        else:
-            conn.run(f"rm -f {test_file}", hide=True)
-            conn.run(f"touch {test_file}", hide=True)
-            conn.run(f"rm -f {test_file}", hide=True)
-        return True
-    except UnexpectedExit:
-        return False
-
-def remote_path_exists(conn: Connection, path: str, use_sudo: bool = False) -> bool:
-    """
-    检查远程路径是否存在
-    Args:
-        conn: 已建立的SSH连接
-        path: 要检查的路径
-        use_sudo: 是否使用sudo权限检查
-    Returns:
-        bool: 路径是否存在
-    """
-    cmd = f"test -e {path} && echo exists || echo not_exists"
-    try:
-        result = conn.sudo(cmd, hide=True) if use_sudo else conn.run(cmd, hide=True)
-        return "exists" in result.stdout
-    except UnexpectedExit:
-        return False
-
-# ======================
-# 文件操作函数区
-# ======================
-def calculate_local_size(path: str) -> int:
-    """
-    计算本地文件/目录的总大小(字节)
-    注意：不统计符号链接指向的文件大小
-    """
-    if os.path.isfile(path):
-        return os.path.getsize(path)
-    elif os.path.isdir(path):
-        total = 0
-        for dirpath, _, filenames in os.walk(path):
-            for f in filenames:
-                fp = os.path.join(dirpath, f)
-                if not os.path.islink(fp):
-                    total += os.path.getsize(fp)
-        return total
-    return 0
-
-def process_local_symbolic_link(local_path: str, remote_path: str, sftp, progress: Progress, task_id: int) -> bool:
+def process_local_symbolic_link(local_path: str, remote_path: str, sftp, progress: Progress, task_id: TaskID) -> bool:
     """
     处理本地符号链接文件
     Args:
@@ -197,7 +112,7 @@ def process_local_symbolic_link(local_path: str, remote_path: str, sftp, progres
         return True
     return False
 
-def transfer_file_via_sftp(local_file: str, remote_file: str, sftp, progress: Progress, task_id: int, chunk_size: int = 32768) -> None:
+def transfer_file_via_sftp(local_file: str, remote_file: str, sftp, progress: Progress, task_id: TaskID, chunk_size: int = 32768) -> None:
     """
     通过SFTP传输单个文件
     Args:
@@ -208,6 +123,9 @@ def transfer_file_via_sftp(local_file: str, remote_file: str, sftp, progress: Pr
         task_id: 进度条任务ID
         chunk_size: 传输块大小(字节)
     """
+    file_size = os.path.getsize(local_file)
+    transferred = 0
+    
     with open(local_file, 'rb') as f:
         with sftp.file(remote_file, 'wb') as remote_f:
             while True:
@@ -217,6 +135,7 @@ def transfer_file_via_sftp(local_file: str, remote_file: str, sftp, progress: Pr
                 if not data:
                     break
                 remote_f.write(data)
+                transferred += len(data)
                 progress.update(task_id, advance=len(data))
 
 def prepare_remote_directory_structure(local_path: str, remote_base: str, sftp, tmp_dir: str = None) -> str:
@@ -256,9 +175,10 @@ def rsync_transfer(
     remote_path: str,
     node_info: Dict[str, Any],
     progress: Progress,
-    task_id: int,
+    task_id: TaskID,
     result: Dict[str, Any],
-    use_sudo: bool = False
+    use_sudo: bool = False,
+    total_size: int = 0  # 新增总大小参数
 ) -> None:
     """
     使用rsync进行文件传输的核心函数
@@ -271,15 +191,18 @@ def rsync_transfer(
         task_id: 进度条任务ID
         result: 用于存储传输结果的字典
         use_sudo: 是否使用sudo
+        total_size: 总字节数(用于进度计算)
     """
     user_host = f"{node_info['user']}@{node_info['ip']}"
     port = node_info['port']
     rsync_path = "sudo rsync" if use_sudo else "rsync"
     
     # 处理目录传输的路径
-    if mode == 'upload' and os.path.isdir(local_path):
-        basename = os.path.basename(local_path.rstrip('/'))
-        remote_path = posix_join(remote_path.rstrip('/'), basename)
+    if mode == 'upload':
+        if os.path.isfile(local_path):
+            remote_path = posix_join(remote_path.rstrip('/'), os.path.basename(local_path))
+        elif os.path.isdir(local_path):
+            remote_path = posix_join(remote_path.rstrip('/'), os.path.basename(local_path.rstrip('/')))
     
     # 构建rsync命令
     if mode == 'upload':
@@ -319,17 +242,19 @@ def rsync_transfer(
         
         stdout_lines.append(line)
         
-        # 更新进度条
+        # 更新进度条(统一使用字节)
         try:
             if mode == 'upload':
                 match = re.search(r'(\d+)%', line)
-                if match:
+                if match and total_size > 0:
                     percent = int(match.group(1))
-                    progress.update(task_id, advance=percent - progress.tasks[task_id].completed)
+                    bytes_transferred = int(total_size * percent / 100)
+                    progress.update(task_id, advance=bytes_transferred - progress.tasks[task_id].completed)
             else:  # download
-                if line.strip() and line.endswith('%'):
+                if line.strip() and line.endswith('%') and total_size > 0:
                     percent = int(line.split()[-1].replace('%', ''))
-                    progress.update(task_id, advance=percent - progress.tasks[task_id].completed)
+                    bytes_transferred = int(total_size * percent / 100)
+                    progress.update(task_id, advance=bytes_transferred - progress.tasks[task_id].completed)
         except (ValueError, IndexError):
             stdout_match_error.append(f"标准输出匹配传输进度失败: {line}")
 
@@ -351,7 +276,7 @@ def sftp_upload(
     local_path: str,
     remote_path: str,
     progress: Progress,
-    task_id: int,
+    task_id: TaskID,
     size: int,
     use_sudo: bool = False
 ) -> None:
@@ -432,7 +357,7 @@ def sftp_download(
     remote_path: str,
     local_path: str,
     progress: Progress,
-    task_id: int,
+    task_id: TaskID,
     size: int
 ) -> None:
     """
@@ -489,18 +414,8 @@ def sftp_download(
         
         process_item(remote_path, final_local_path)
 
-# ======================
-# 高级传输函数区
-# ======================
-def upload_file_or_dir(
-    node_info: Dict[str, Any],
-    args: Any,
-    use_rsync: bool,
-    progress: Progress,
-    task_id: int,
-    use_sudo: bool = False,
-    total_size: int = 0
-) -> Dict[str, Any]:
+
+def upload_file_or_dir(node_info: Dict[str, Any], args: Any, use_rsync: bool, progress: Progress, task_id: TaskID, use_sudo: bool = False, total_size: int = 0) -> Dict[str, Any]:
     """
     上传文件或目录到远程节点
     Args:
@@ -514,42 +429,62 @@ def upload_file_or_dir(
     Returns:
         包含传输结果的字典
     """
+
+    # 结果字典初始化
     result = initialize_result_dict(node_info, args, upload=True)
+
     result["thread_start_time"] = datetime.now()
     
     try:
+        # 创建连接对象
+        try:
+            conn = create_ssh_connection(node_info, args)
+        except Exception as e:
+            utils.print_error_informantion_and_exit('create_ssh_connection',f'创建连接对象失败：{e}')
+        
         # 建立连接
-        conn = create_ssh_connection(node_info, args)
-        result.update(establish_connection(conn))
-        
-        # 预检查
-        remote_path = args.p
-        if os.path.isdir(args.u):
-            basename = os.path.basename(args.u.rstrip('/'))
-            remote_path = posix_join(args.p.rstrip('/'), basename)
+        try:
+            conn.open()
+            result["connect_bool"] = True
+            result["connect_str"] = "连接成功"
+        except Exception as e:
+            result["connect_bool"] = False
+            result["connect_str"] = str(e)
 
-        perform_pre_checks(conn, remote_path, args.p, args.u, total_size, use_sudo, result)
+        # 检查远程操作系统
+        try:
+            transfer_ckeck.check_unix_os(conn)
+        except Exception as e:
+            result["result_category"] = str(e)
+            result["check_str"] = str(e)
+            result["check_bool"] = False
+            return result
         
-        # 更新进度条
-        progress.update(
-            task_id,
-            description=f"上传 {node_info['ip']}",
-            total=total_size,
-            ip=node_info["ip"]
-        )
+        # 预检查执行
+        try:
+            transfer_ckeck.perform_pre_checks(conn, args.p, args.u, total_size, use_sudo, result)
+        except Exception as e:
+            result["result_category"] = str(e)
+            result["check_str"] = str(e)
+            result["check_bool"] = False
+            return result
         
         # 选择传输方式
-        if use_rsync and check_remote_rsync(conn):
+        if use_rsync and transfer_ckeck.check_remote_command(conn, use_sudo):
             result["usd_rsync"] = True
-            rsync_transfer('upload', args.u, args.p, node_info, progress, task_id, result, use_sudo)
+            rsync_transfer('upload', args.u, args.p, node_info, progress, task_id, result, use_sudo, total_size)
         else:
             result["usd_rsync"] = False
             sftp_upload(conn, args.u, args.p, progress, task_id, total_size, use_sudo)
         
         # 传输后检查
-        result["disk_free2"] = check_disk_space(conn, args.p)
-        mark_success(result)
-        
+        result["disk_free2"] = transfer_ckeck.check_disk_space(conn, args.p, total_size, use_sudo, result)
+        result.update({"exit_bool": True, "exit_str": "传输成功", "result_category": "传输成功"})
+
+    except KeyboardInterrupt:
+        if conn:
+            conn.close()
+        raise KeyboardInterrupt
     except Exception as e:
         handle_upload_error(e, conn, args, result, use_sudo)
     finally:
@@ -562,7 +497,7 @@ def download_file_or_dir(
     args: Any,
     use_rsync: bool,
     progress: Progress,
-    task_id: int,
+    task_id: TaskID,
     use_sudo: bool = False,
     total_size: int = 0
 ) -> Dict[str, Any]:
@@ -583,9 +518,19 @@ def download_file_or_dir(
     result["thread_start_time"] = datetime.now()
     
     try:
+        # 创建连接对象
+        try:
+            conn = create_ssh_connection(node_info, args)
+        except Exception as e:
+            utils.print_error_informantion_and_exit('create_ssh_connection',f'创建连接对象失败：{e}')
         # 建立连接
-        conn = create_ssh_connection(node_info, args)
-        result.update(establish_connection(conn))
+        try:
+            conn.open()
+            result["connect_bool"] = True
+            result["connect_str"] = "连接成功"
+        except Exception as e:
+            result["connect_bool"] = False
+            result["connect_str"] = str(e)
         
         # 估算远程文件大小
         try:
@@ -604,14 +549,14 @@ def download_file_or_dir(
         )
         
         # 选择传输方式
-        if use_rsync and check_remote_rsync(conn):
+        if use_rsync and transfer_ckeck.check_remote_command(conn, use_sudo):
             result["usd_rsync"] = True
             rsync_transfer('download', args.p, args.d, node_info, progress, task_id, result, use_sudo)
         else:
             result["usd_rsync"] = False
             sftp_download(conn, args.d, args.p, progress, task_id, total_size)
         
-        mark_success(result)
+        result.update({"exit_bool": True, "exit_str": "传输成功", "result_category": "传输成功"})
         
     except Exception as e:
         handle_download_error(e, result)
@@ -629,6 +574,8 @@ def initialize_result_dict(node_info: Dict[str, Any], args: Any, upload: bool = 
         "ip": node_info.get("ip"),
         "connect_bool": None,
         "connect_str": None,
+        "check_bool": None,
+        "check_str": None,
         "disk_free1": None,
         "disk_free2": None,
         "usd_rsync": None,
@@ -653,57 +600,20 @@ def initialize_result_dict(node_info: Dict[str, Any], args: Any, upload: bool = 
         "connect_timeout": 10,
         "transfer_timeout": getattr(args, 't', None),
     }
+    if upload:
+        del result["download_loacl"]
+        del result["download_remote"]
+    elif download:
+        del result["disk_free1"]
+        del result["disk_free2"]
+        del result["stdout_match_error_str"]
+        del result["upload_local"]
+        del result["upload_remote"]
+    else:
+        utils.print_error_informantion_and_exit("initialize_result_dict", f"参数错误,请联系开发者检查args.u（upload）和.args.d（download）值的有效性，当前值：{args.u}{upload},{args.d}{download}")
+
     return result
 
-def establish_connection(conn: Connection) -> Dict[str, Any]:
-    """建立SSH连接并返回连接结果"""
-    try:
-        conn.open()
-        return {
-            "connect_bool": True,
-            "connect_str": "连接成功"
-        }
-    except Exception as e:
-        return {
-            "connect_bool": False,
-            "connect_str": str(e)
-        }
-
-def perform_pre_checks(
-    conn: Connection,
-    remote_path: str,
-    base_remote_path: str,
-    local_path: str,
-    total_size: int,
-    use_sudo: bool,
-    result: Dict[str, Any]
-) -> None:
-    """执行所有预检查"""
-    # 检查路径是否存在
-    if remote_path_exists(conn, remote_path, use_sudo):
-        result["result_category"] = "目标已存在"
-        raise Exception(f"目标路径 {remote_path} 已存在")
-    
-    # 检查磁盘空间
-    disk_free = check_disk_space(conn, base_remote_path)
-    result["disk_free1"] = disk_free
-    
-    if disk_free < total_size / 1024:  # 转换为KB比较
-        result["result_category"] = "磁盘空间不足"
-        raise Exception("目标磁盘空间不足")
-        
-    # 检查可写性
-    if not check_path_writable(conn, base_remote_path, use_sudo):
-        result["result_category"] = "目标路径写失败"
-        raise Exception("目标路径不可写")
-
-def mark_success(result: Dict[str, Any]) -> None:
-    """标记传输成功"""
-    result.update({
-        "exit_bool": True,
-        "exit_str": "传输成功",
-        "result_category": "传输成功"
-    })
 
 def handle_upload_error(
     e: Exception,
@@ -758,14 +668,20 @@ def handle_download_error(e: Exception, result: Dict[str, Any]) -> None:
 def cleanup_resources(conn: Connection, result: Dict[str, Any]) -> None:
     """清理资源并计算耗时"""
     if conn:
-        if hasattr(conn, 'sftp') and conn.sftp is not None:
-            conn.sftp.close()
-        if conn.is_connected:
-            conn.close()
+        try:
+            # 确保 sftp 是属性而不是方法
+            if hasattr(conn, 'sftp') and conn.sftp is not None and not callable(conn.sftp):
+                conn.sftp.close()
+            if hasattr(conn, 'is_connected') and conn.is_connected:
+                conn.close()
+        except Exception as e:
+            print(f"清理资源时出错: {str(e)}")
     
     result["thread_end_time"] = datetime.now()
-    result["thread_time_cost"] = (result["thread_end_time"] - result["thread_start_time"]).total_seconds()
-
+    if result["thread_start_time"]:
+        result["thread_time_cost"] = (result["thread_end_time"] - result["thread_start_time"]).total_seconds()
+    else:
+        result["thread_time_cost"] = 0.0
 # ======================
 # 主执行函数
 # ======================
@@ -778,97 +694,134 @@ def execute_transfer(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[s
     Returns:
         传输结果列表
     """
-    register_interrupt_handler()
+    # 启用中断
+    transfer_utils.register_interrupt_handler()
     
     # 初始化参数
-    use_sudo = getattr(args, 'm', None) == "sudo"
-    use_rsync = check_rsync_available()
-    total_size = calculate_local_size(args.u) if hasattr(args, 'u') else 0
+    use_sudo = True if args.m == "sudo" else False
+    use_rsync = transfer_ckeck.check_rsync_available()
+    total_size = transfer_utils.calculate_local_size(args.u) if hasattr(args, 'u') else 0
     
-    # 创建进度条布局
+    # rich库中的 Layout类来创建一个垂直分割的布局结构，
+    # 第一个参数是要显示的内容的名称表示，第二个参数是占用的高度比例
     layout = Layout()
     layout.split_column(
         Layout(name="transfer_progress", size=1),
         Layout(name="node_progress", size=1)
     )
     
+    # rich库的 Progress类来创建一个自定义的进度条显示样式
     transfer_progress = Progress(
-        TextColumn("[bold blue]{task.description}", justify="right"),
         BarColumn(bar_width=40, complete_style="green", finished_style="blue"),
+        DownloadColumn(),  # 自动处理文件大小单位转换
         "[progress.percentage]{task.percentage:>3.0f}%",
         TimeRemainingColumn(),
         TransferSpeedColumn(),
         TextColumn("[bold]{task.fields[ip]}"),
+        TextColumn("[bold blue]{task.description}", justify="right"),
     )
     
     node_progress = Progress(
-        TextColumn("[bold blue]节点进度", justify="right"),
         BarColumn(bar_width=40, complete_style="yellow", finished_style="green"),
-        "[progress.percentage]{task.percentage:>3.0f}%",
+        "   ",
         "[{task.completed}/{task.total}]",
-        TimeRemainingColumn(),
+        "       ",
+        "[progress.percentage]{task.percentage:>3.0f}%",
+        TextColumn("[bold blue]{task.description}", justify="right"),
     )
     
+    # 将进度条样式（实际是个对象） 放到layout的布局中
     layout["transfer_progress"].update(transfer_progress)
     layout["node_progress"].update(node_progress)
     
     # 添加任务
-    transfer_task = transfer_progress.add_task("准备传输...", total=100, ip="")
-    node_task = node_progress.add_task("节点进度", total=len(nodesinfos))
+    transfer_task = transfer_progress.add_task("     ", total=total_size, ip="")
+    node_task = node_progress.add_task("     ", total=len(nodesinfos))
     
     results = []
     
-    with Live(layout, console=Console(), refresh_per_second=10):
-        for node_info in nodesinfos:
-            if interrupted:
-                break
-                
-            try:
-                # 更新传输进度条描述
-                transfer_progress.update(
-                    transfer_task,
-                    description="传输中",
-                    ip=node_info["ip"],
-                    total=100 if use_rsync else total_size,
-                    completed=0
-                )
-                
-                # 执行传输
-                if hasattr(args, 'u') and args.u:
-                    result = upload_file_or_dir(node_info, args, use_rsync, transfer_progress, transfer_task, use_sudo, total_size)
-                elif hasattr(args, 'd') and args.d:
-                    result = download_file_or_dir(node_info, args, use_rsync, transfer_progress, transfer_task, use_sudo, total_size)
-                else:
-                    raise ValueError("必须指定上传(-u)或下载(-d)参数")
-                
-                results.append(result)
-                node_progress.update(node_task, advance=1)
-                
-                # 更新传输状态
-                update_transfer_status(transfer_progress, transfer_task, node_info["ip"], result["exit_bool"])
-                
-            except Exception as e:
-                node_progress.update(node_task, advance=1)
-                transfer_progress.update(
-                    transfer_task,
-                    description="[red]✗✗ 错误",
-                    ip=node_info["ip"]
-                )
-                continue
-    
-    return results
+    try:
+        # 使用 ​​Rich 库​​的语法，用于创建一个实时更新的控制台界面，允许内容在控制台中动态刷新，而不是每次更新都创建新输出
+        with Live(layout, console=Console(), refresh_per_second=10):
+            for node_info in nodesinfos:
+                try:
+                    # 更新传输进度条描述
+                    transfer_progress.update(
+                        transfer_task,
+                        description="传输中",
+                        completed=0,
+                        ip=node_info["ip"],
+                    )
+                    
+                    # 执行传输
+                    if hasattr(args, 'u') and args.u:
+                        result = upload_file_or_dir(node_info, args, use_rsync, transfer_progress, transfer_task, use_sudo, total_size)
+                    elif hasattr(args, 'd') and args.d:
+                        result = download_file_or_dir(node_info, args, use_rsync, transfer_progress, transfer_task, use_sudo, total_size)
+                    else:
+                        # 参数错误时创建错误结果
+                        utils.print_error_informantion_and_exit("execute_transfer", f"参数错误,请联系开发者检查args.u和.args.d值的有效性，当前值：{args.u},{args.d}")
 
-def update_transfer_status(progress: Progress, task_id: int, ip: str, success: bool) -> None:
-    """更新传输进度条状态"""
-    if success:
-        progress.update(
-            task_id,
-            description="[green]✓ 完成",
-            ip=ip
-        )
-    else:
-        progress.update(
-            task_id,
-            description="[red]✗✗ 失败",
-            ip=ip
-        )
+                    # 结果放到results字典列表中，继续下一个ip的传输
+                    results.append(result)
+                    
+                    # 更新进度条状态
+                    if result["exit_bool"]:
+                        transfer_progress.update(transfer_task, description="[green]✓ 完成",ip=node_info["ip"])
+                    else:
+                        transfer_progress.update(transfer_task, description="[red]✗✗ 失败",ip=node_info["ip"])
+                    node_progress.update(node_task, advance=1)
+
+
+                except Exception as e:
+                    # 创建错误结果并记录
+                    if 'result' not in locals():
+                        result = initialize_result_dict(node_info, args, upload=hasattr(args, 'u'), download=hasattr(args, 'd'))
+                    result.update({
+                        "connect_bool": False if result["connect_bool"] is None else result["connect_bool"],
+                        "connect_str": str(e) if result["connect_str"] is None else result["connect_str"],
+                        "exit_bool": False if result["exit_bool"] is None else result["exit_bool"],
+                        "exit_str": str(e) if result["exit_str"] is None else result["exit_str"],
+                        "result_category": f"传输失败，执行过程中出现异常： {e}" if result["result_category"] is None else result["result_category"]
+                    })
+                    results.append(result)
+                    # 更新进度条状态
+                    transfer_progress.update(transfer_task, description="[red]✗✗ 异常", ip=node_info["ip"])
+                    node_progress.update(node_task, advance=1)
+                    continue
+        
+    except KeyboardInterrupt:
+        # 添加中断结果
+        print("\n检测到中断信号，正在清理资源并退出...")
+        if 'result' not in locals():
+            result = initialize_result_dict(node_info, args, upload=hasattr(args, 'u'), download=hasattr(args, 'd'))
+        result.update({
+            "connect_bool": False if result["connect_bool"] is None else result["connect_bool"],
+            "connect_str": "传输被用户Ctrl+C中断" if result["connect_str"] is None else result["connect_str"],
+            "exit_bool": False if result["exit_bool"] is None else result["exit_bool"],
+            "exit_str": "传输被用户Ctrl+C中断" if result["exit_str"] is None else result["exit_str"],
+            "result_category": "传输被用户Ctrl+C中断"
+        })
+        results.append(result)
+        # 清理资源
+        transfer_progress.remove_task(transfer_task)
+        node_progress.remove_task(node_task)
+        # 清理资源
+        transfer_progress.remove_task(transfer_task)
+        node_progress.remove_task(node_task)
+    except Exception as e:
+        if 'result' not in locals():
+            result = initialize_result_dict(node_info, args, upload=hasattr(args, 'u'), download=hasattr(args, 'd'))
+        error_msg = f"{type(e).__name__}: {str(e)}"  # 包含异常类型
+        result.update({
+            "connect_bool": False if result["connect_bool"] is None else result["connect_bool"],
+            "connect_str": error_msg if result["connect_str"] is None else result["connect_str"],
+            "exit_bool": False if result["exit_bool"] is None else result["exit_bool"],
+            "exit_str": error_msg if result["exit_str"] is None else result["exit_str"],
+            "result_category": f"传输失败（{type(e).__name__}）"
+        })
+    finally:
+        return results
+
+
+

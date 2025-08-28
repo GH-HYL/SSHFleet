@@ -4,6 +4,7 @@
 # 系统或第三方模块
 import sys
 import re
+import os
 import base64
 import argparse
 from typing import List, Dict
@@ -11,7 +12,6 @@ from typing import List, Dict
 # 自定义模块
 import src.config as config
 import src.utils as utils
-import src.check as check
 
 
 
@@ -43,8 +43,8 @@ def parse_args():
         parser.add_argument('-m', metavar='mode', choices=['direct', 'sudo'],default=config.DEFAULT_SUDO_MODE,  help=f'     [默认值: {config.DEFAULT_SUDO_MODE if config.DEFAULT_SUDO_MODE else "direct"}]       执行命令或脚本的权限模式 ，“direct” 为普通执行，“sudo” 为以 sudo 权限执行 （ -c 或 -s 专用，可选填）')
         parser.add_argument('-t', metavar='execute_timeout',type=int, help=f'     [默认值: 命令模式默认{config.DEFAULT_TIMEOUT_EXCUTE if config.DEFAULT_TIMEOUT_EXCUTE else "60"}秒；传输传输模式默认{config.DEFAULT_TIMEOUT_TRANSFER if config.DEFAULT_TIMEOUT_TRANSFER else "300"}秒]   设置超时时间（秒）')
         parser.add_argument('-n', metavar='number', type=int, default=0, help='                 工作线程数，默认使用最大并发线程数执行，其他值为指定并发线程数 （ -c 或 -s 专用，可选填）') 
-        parser.add_argument('-e', metavar='env', default="", type=str, help=f'             环境变量，默认为空，可在配置文件进行配置 （ -c 或 -s 专用，可选填）') 
-        parser.add_argument('-k', metavar='key',type=str, help=f'     [默认值:家目录私钥]  秘钥登陆：使用秘钥登录，将应用到所有链接，可指定秘钥文件路径')
+        parser.add_argument('-e', metavar='env', default='', type=str, help=f'             环境变量，默认为空，可在配置文件进行配置 （ -c 或 -s 专用，可选填）') 
+        parser.add_argument('-k', metavar='key',type=str, nargs='?', const='no_value', default='', help=f'     [默认值:家目录私钥]  秘钥登陆：使用秘钥登录，将应用到所有节点链接（优先使用秘钥），可指定秘钥文件路径')
         parser.add_argument('--conntime', metavar='connect_timeout',type=int, default=config.DEFAULT_TIMEOUT_CONNECT, help=f'     [默认值: {config.DEFAULT_TIMEOUT_CONNECT if config.DEFAULT_TIMEOUT_CONNECT else "10"}]秒   设置超时时间（秒）')
         parser.add_argument('--disinteractive', action='store_true', help='                                取消高危命令告警和配置信息的交互确认，直接执行，默认需要交互确认')
     except Exception as e:
@@ -69,15 +69,19 @@ def parse_args():
         args.e = args.e[len("export "):]
         print(f"环境变量不需要输入'export ' , 已自动为您去除")
 
-    # Windows路径兼容处理
-    if args.s:
-        args.s = args.s.replace("\\", "/")
-    if args.f:
-        args.f = args.f.replace("\\", "/")
-    if args.u:
-        args.u = args.u.replace("\\", "/")
-    if args.p:
-        args.p = args.p.replace("\\", "/")
+    # 路径参数规范化
+    for path_attr in ['s', 'f', 'u', 'p', 'd', 'k']:
+        path_value = getattr(args, path_attr, None)
+        if path_value:
+            setattr(args, path_attr, utils.args_normalize_path(path_value))
+        
+    # 处理秘钥参数，如果不指定，默认使用家目录下的id_rsa
+    if args.k == 'no_value':  # 用户只输入了 -k
+        default_path = os.path.expanduser('~/.ssh/id_rsa')
+        if os.path.exists(default_path):
+            args.k = default_path  # 文件存在，使用展开后的路径
+        else:
+            args.k = '' # 文件不存在，置为空
 
     return args
 

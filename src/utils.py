@@ -2,12 +2,14 @@
 # 辅助模块
 
 # 系统或第三方模块
+from ast import Dict
 import os
 import re
 import sys
 
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 # 自定义模块
 import src.config as config
@@ -378,5 +380,31 @@ def add_env_sudo_to_commands(args) -> str:
     
     return full_command.strip()
 
+def print_error_informantion_and_exit( func_name: str, error_str: str ):
+    """
+    打印错误信息并退出程序
+    """
+    print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:{func_name}]{config.COLOR_RESET} {error_str}", file=sys.stderr)
+    exit(1)
 
 
+
+def args_normalize_path(path):
+    """规范化路径处理"""
+    # 处理URL情况（简单判断）
+    if re.match(r'^[a-zA-Z]+://', path):
+        return path
+        
+    # 转换分隔符
+    path = path.replace("\\", "/")
+    
+    # 处理Windows驱动器号
+    if re.match(r'^[a-zA-Z]:', path):
+        return path[0] + path[1:].lstrip("/") or "/"
+    
+    # 处理UNC路径
+    if path.startswith("//"):
+        return "/" + path.lstrip("/")
+    
+    # 普通路径处理
+    return "/" + path.lstrip("/") if path.startswith("/") else path

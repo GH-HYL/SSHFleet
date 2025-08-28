@@ -21,23 +21,20 @@ def check_all(args):
     try:
         check_dependencies()
     except Exception as e:
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_dependencies]{config.COLOR_RESET} 系统环境依赖检查失败: {str(e)}", file=sys.stderr)
-        sys.exit(1)
+        utils.print_error_informantion_and_exit("check_dependencies", f" 系统环境依赖检查失败: {str(e)}")
 
     # 执行危险字典内容检查
     try:
         check_dangerous_dict(dict.DANGEROUS_PATTERNS)
     except Exception as e:
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_dangerous_dict]{config.COLOR_RESET} 危险命令筛查失败: {str(e)}", file=sys.stderr)
-        sys.exit(1)
+        utils.print_error_informantion_and_exit("check_dangerous_dict", f" 危险命令筛查失败: {str(e)}")
 
     # 执行危险命令检查
     try:
         if args.c or args.s:
             check_dangerous_patterns(args, dict.DANGEROUS_PATTERNS)
     except Exception as e:
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_dangerous_patterns]{config.COLOR_RESET} 危险命令检查失败: {str(e)}", file=sys.stderr)
-        sys.exit(1)
+        utils.print_error_informantion_and_exit("check_dangerous_patterns", f" 危险命令检查失败: {str(e)}")
 
 
 def check_arguments(args):
@@ -47,113 +44,103 @@ def check_arguments(args):
     lock_args = [args.c, args.s, args.u, args.d, args.z]
     lock_args_count = sum(1 for arg in lock_args if arg)
     if lock_args_count != 1:
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} 执行模式参数：-c、-s、-u、-d、 -z 互斥，只能指定一个", file=sys.stderr)
-        sys.exit(1)
+        utils.print_error_informantion_and_exit("check_arguments", f" 执行模式参数：-c、-s、-u、-d、 -z 互斥，只能指定一个")
 
     # 检查 -p 参数
     if args.p:
-        if args.d:
+        if args.u:
+            # 上传模式：检查目标路径是文件夹，必须是/开头和结尾的绝对路径，且不能出现//
+            if not args.p.startswith('/') or not args.p.endswith('/'):
+                utils.print_error_informantion_and_exit("check_arguments", f" 上传模式：-p 参数指定的上传目录必须是绝对路径，且必须以/开头和结尾，当前值：{args.p}")
+            if '//' in args.p:
+                utils.print_error_informantion_and_exit("check_arguments", f" 上传模式：-p 参数指定的上传目录不能包含//，当前值：{args.p}")
+        elif args.d:
             # 下载模式：检查本路路径是否是文件夹
             if not os.path.isdir(args.p):
-                print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -p 参数指定的下载文件目录必须是本地文件夹路径，当前值：{args.p}", file=sys.stderr)
-                sys.exit(1)
+                utils.print_error_informantion_and_exit("check_arguments", f" -p 参数指定的下载文件目录必须是本地文件夹路径，当前值：{args.p}")
         elif args.c or args.s:
             # -p 不能与 -c 或 -s 同时使用
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -p 参数不能搭配 -c 或 -s 使用，请单独使用 -u 参数指定上传文件或目录后再使用 -c 或 -s", file=sys.stderr)
-            sys.exit(1)
+            utils.print_error_informantion_and_exit("check_arguments", f" -p 参数不能搭配 -c 或 -s 使用，请单独使用 -u 参数指定上传文件或目录后再使用 -c 或 -s")
 
     # 检查 -u 参数
     if args.u:
         if not args.p:
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -u 参数必须搭配 -p 参数使用", file=sys.stderr)
-            sys.exit(1)
+            utils.print_error_informantion_and_exit("check_arguments", f" -u 参数必须搭配 -p 参数使用")
         if not os.path.exists(args.u) :
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -u 参数指定的上传文件或目录不存在：{args.u}", file=sys.stderr)
-            sys.exit(1)
+            utils.print_error_informantion_and_exit("check_arguments", f" -u 参数指定的上传文件或目录不存在：{args.u}")
 
     # 检查 -d 参数
     if args.d:
         if not args.p:
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -d 参数必须搭配 -p 参数使用", file=sys.stderr)
-            sys.exit(1)
+            utils.print_error_informantion_and_exit("check_arguments", f" -d 参数必须搭配 -p 参数使用")
         if not args.d.startswith('/'):
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -d 参数必须是远程绝对路径，当前值：{args.d}", file=sys.stderr)
-            sys.exit(1)
+            utils.print_error_informantion_and_exit("check_arguments", f" -d 参数必须是远程绝对路径，当前值：{args.d}")
 
     # 检查 -e 参数
     if args.e:
         if args.u or args.d:
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -e 参数不能搭配 -u 或 -d 参数使用", file=sys.stderr)
-            sys.exit(1)
+            utils.print_error_informantion_and_exit("check_arguments", f" -e 参数不能搭配 -u 或 -d 参数使用")
         env_pattern = r'^[a-zA-Z_]+=[\'"]?[a-zA-Z0-9_./-]+[\'"]?$'
         if not re.match(env_pattern, args.e):
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -e 参数格式错误，必须是 环境变量=值 格式 值可以是单引号或双引号包裹的字符串", file=sys.stderr)
-            sys.exit(1)
+            utils.print_error_informantion_and_exit("check_arguments", f" -e 参数格式错误，必须是 环境变量=值 格式 值可以是单引号或双引号包裹的字符串")
 
     # 检查 -m 参数
     if args.m:
         if args.m not in ['direct', 'sudo']:
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -m 参数必须是 'direct' 或 'sudo'，当前值：{args.m}", file=sys.stderr)
+            utils.print_error_informantion_and_exit("check_arguments", f" -m 参数必须是 'direct' 或 'sudo'，当前值：{args.m}")
 
     # 检查 -c 参数
     if args.c:
         if not args.c.strip():
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -c 参数不能为空，请提供要执行的命令", file=sys.stderr)
-            sys.exit(1)
+            utils.print_error_informantion_and_exit("check_arguments", f" -c 参数不能为空，请提供要执行的命令")
         
         first_word = re.findall(r'^[^a-zA-Z]*([a-zA-Z]+)', args.c.strip())
         if first_word and first_word[0] in ['for', 'while', 'until', 'if', 'case']:
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -c 参数不兼容执行循环的命令，请使用脚本模式执行", file=sys.stderr)
-            sys.exit(1)
+            utils.print_error_informantion_and_exit("check_arguments", f" -c 参数不兼容执行循环的命令，请使用脚本模式执行")
 
     # 检查 -s 参数
     if args.s:
         if os.path.isdir(args.s):
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -s 参数指定脚本路径不存在：{args.s}", file=sys.stderr)
-            sys.exit(1)
+            utils.print_error_informantion_and_exit("check_arguments", f" -s 参数指定脚本路径不存在：{args.s}")
         script_path = args.s
         if os.path.getsize(script_path) == 0:
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -s 参数指定的脚本文件为空：{script_path}", file=sys.stderr)
-            sys.exit(1)
+            utils.print_error_informantion_and_exit("check_arguments", f" -s 参数指定的脚本文件为空：{script_path}")
         if not script_path.endswith(('.sh', '.py')):
-                print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -s 参数指定的脚本文件扩展名必须是 .sh 或 .py，当前值：{script_path}", file=sys.stderr)
-                sys.exit(1)
+            utils.print_error_informantion_and_exit("check_arguments", f" -s 参数指定的脚本文件扩展名必须是 .sh 或 .py，当前值：{script_path}")
         check_script_file(script_path)
 
     # 检查 -f 参数
     if args.f:
         if not os.path.exists(args.f):
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -f 参数指定的 CSV 文件不存在：{args.f}", file=sys.stderr)
-            sys.exit(1)
+            utils.print_error_informantion_and_exit("check_arguments", f" -f 参数指定的 CSV 文件不存在：{args.f}")
         if os.path.getsize(args.f) == 0:
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -f 参数指定的 CSV 文件为空：{args.f}", file=sys.stderr)
-            sys.exit(1)
+            utils.print_error_informantion_and_exit("check_arguments", f" -f 参数指定的 CSV 文件为空：{args.f}")
         # 不能是二进制文件
         if b'\x00' in open(args.f, 'rb').read(1024):
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} 错误: {args.f} 是二进制文件", file=sys.stderr)
-            sys.exit(1)
-
-    # # 检查 -t 参数
-    # if args.t:
-    #     if not args.t.isdigit():
-    #         print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -t 参数格式错误，命令或传输超时时间必须是正整数，当前值：{args.t}", file=sys.stderr)
-    #         sys.exit(1)
-
-    # if args.connect_timeout:
-    #     if not args.connect_timeout.isdigit():
-    #         print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} --conntimeout 参数格式错误，连接超时时间必须是正整数，当前值：{args.connect_timeout}", file=sys.stderr)
-    #         sys.exit(1)
+            utils.print_error_informantion_and_exit("check_arguments", f" 错误: {args.f} 是二进制文件")
 
     # 检查 -n 参数
     if args.n:
         if not args.n.isdigit():
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -n 参数格式错误，并发连接数必须是正整数，当前值：{args.n}", file=sys.stderr)
-            sys.exit(1)
+            utils.print_error_informantion_and_exit("check_arguments", f" -n 参数格式错误，并发连接数必须是正整数，当前值：{args.n}")
+
+    # 检查 -k 参数
+    if args.k:
+        if not os.path.isfile(args.k):
+            utils.print_error_informantion_and_exit("check_arguments", f" -k 指向的秘钥文件不存在，请检查路径：{args.k}")     
 
     # 检查 --disinteractive 参数
     if args.disinteractive and args.z:
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} --disinteractive 参数不能与 -z 一起使用", file=sys.stderr)
-        sys.exit(1)
+        utils.print_error_informantion_and_exit("check_arguments", f" --disinteractive 参数不能与 -z 一起使用")
+
+    # # 检查 -t 参数, isdigit 参数值是 int 下会报错
+    # if args.t:
+    #     if not args.t.isdigit():
+    #         utils.print_error_informantion_and_exit("check_arguments", f" -t 参数格式错误，命令或传输超时时间必须是正整数，当前值：{args.t}")
+
+    # if args.connect_timeout:
+    #     if not args.connect_timeout.isdigit():
+    #         utils.print_error_informantion_and_exit("check_arguments", f" --conntimeout 参数格式错误，连接超时时间必须是正整数，当前值：{args.connect_timeout}")
 
 
 def check_script_file(script_path):
@@ -165,8 +152,7 @@ def check_script_file(script_path):
 
         # 不能是二进制文件
         if b'\x00' in raw_data:
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_script_file]{config.COLOR_RESET} 错误: {script_path} 是二进制文件", file=sys.stderr)
-            sys.exit(1)
+            utils.print_error_informantion_and_exit("check_script_file", f" 错误: {script_path} 是二进制文件")
 
         if raw_data.startswith(b'\xEF\xBB\xBF'):
             # 有BOM，去掉BOM
@@ -174,13 +160,11 @@ def check_script_file(script_path):
         else:
             data = raw_data
         if not data.decode('utf-8', errors='ignore').encode('utf-8') == data:
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_script_file]{config.COLOR_RESET} 错误: {script_path} 不是UTF-8编码", file=sys.stderr)
-            sys.exit(1)
+            utils.print_error_informantion_and_exit("check_script_file", f" 错误: {script_path} 不是UTF-8编码")
 
         # 必须使用LF换行符(Unix格式)
         if b'\r\n' in data:
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_script_file]{config.COLOR_RESET} 错误: {script_path} 不是LF换行符(Unix格式)", file=sys.stderr)
-            sys.exit(1)
+            utils.print_error_informantion_and_exit("check_script_file", f" 错误: {script_path} 不是LF换行符(Unix格式)")
 
 
 def check_color_configs() -> None:
@@ -271,8 +255,7 @@ def check_configs() -> None:
             missing_configs.append(config_name)
     
     if missing_configs:
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_configs]{config.COLOR_RESET} 缺少必需的配置项: {', '.join(missing_configs)}", file=sys.stderr)
-        sys.exit(1)
+        utils.print_error_informantion_and_exit("check_configs", f" 缺少必需的配置项: {', '.join(missing_configs)}")
     
     # 检查数据类型
     type_errors = []
@@ -283,8 +266,7 @@ def check_configs() -> None:
     
     if type_errors:
         error_msg = "; ".join(type_errors)
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_configs]{config.COLOR_RESET} 配置项类型错误: {error_msg}", file=sys.stderr)
-        sys.exit(1)
+        utils.print_error_informantion_and_exit("check_configs", f" 配置项类型错误: {error_msg}")
     
     # 检查超时值必须是正整数
     timeout_configs = {
@@ -302,8 +284,7 @@ def check_configs() -> None:
     
     if timeout_errors:
         timeout_values = ", ".join(timeout_errors)
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_configs]{config.COLOR_RESET} 超时默认值必须是正整数（单位：秒），存在错误配置数值：'{timeout_values}'", file=sys.stderr)
-        sys.exit(1)
+        utils.print_error_informantion_and_exit("check_configs", f" 超时默认值必须是正整数（单位：秒），存在错误配置数值：'{timeout_values}'")
     
     # 检查目录配置必须有值且不为空
     dir_configs = {
@@ -322,13 +303,11 @@ def check_configs() -> None:
         
     if dir_errors:
         error_msg = "; ".join(dir_errors)
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_configs]{config.COLOR_RESET} 目录配置错误: {error_msg}", file=sys.stderr)
-        sys.exit(1)
+        utils.print_error_informantion_and_exit("check_configs", f" 目录配置错误: {error_msg}")
     
     # 检查sudo模式是否有效
     if config.DEFAULT_SUDO_MODE not in ['direct', 'sudo']:
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_configs]{config.COLOR_RESET} DEFAULT_SUDO_MODE 必须是 'direct' 或 'sudo', 当前值: '{config.DEFAULT_SUDO_MODE}'", file=sys.stderr)
-        sys.exit(1)
+        utils.print_error_informantion_and_exit("check_configs", f" DEFAULT_SUDO_MODE 必须是 'direct' 或 'sudo', 当前值: '{config.DEFAULT_SUDO_MODE}'")
     
     # 检查密码是否为有效的base64（如果提供了密码）
     if config.DEFAULT_PASSWORD:
@@ -337,8 +316,7 @@ def check_configs() -> None:
             # 尝试解码base64来验证格式
             base64.b64decode(config.DEFAULT_PASSWORD)
         except (binascii.Error, ValueError):
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_configs]{config.COLOR_RESET} DEFAULT_PASSWORD 不是有效的base64编码字符串", file=sys.stderr)
-            sys.exit(1)
+            utils.print_error_informantion_and_exit("check_configs", f" DEFAULT_PASSWORD 不是有效的base64编码字符串")
     
 
 
@@ -347,15 +325,13 @@ def check_dependencies():
 
     min_version = (3, 8)  
     if sys.version_info < min_version:
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_dependencies]{config.COLOR_RESET} Python 版本过低 (需要 >= {'.'.join(map(str, min_version))})，当前版本: {'.'.join(map(str, sys.version_info[:3]))}", file=sys.stderr)
-        sys.exit(1)
+        utils.print_error_informantion_and_exit("check_dependencies", f" Python 版本过低 (需要 >= {'.'.join(map(str, min_version))})，当前版本: {'.'.join(map(str, sys.version_info[:3]))}")
 
     required_versions = {'paramiko': '2.7.1'}
     for package, min_version in required_versions.items():
         installed_version = version(package)
         if tuple(map(int, installed_version.split('.'))) < tuple(map(int, min_version.split('.'))):
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_dependencies]{config.COLOR_RESET} {package} 版本过低 (需要 >= {min_version})，当前版本: {installed_version}", file=sys.stderr)
-            sys.exit(1)
+            utils.print_error_informantion_and_exit("check_dependencies", f" {package} 版本过低 (需要 >= {min_version})，当前版本: {installed_version}")
 
 
 def check_dangerous_dict(DANGEROUS_PATTERNS, validation_code=None):
@@ -366,24 +342,20 @@ def check_dangerous_dict(DANGEROUS_PATTERNS, validation_code=None):
     
     # 1. 检查规则是否为空
     if not DANGEROUS_PATTERNS:
-        print(f"{config.COLOR_RED}危险命令检测规则为空，程序退出！{config.COLOR_RESET}")
-        sys.exit(1)
+        utils.print_error_informantion_and_exit("check_dangerous_dict", "危险命令检测规则为空，程序退出！")
     
     # 2. 检查规则数量是否足够（至少10行）
     if len(DANGEROUS_PATTERNS) < 10:
-        print(f"{config.COLOR_RED}危险命令检测规则不足（当前{len(DANGEROUS_PATTERNS)}条，需要至少10条），程序退出！{config.COLOR_RESET}")
-        sys.exit(1)
+        utils.print_error_informantion_and_exit("check_dangerous_dict", f"危险命令检测规则不足（当前{len(DANGEROUS_PATTERNS)}条，需要至少10条），程序退出！")
     
     # 3. 检查规则完整性（每个规则必须包含必要的字段）
     required_fields = ['name', 'example', 'regex', 'risk_level']
     for i, pattern in enumerate(DANGEROUS_PATTERNS):
         for field in required_fields:
             if field not in pattern:
-                print(f"{config.COLOR_RED}危险命令检测规则不完整（第{i+1}条缺少字段'{field}'），程序退出！{config.COLOR_RESET}")
-                sys.exit(1)
+                utils.print_error_informantion_and_exit("check_dangerous_dict", f"危险命令检测规则不完整（第{i+1}条缺少字段'{field}'），程序退出！")
             if not pattern[field]:
-                print(f"{config.COLOR_RED}危险命令检测规则不完整（第{i+1}条字段'{field}'为空），程序退出！{config.COLOR_RESET}")
-                sys.exit(1)
+                utils.print_error_informantion_and_exit("check_dangerous_dict", f"危险命令检测规则不完整（第{i+1}条字段'{field}'为空），程序退出！")
     
     # 4. 校验危险模式规则是否被篡改
     if validation_code:
@@ -398,11 +370,9 @@ def check_dangerous_dict(DANGEROUS_PATTERNS, validation_code=None):
             actual_hash = hashlib.sha256(patterns_json.encode('utf-8')).hexdigest()
             
             if actual_hash != validation_code:
-                print(f"{config.COLOR_RED}风险命令检测规则已被篡改，程序退出！{config.COLOR_RESET}")
-                sys.exit(1)
+                utils.print_error_informantion_and_exit("check_dangerous_dict", "风险命令检测规则已被篡改，程序退出！")
         except Exception as e:
-            print(f"{config.COLOR_RED}规则校验失败: {e}{config.COLOR_RESET}")
-            sys.exit(1)
+            utils.print_error_informantion_and_exit("check_dangerous_dict", f"规则校验失败: {e}")
     
     # # 计算校验码（只需要执行一次）
     # import hashlib
@@ -428,8 +398,7 @@ def check_dangerous_patterns(args, dangerous_dict, disinteractive=False):
             with open(args.s, 'r', encoding='utf-8') as f:
                 lines = f.readlines()
         except Exception as e:
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_dangerous_patterns]{config.COLOR_RESET} 读取脚本内容失败: {str(e)}", file=sys.stderr)
-            exit(1)
+            utils.print_error_informantion_and_exit("check_dangerous_patterns", f"读取脚本内容失败: {str(e)}")
     else:
         lines = [args.c]
     
