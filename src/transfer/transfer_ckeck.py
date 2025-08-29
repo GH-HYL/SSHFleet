@@ -90,6 +90,19 @@ def check_single_path_writable(conn: Connection, current_path: str, use_sudo: bo
         
     return
 
+def check_remote_conflicts(conn: Connection, remote_path: str, local_path: str, use_sudo: bool, result: Dict[str, Any]) -> None:
+    """检查远程路径是否存在冲突"""
+    # 检查远程路径是否存在
+    if check_path_exists(conn, remote_path, use_sudo):
+        # 路径存在，检查是否为文件
+        if os.path.isfile(local_path):
+            # 本地为文件，检查远程是否也为文件
+            if check_path_exists(conn, remote_path, use_sudo):
+                raise Exception(f"远程路径 {remote_path} 已存在文件，上传将覆盖现有文件")
+        else:
+            # 本地为文件夹，检查远程是否也为文件夹
+            if not check_path_exists(conn, remote_path, use_sudo):
+                raise Exception(f"远程路径 {remote_path} 不存在，上传将创建新文件夹")
 
 def perform_pre_checks(conn: Connection, remote_path: str, local_path: str, total_size: int, use_sudo: bool, result: Dict[str, Any]) -> None:
     """执行所有预检查"""

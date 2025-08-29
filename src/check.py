@@ -49,11 +49,12 @@ def check_arguments(args):
     # 检查 -p 参数
     if args.p:
         if args.u:
-            # 上传模式：检查目标路径是文件夹，必须是/开头和结尾的绝对路径，且不能出现//
-            if not args.p.startswith('/') or not args.p.endswith('/'):
-                utils.print_error_informantion_and_exit("check_arguments", f" 上传模式：-p 参数指定的上传目录必须是绝对路径，且必须以/开头和结尾，当前值：{args.p}")
-            if '//' in args.p:
-                utils.print_error_informantion_and_exit("check_arguments", f" 上传模式：-p 参数指定的上传目录不能包含//，当前值：{args.p}")
+            # 不能用通配符
+            if '*' in args.p:
+                utils.print_error_informantion_and_exit("check_arguments", f" 上传模式：-p 参数指定的上传目录不能包含 * 号，路径用 / 结尾等同于 /* ，当前值：{args.p}")
+            # 上传模式：检查目标路径是文件夹，必须是/开头,和不能出现//
+            if not args.p.startswith('/') :
+                utils.print_error_informantion_and_exit("check_arguments", f" 上传模式：-p 参数指定的上传目录必须是绝对路径，且必须以/开头，当前值：{args.p}")
         elif args.d:
             # 下载模式：检查本路路径是否是文件夹
             if not os.path.isdir(args.p):
