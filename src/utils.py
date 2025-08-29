@@ -388,23 +388,43 @@ def print_error_informantion_and_exit( func_name: str, error_str: str ):
     exit(1)
 
 
+import re
+import os
 
 def args_normalize_path(path):
-    """规范化路径处理"""
-    # 处理URL情况（简单判断）
-    if re.match(r'^[a-zA-Z]+://', path):
-        return path
-        
-    # 转换分隔符
+    """
+    纯字符串层面的路径规范化处理（不涉及实际文件系统）
+    规则：
+      - 统一分隔符为 `/`
+      - 处理 `.` 和 `..`（仅字符串层面）
+      - 不强制添加或删除结尾 `/`
+      - 保留原始路径类型（绝对/相对）
+      - Windows 盘符转为 `C:/` 格式
+    返回值：处理后的路径字符串
+    """
+    path = str(path).strip()
+
+    # 统一转换分隔符（\ → /）
     path = path.replace("\\", "/")
-    
-    # 处理Windows驱动器号
-    if re.match(r'^[a-zA-Z]:', path):
-        return path[0] + path[1:].lstrip("/") or "/"
-    
-    # 处理UNC路径
-    if path.startswith("//"):
-        return "/" + path.lstrip("/")
-    
-    # 普通路径处理
-    return "/" + path.lstrip("/") if path.startswith("/") else path
+
+    # 记录是否以 / 结尾
+    ends_with_slash = path.endswith("/")
+
+    # 处理 Windows 盘符路径（如 C:\ → C:/）
+    if re.match(r'^[A-Za-z]:', path):
+        drive = path[0].upper()
+        rest = path[2:].lstrip("/")
+        path = f"{drive}:/{rest}" if rest else f"{drive}:/"
+        return path  # Windows 路径不处理结尾 /
+
+    # 使用 normpath 处理 . 和 ..（但会去掉结尾 /）
+    path = os.path.normpath(path).replace("\\", "/")
+
+    # 还原用户输入的结尾 /
+    if ends_with_slash and path != "/":
+        path += "/"
+
+    return path
+
+
+

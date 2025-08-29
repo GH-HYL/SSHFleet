@@ -1,0 +1,60 @@
+os.path类
+
+os.path.join()
+作用​​：跨平台拼接路径（自动处理 /或 ``）
+path = os.path.join("home", "user", "file.txt")  
+# 输出: "home/user/file.txt"（Linux）或 "home\\user\\file.txt"（Windows）
+
+os.path.split()
+​​作用​​：拆分路径为 ​​目录部分 + 文件名部分
+dir_part, file_part = os.path.split("/home/user/file.txt")  
+# dir_part="/home/user", file_part="file.txt"
+
+os.path.splitext()
+作用​​：分离文件名和扩展名
+name, ext = os.path.splitext("data.tar.gz")  
+# name="data.tar", ext=".gz"
+
+os.path.exists()
+作用​​：检查路径是否存在（文件或目录）
+if os.path.exists("/path/to/file"):
+    print("文件存在！")
+
+os.path.isfile()/ os.path.isdir()
+作用：判断路径是文件还是目录
+print(os.path.isfile("/home/user/file.txt"))  
+# True
+print(os.path.isdir("/home/user"))           
+# True
+
+os.path.isabs()
+作用​​：判断是否为绝对路径
+print(os.path.isabs("/home/user"))  # True（Linux）  
+print(os.path.isabs("C:\\file"))    # True（Windows）
+
+os.path.basename()
+作用​​：获取路径中的文件名部分
+print(os.path.basename("/home/user/file.txt"))  
+# "file.txt"
+
+os.path.dirname()
+作用：获取路径中的目录部分
+print(os.path.dirname("/home/user/file.txt"))  # "/home/user"
+
+os.path.getsize()/ os.path.getmtime()
+作用：获取文件大小（字节）和最后修改时间（时间戳）
+size = os.path.getsize("/path/to/file")        
+# 文件大小（字节）
+mtime = os.path.getmtime("/path/to/file")      
+# 修改时间（时间戳）
+
+
+os.path.normpath()
+作用：规范化路径（移除多余的 /或 \`，处理.和..`）
+path = os.path.normpath("/home//user/.././file.txt")  
+# 输出: "/home/file.txt"
+
+
+
+
+

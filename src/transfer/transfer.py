@@ -2,12 +2,9 @@ from nt import close
 import os
 import re
 import subprocess
-import signal
-from datetime import datetime
-from typing import List, Dict, Any, Optional, Tuple
-from unittest import result
-from invoke.exceptions import UnexpectedExit
 from posixpath import join as posix_join
+from datetime import datetime
+from typing import List, Dict, Any
 from fabric import Connection, Config
 from rich.progress import Progress, BarColumn, TextColumn, TimeRemainingColumn, TransferSpeedColumn, DownloadColumn, TaskID
 from rich.live import Live
@@ -69,29 +66,6 @@ def create_ssh_connection(node_info: Dict[str, Any], args: Any) -> Connection:
         )
 
     return conn
-
-def safe_remote_remove(conn: Connection, path: str, use_sudo: bool = False) -> Tuple[bool, Optional[str]]:
-    """
-    安全删除远程路径（不跟随符号链接）
-    Args:
-        conn: 已建立的连接
-        path: 要删除的路径
-        use_sudo: 是否使用sudo
-    Returns:
-        (是否成功, 错误信息)
-    """
-    clean_cmd = f"""
-        find {path} -type f -exec rm -f {{}} \\; && 
-        find {path} -type d -empty -delete
-    """
-    try:
-        if use_sudo:
-            conn.sudo(clean_cmd, hide=True)
-        else:
-            conn.run(clean_cmd, hide=True)
-        return True, None
-    except Exception as e:
-        return False, str(e)
 
 def process_local_symbolic_link(local_path: str, remote_path: str, sftp, progress: Progress, task_id: TaskID) -> bool:
     """
@@ -166,9 +140,6 @@ def prepare_remote_directory_structure(local_path: str, remote_base: str, sftp, 
         return remote_path
     return remote_base
 
-# ======================
-# 核心传输函数区
-# ======================
 def rsync_transfer(
     mode: str,  # 'upload' or 'download'
     local_path: str,
@@ -195,14 +166,15 @@ def rsync_transfer(
     """
     user_host = f"{node_info['user']}@{node_info['ip']}"
     port = node_info['port']
+    # rsync_path 用给给rsync --rsync-path，能决定远端rsync是否以sudo权限接收文件
     rsync_path = "sudo rsync" if use_sudo else "rsync"
     
     # 处理目录传输的路径
     if mode == 'upload':
         if os.path.isfile(local_path):
-            remote_path = posix_join(remote_path.rstrip('/'), os.path.basename(local_path))
+            remote_path = posix_join(remote_path.rstrip('/'), '.sshexec/tmp', os.path.basename(local_path))
         elif os.path.isdir(local_path):
-            remote_path = posix_join(remote_path.rstrip('/'), os.path.basename(local_path.rstrip('/')))
+            remote_path = posix_join(remote_path.rstrip('/'), '.sshexec/tmp', os.path.basename(local_path.rstrip('/')))
     
     # 构建rsync命令
     if mode == 'upload':
@@ -482,11 +454,15 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, use_rsync: bool, pr
         result.update({"exit_bool": True, "exit_str": "传输成功", "result_category": "传输成功"})
 
     except KeyboardInterrupt:
-        if conn:
-            conn.close()
+        if result['check_str'] == '预检查全部通过':
+            if args.u.isdir():
+                conn.sudo('rm -rf ' + args.p + '.sshexec/')
+            else:
+                conn.sudo('rm -f ' + args.p)
         raise KeyboardInterrupt
+
     except Exception as e:
-        handle_upload_error(e, conn, args, result, use_sudo)
+        pass
     finally:
         cleanup_resources(conn, result)
     
@@ -615,42 +591,6 @@ def initialize_result_dict(node_info: Dict[str, Any], args: Any, upload: bool = 
     return result
 
 
-def handle_upload_error(
-    e: Exception,
-    conn: Connection,
-    args: Any,
-    result: Dict[str, Any],
-    use_sudo: bool
-) -> None:
-    """处理上传错误"""
-    result["connect_bool"] = False if result["connect_bool"] is None else result["connect_bool"]
-    result["exit_bool"] = False
-    result["exit_status"] = str(e)
-    result["transfer_error_str"] = str(e)
-    
-    if "磁盘空间不足" not in str(e) and "目标路径写失败" not in str(e):
-        result["result_category"] = "传输失败"
-        
-    # 只在特定条件下清理
-    should_cleanup = (
-        interrupted or
-        "disk space" in str(e).lower() or
-        "no space" in str(e).lower()
-    )
-
-    if should_cleanup and "upload_remote" in result:
-        try:
-            remote_path = result["upload_remote"]
-            if os.path.isdir(args.u):
-                basename = os.path.basename(args.u.rstrip('/'))
-                remote_path = posix_join(remote_path.rstrip('/'), basename)
-            
-            success, error = safe_remote_remove(conn, remote_path, use_sudo)
-            if not success:
-                result["cleanup_error"] = error
-        except Exception as cleanup_err:
-            result["cleanup_error"] = str(cleanup_err)
-
 def handle_download_error(e: Exception, result: Dict[str, Any]) -> None:
     """处理下载错误"""
     result["connect_bool"] = False if result["connect_bool"] is None else result["connect_bool"]
@@ -682,9 +622,8 @@ def cleanup_resources(conn: Connection, result: Dict[str, Any]) -> None:
         result["thread_time_cost"] = (result["thread_end_time"] - result["thread_start_time"]).total_seconds()
     else:
         result["thread_time_cost"] = 0.0
-# ======================
-# 主执行函数
-# ======================
+
+
 def execute_transfer(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[str, Any]]:
     """
     主执行函数
