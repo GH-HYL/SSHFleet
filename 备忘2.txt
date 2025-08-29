@@ -1,0 +1,51 @@
+我这块的逻辑不对，你改一下，
+新的逻辑很复杂
+所有行为都不跟踪连接 preserve_symlinks=True 
+
+两个路径的情况如下：
+loacl_path有两种情况
+第一个是 local是文件 你传文件就可以了
+第二个是 local是路径，你需要传这个路径以下的所有文件
+
+remote_path 就一种情况，一个绝对路径的的目录（我代码之前已经处理一定是路径）
+
+传输前要检查文件是否存在使用sftp.lsdir
+
+
+首先，由于sftp不支持 直接输入sudo参数
+
+所以采取先传临时路径下 再 '\mv -n 临时路径/* remote_path'
+tmp_dir = f"{remote_path}/.sshexec/upload_tmp/{os.urandom(4).hex()}"
+conn.sudo(f"mkdir -p {tmp_dir}", hide=True, warn=True) if use_sudo else conn.run(f"mkdir -p {tmp_dir}", hide=True, warn=True)
+如果 连创建路径都失败直接 raise  创建传输文件的临时目录失败
+
+上面是特殊情况描述，下面是实现的具体逻辑顺序
+try   with conn.sftp() as sftp:  except中断 pass  excep 普通报错 pass finally 关闭sftp
+打开sftp后  sftp.listdir() 留存内容 如果list失败  raise  无权限浏览远程路径内容
+创建一个列表， duplicate
+local 是文件 直接对比文件名，重名 append列表 文件名
+local 是文件夹 抓取所有文件夹下的所有文件名，比对 目标路径名， 每循环查询一个重名 append列表 文件名
+检查append列表 如果有值，直接rasie 文件出现重名，退出上传
+append列表为空，就创建临时路径 tmp_dir （一定要检查append列表空才创建，不然容易出现冗余数据）
+然后就try  循环上传文件 （记得使用 上传的 callback参数 更新进度条） 记得except 异常
+最后的最后  关闭sftp（如果需要的话）
+
+
+更新函数
+transfer_progress.update(transfer_task,description="传输中",completed=0,ip=node_info["ip"],)
+
+completed从callback参数获得
+
+
+哦 你提醒我了， local是路径，你需要传这个路径以下的所有文件
+这其实描述的不完全 ， 这个local下面 也可能有无限层级的文件夹，还有可能下面有文件 所以 你检查重名的时候 也要检查
+local 下面的文件夹名 是不是和目标remote重名，至于 local下的文件夹下的内容就不需要递归检查了，
+但下面上传文件你得上传，如果 文件不再 local下面 在 local文件夹下面或者更深
+检测到这里 你还需要 mkdir -p 递归创建，直到可以存放深层文件
+这是不是需要考虑 你觉得有道理吗
+还有更新进度条，不需要传入total_size 这个值我已经在第一次创建进度条的时候就定义了
+而且 用 completed=transferred 这个completed 不太合适吧， 
+ if os.path.isfile(local_path): 的时候 还可以，因为只有一个文件，传完文件 就等于整个任务结束了，
+但 多个文件传输 只能用累计来更新 直接用 callback=progress_callback就不合适了，
+我total_size在定义的时候是所有文件的 byte值 我已经在创建进度条的时候 已经传入了这个数值， 已经with打开进度条的更新状态了，  你更新进度的时候无视这个参数，不需要你处理，你只管更新完成数值 
+把修改后的完整函数发我

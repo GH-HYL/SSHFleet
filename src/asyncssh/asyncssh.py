@@ -161,7 +161,7 @@ async def asyncssh_connect_execute_output(
         # 协程处理连接中的异常的错误分类
         result["connect_str"] = str(e)
         result["connect_bool"] = False
-        result["result_category"] = utils.async_classify_error(str(e))
+        result["result_category"] = utils.connect_error_classify(str(e))
 
     # 记录执行结束时间和耗时
     thread_end_time = datetime.now()

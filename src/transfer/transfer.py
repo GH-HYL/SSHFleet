@@ -1,3 +1,4 @@
+from logging import warn
 from nt import close
 import os
 import re
@@ -6,6 +7,8 @@ from posixpath import join as posix_join
 from datetime import datetime
 from typing import List, Dict, Any
 from fabric import Connection, Config
+from numpy import append
+from pandas import api
 from rich.progress import Progress, BarColumn, TextColumn, TimeRemainingColumn, TransferSpeedColumn, DownloadColumn, TaskID
 from rich.live import Live
 from rich.layout import Layout
@@ -112,120 +115,135 @@ def transfer_file_via_sftp(local_file: str, remote_file: str, sftp, progress: Pr
                 transferred += len(data)
                 progress.update(task_id, advance=len(data))
 
-def prepare_remote_directory_structure(local_path: str, remote_base: str, sftp, tmp_dir: str = None) -> str:
-    """
-    准备远程目录结构
-    Args:
-        local_path: 本地路径
-        remote_base: 远程基础路径
-        sftp: SFTP客户端对象
-        tmp_dir: 临时目录路径(用于sudo模式)
-    Returns:
-        str: 最终远程路径
-    """
-    if os.path.isdir(local_path):
-        basename = os.path.basename(local_path.rstrip('/'))
-        remote_path = posix_join(remote_base.rstrip('/'), basename)
-        
-        # 在临时目录或目标目录创建结构
-        target_path = posix_join(tmp_dir, basename) if tmp_dir else remote_path
-        for root, dirs, _ in os.walk(local_path):
-            for dir_name in dirs:
-                rel_path = os.path.join(root, dir_name).replace(local_path, target_path).replace('\\', '/')
-                try:
-                    sftp.mkdir(rel_path)
-                except IOError as e:
-                    if "File exists" not in str(e):
-                        raise
-        return remote_path
-    return remote_base
 
-def sftp_upload(
-    conn: Connection,
-    local_path: str,
-    remote_path: str,
-    progress: Progress,
-    task_id: TaskID,
-    size: int,
-    use_sudo: bool = False
-) -> None:
+def sftp_upload(conn: Connection, local_path: str, remote_path: str, transfer_progress: Progress, task_id: TaskID, result: dict, use_sudo: bool = False) -> None:
     """
     使用SFTP上传文件的核心函数
     Args:
         conn: 已建立的SSH连接
         local_path: 本地路径
-        remote_path: 远程路径
-        progress: 进度条对象
+        remote_path: 远程路径(必须是绝对路径的目录)
+        transfer_progress: 进度条对象
         task_id: 进度条任务ID
-        size: 总大小(用于进度条)
+        total_size: 总大小(用于进度条)
         use_sudo: 是否使用sudo
     """
-    if use_sudo:
-        # sudo模式需要先上传到临时目录
-        home_dir = conn.run("echo $HOME", hide=True).stdout.strip()
-        tmp_dir = f"{home_dir}/.sshexec/upload_tmp/{os.urandom(4).hex()}"
-        
-        try:
-            conn.run(f"mkdir -p {tmp_dir}", hide=True)
+    # 初始化变量
+    duplicate_items = []
+    tmp_dir = f"{remote_path}/.sshexec/upload_tmp/{os.urandom(4).hex()}"
+    all_bytes_completed = 0
+    
+    def progress_callback(bytes_sent, _):
+        """回调函数：基于累计字节数更新进度"""
+        nonlocal all_bytes_completed
+        current_total = all_bytes_completed + bytes_sent
+        transfer_progress.update(
+            task_id,
+            description="传输中",
+            completed=current_total,
+        )
+    
+    try:
+        with conn.sftp() as sftp:
+            try:
+                # 获取远程目录现有内容
+                existing_items = set(sftp.listdir(remote_path))
+            except Exception as e:
+                result["exit_str"] = str(e) 
+                raise Exception(f"无权限浏览远程路径内容")
             
-            with conn.sftp() as sftp:
-                final_remote = prepare_remote_directory_structure(local_path, remote_path, sftp, tmp_dir)
-                
-                # 上传文件
-                if os.path.isdir(local_path):
+            # 检查冲突（文件和文件夹名）
+            if os.path.isfile(local_path):
+                # 单个文件情况
+                filename = os.path.basename(local_path)
+                if filename in existing_items:
+                    duplicate_items.append(filename)
+            else:
+                # 目录情况
+                for item in os.listdir(local_path):
+                    if item in existing_items:
+                        duplicate_items.append(item)
+            
+            if duplicate_items:
+                raise Exception(f"目标路径已存在同名项目: {', '.join(duplicate_items)}")
+            
+            # 创建临时目录
+            mkdir_tmp_dir_command = f"mkdir -p {tmp_dir}"
+            if use_sudo:
+                mkdir_tmp_dir_result = conn.sudo(mkdir_tmp_dir_command, hide=True, warn=True)
+            else:
+                mkdir_tmp_dir_result = conn.run(mkdir_tmp_dir_command, hide=True, warn=True)
+            
+            if mkdir_tmp_dir_result.failed:
+                raise Exception("创建传输文件的临时目录失败")
+            
+            try:
+                if os.path.isfile(local_path):
+                    # 单个文件上传
+                    remote_file = f"{tmp_dir}/{os.path.basename(local_path)}"
+                    sftp.put(local_path, remote_file, callback=progress_callback, preserve_mtime=True)
+                    all_bytes_completed += os.path.getsize(local_path)
+                else:
+                    # 目录上传
                     for root, _, files in os.walk(local_path):
                         for file in files:
                             local_file = os.path.join(root, file)
-                            remote_file = os.path.join(root, file).replace(local_path, posix_join(tmp_dir, os.path.basename(local_path.rstrip('/')))).replace('\\', '/')
+                            relative_path = os.path.relpath(local_file, local_path)
+                            remote_file = posix_join(tmp_dir, relative_path).replace('\\', '/')
                             
-                            if process_local_symbolic_link(local_file, remote_file, sftp, progress, task_id):
-                                continue
-                                
-                            transfer_file_via_sftp(local_file, remote_file, sftp, progress, task_id)
-                else:
-                    remote_file = f"{tmp_dir}/{os.path.basename(local_path)}"
-                    if not process_local_symbolic_link(local_path, remote_file, sftp, progress, task_id):
-                        transfer_file_via_sftp(local_path, remote_file, sftp, progress, task_id)
-            
-            # 移动到最终位置
-            basename = os.path.basename(local_path.rstrip('/'))
-            if os.path.isdir(local_path):
-                conn.sudo(f"mkdir -p {remote_path}/{basename}", hide=True)
-                conn.sudo(f"cp -r {tmp_dir}/{basename}/* {remote_path}/{basename}/", hide=True)
-            else:
-                conn.sudo(f"mkdir -p {remote_path}", hide=True)
-                conn.sudo(f"mv {tmp_dir}/* {remote_path}/", hide=True)
+                            # 确保远程目录存在
+                            remote_dir = os.path.dirname(remote_file)
+                            try:
+                                sftp.stat(remote_dir)
+                            except IOError:
+                                # 递归创建目录
+                                parts = remote_dir.split('/')
+                                path = ''
+                                for part in parts:
+                                    if not part:
+                                        continue
+                                    path += '/' + part
+                                    try:
+                                        sftp.stat(path)
+                                    except:
+                                        sftp.mkdir(path)
+                            
+                            # 上传文件并更新进度
+                            sftp.put(local_file, remote_file, callback=progress_callback, preserve_mtime=True)
+                            all_bytes_completed += os.path.getsize(local_file)
                 
-        finally:
-            # 清理临时目录
-            cleanup_result = conn.run(f"rm -rf {tmp_dir}", hide=True, warn=True)
-            if cleanup_result.failed:
-                print(f"警告: 临时目录清理失败: {cleanup_result.stderr}")
-    else:
-        # 非sudo模式直接上传
-        with conn.sftp() as sftp:
-            remote_path = prepare_remote_directory_structure(local_path, remote_path, sftp)
-            
-            if os.path.isdir(local_path):
-                for root, _, files in os.walk(local_path):
-                    for file in files:
-                        local_file = os.path.join(root, file)
-                        remote_file = os.path.join(root, file).replace(local_path, remote_path).replace('\\', '/')
-                        
-                        if process_local_symbolic_link(local_file, remote_file, sftp, progress, task_id):
-                            continue
-                            
-                        transfer_file_via_sftp(local_file, remote_file, sftp, progress, task_id)
+            except Exception as e:
+                raise Exception(f"文件上传失败: {str(e)}")
+    
+    except Exception as e:
+        raise Exception(f"SFTP操作失败: {str(e)}")
+    
+    finally:
+        # 移动文件到最终位置
+        try:
+            if use_sudo:
+                conn.sudo(f"\\mv -n {tmp_dir}/* {remote_path}/", hide=True, warn=True)
             else:
-                remote_file = posix_join(remote_path.rstrip('/'), os.path.basename(local_path))
-                if not process_local_symbolic_link(local_path, remote_file, sftp, progress, task_id):
-                    transfer_file_via_sftp(local_path, remote_file, sftp, progress, task_id)
+                conn.run(f"\\mv -n {tmp_dir}/* {remote_path}/", hide=True, warn=True)
+        except Exception as e:
+            raise Exception(f"移动文件到最终位置失败: {str(e)}")
+        
+        # 清理临时目录
+        try:
+            cleanup_cmd = f"rm -rf {tmp_dir}"
+            if use_sudo:
+                conn.sudo(cleanup_cmd, hide=True, warn=True)
+            else:
+                conn.run(cleanup_cmd, hide=True, warn=True)
+        except Exception as e:
+            print(f"警告: 临时目录清理失败: {str(e)}")
+
 
 def sftp_download(
     conn: Connection,
     remote_path: str,
     local_path: str,
-    progress: Progress,
+    transfer_progress: Progress,
     task_id: TaskID,
     size: int
 ) -> None:
@@ -235,7 +253,7 @@ def sftp_download(
         conn: 已建立的SSH连接
         remote_path: 远程路径
         local_path: 本地存储路径
-        progress: 进度条对象
+        transfer_progress: 进度条对象
         task_id: 进度条任务ID
         size: 总大小(用于进度条)
     """
@@ -256,7 +274,7 @@ def sftp_download(
                 link_target = sftp.readlink(remote_item)
                 if not link_target.startswith(('..', '/')):
                     os.symlink(link_target, local_item)
-                progress.update(task_id, advance=1)
+                transfer_progress.update(task_id, advance=1)
                 return
             
             # 处理目录
@@ -279,19 +297,19 @@ def sftp_download(
                             if not data:
                                 break
                             local_f.write(data)
-                            progress.update(task_id, advance=len(data))
+                            transfer_progress.update(task_id, advance=len(data))
         
         process_item(remote_path, final_local_path)
 
 
-def upload_file_or_dir(node_info: Dict[str, Any], args: Any, use_rsync: bool, progress: Progress, task_id: TaskID, use_sudo: bool = False, total_size: int = 0) -> Dict[str, Any]:
+def upload_file_or_dir(node_info: Dict[str, Any], args: Any, transfer_progress: Progress, task_id: TaskID, use_sudo: bool = False, total_size: int = 0) -> Dict[str, Any]:
     """
     上传文件或目录到远程节点
     Args:
         node_info: 节点信息字典
         args: 命令行参数
         use_rsync: 是否使用rsync
-        progress: 进度条对象
+        transfer_progress: 进度条对象
         task_id: 进度条任务ID
         use_sudo: 是否使用sudo
         total_size: 本地文件总大小(字节)
@@ -301,7 +319,8 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, use_rsync: bool, pr
 
     # 结果字典初始化
     result = initialize_result_dict(node_info, args, upload=True)
-
+    result["transfer_str"] = []
+    result["check_str"] = []
     result["thread_start_time"] = datetime.now()
     
     try:
@@ -319,29 +338,35 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, use_rsync: bool, pr
         except Exception as e:
             result["connect_bool"] = False
             result["connect_str"] = str(e)
+            result["result_category"] = utils.connect_error_classify(str(e))
+            return result
 
         # 检查远程操作系统
         try:
-            transfer_ckeck.check_unix_os(conn)
+            transfer_ckeck.check_unix_os(conn, result)
         except Exception as e:
-            result["result_category"] = str(e)
-            result["check_str"] = str(e)
-            result["check_bool"] = False
+            result["check_str"].append("非Unix系统，检查/bin和/usr目录是否存在失败")
+            result["result_category"] = "非Unix系统"
             return result
         
         # 预检查执行
         try:
             transfer_ckeck.perform_pre_checks(conn, args.p, args.u, total_size, use_sudo, result)
         except Exception as e:
+            result["check_str"].append(str(e))
             result["result_category"] = str(e)
-            result["check_str"] = str(e)
-            result["check_bool"] = False
             return result
         
-        result["usd_rsync"] = False
-        sftp_upload(conn, args.u, args.p, progress, task_id, total_size, use_sudo)
+        try:
+            sftp_upload(conn, args.u, args.p, transfer_progress, task_id, result, use_sudo)
+        except Exception as e:
+            result["exit_bool"] = False
+            result["exit_str"] = str(e) if not result["exit_str"] else result["exit_str"]
+            result["transfer_str"].append(str(e))
+            result["result_category"] = str(e)
+            return result
         
-        # 传输后检查
+        # 传输后空间检查
         result["disk_free2"] = transfer_ckeck.check_disk_space(conn, args.p, total_size, use_sudo, result)
         result.update({"exit_bool": True, "exit_str": "传输成功", "result_category": "传输成功"})
 
@@ -363,7 +388,6 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, use_rsync: bool, pr
 def download_file_or_dir(
     node_info: Dict[str, Any],
     args: Any,
-    use_rsync: bool,
     progress: Progress,
     task_id: TaskID,
     use_sudo: bool = False,
@@ -437,10 +461,10 @@ def initialize_result_dict(node_info: Dict[str, Any], args: Any, upload: bool = 
         "ip": node_info.get("ip"),
         "connect_bool": None,
         "connect_str": None,
-        "check_bool": None,
         "check_str": None,
         "disk_free1": None,
         "disk_free2": None,
+        "transfer_str": None,
         "exit_bool": None,
         "exit_status": None,
         "exit_str": None,
@@ -464,7 +488,6 @@ def initialize_result_dict(node_info: Dict[str, Any], args: Any, upload: bool = 
     elif download:
         del result["disk_free1"]
         del result["disk_free2"]
-        del result["stdout_match_error_str"]
         del result["upload_local"]
         del result["upload_remote"]
     else:
@@ -575,9 +598,9 @@ def execute_transfer(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[s
                     
                     # 执行传输
                     if hasattr(args, 'u') and args.u:
-                        result = upload_file_or_dir(node_info, args, False, transfer_progress, transfer_task, use_sudo, total_size)
+                        result = upload_file_or_dir(node_info, args, transfer_progress, transfer_task, use_sudo, total_size)
                     elif hasattr(args, 'd') and args.d:
-                        result = download_file_or_dir(node_info, args, False, transfer_progress, transfer_task, use_sudo, total_size)
+                        result = download_file_or_dir(node_info, args, transfer_progress, transfer_task, use_sudo, total_size)
                     else:
                         # 参数错误时创建错误结果
                         utils.print_error_informantion_and_exit("execute_transfer", f"参数错误,请联系开发者检查args.u和.args.d值的有效性，当前值：{args.u},{args.d}")

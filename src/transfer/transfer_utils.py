@@ -35,3 +35,20 @@ def calculate_local_size(path: str) -> int:
     except (PermissionError, OSError):
         pass
     return 0
+
+
+def update_transfer_progress(progress, task_id, completed, description=None, ip=None):
+    """更新传输进度条"""
+    update_args = {"completed": completed}
+    if description:
+        update_args["description"] = description
+    if ip:
+        update_args["ip"] = ip
+    progress.update(task_id, **update_args)
+
+def update_node_progress(progress, task_id, completed, description=None):
+    """更新节点进度条"""
+    update_args = {"completed": completed}
+    if description:
+        update_args["description"] = description
+    progress.update(task_id, **update_args)

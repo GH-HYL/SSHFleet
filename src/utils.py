@@ -306,7 +306,7 @@ def create_latest_log_symlink():
             print("提示: 请尝试使用管理员/root权限运行")
 
 
-def async_classify_error(error_text: str) -> str:
+def connect_error_classify(error_text: str) -> str:
     """根据连接时的错误文本内容进行分类"""
     import src.dict as dict
     
