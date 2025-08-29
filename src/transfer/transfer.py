@@ -140,109 +140,6 @@ def prepare_remote_directory_structure(local_path: str, remote_base: str, sftp, 
         return remote_path
     return remote_base
 
-def rsync_transfer(
-    mode: str,  # 'upload' or 'download'
-    local_path: str,
-    remote_path: str,
-    node_info: Dict[str, Any],
-    progress: Progress,
-    task_id: TaskID,
-    result: Dict[str, Any],
-    use_sudo: bool = False,
-    total_size: int = 0  # 新增总大小参数
-) -> None:
-    """
-    使用rsync进行文件传输的核心函数
-    Args:
-        mode: 传输模式，上传(upload)或下载(download)
-        local_path: 本地路径
-        remote_path: 远程路径
-        node_info: 节点信息字典
-        progress: 进度条对象
-        task_id: 进度条任务ID
-        result: 用于存储传输结果的字典
-        use_sudo: 是否使用sudo
-        total_size: 总字节数(用于进度计算)
-    """
-    user_host = f"{node_info['user']}@{node_info['ip']}"
-    port = node_info['port']
-    # rsync_path 用给给rsync --rsync-path，能决定远端rsync是否以sudo权限接收文件
-    rsync_path = "sudo rsync" if use_sudo else "rsync"
-    
-    # 处理目录传输的路径
-    if mode == 'upload':
-        if os.path.isfile(local_path):
-            remote_path = posix_join(remote_path.rstrip('/'), '.sshexec/tmp', os.path.basename(local_path))
-        elif os.path.isdir(local_path):
-            remote_path = posix_join(remote_path.rstrip('/'), '.sshexec/tmp', os.path.basename(local_path.rstrip('/')))
-    
-    # 构建rsync命令
-    if mode == 'upload':
-        source = local_path
-        dest = f"{user_host}:{remote_path}"
-    else:  # download
-        base_name = os.path.basename(remote_path.rstrip('/'))
-        renamed_local = f"{base_name}_{node_info['ip']}"
-        dest = os.path.join(local_path, renamed_local)
-        source = f"{user_host}:{remote_path}"
-    
-    cmd = [
-        "rsync",
-        "-avz",
-        "--progress",
-        "--rsync-path", rsync_path,
-        "-e", f"ssh -p {port} -o StrictHostKeyChecking=no",
-        "--no-links" if mode == 'download' else None,  # 下载时不跟随符号链接
-        source,
-        dest
-    ]
-    cmd = [c for c in cmd if c is not None]  # 移除None参数
-    
-    # 执行rsync命令
-    process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    stdout_lines = []
-    stdout_match_error = []
-
-    while True:
-        if interrupted:
-            process.terminate()
-            raise Exception("传输被中断")
-            
-        line = process.stdout.readline() if process.stdout else ""
-        if not line and process.poll() is not None:
-            break
-        
-        stdout_lines.append(line)
-        
-        # 更新进度条(统一使用字节)
-        try:
-            if mode == 'upload':
-                match = re.search(r'(\d+)%', line)
-                if match and total_size > 0:
-                    percent = int(match.group(1))
-                    bytes_transferred = int(total_size * percent / 100)
-                    progress.update(task_id, advance=bytes_transferred - progress.tasks[task_id].completed)
-            else:  # download
-                if line.strip() and line.endswith('%') and total_size > 0:
-                    percent = int(line.split()[-1].replace('%', ''))
-                    bytes_transferred = int(total_size * percent / 100)
-                    progress.update(task_id, advance=bytes_transferred - progress.tasks[task_id].completed)
-        except (ValueError, IndexError):
-            stdout_match_error.append(f"标准输出匹配传输进度失败: {line}")
-
-    process.wait()
-    
-    # 记录结果
-    result.update({
-        "transfer_stdout": ''.join(stdout_lines),
-        "transfer_stderr": process.stderr.read() if process.stderr else "",
-        "stdout_match_error_str": '\n'.join(stdout_match_error),
-        "exit_status": process.returncode
-    })
-
-    if process.returncode != 0:
-        raise Exception(f"rsync传输失败: {result['transfer_stderr']}")
-
 def sftp_upload(
     conn: Connection,
     local_path: str,
@@ -441,13 +338,8 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, use_rsync: bool, pr
             result["check_bool"] = False
             return result
         
-        # 选择传输方式
-        if use_rsync and transfer_ckeck.check_remote_command(conn, use_sudo):
-            result["usd_rsync"] = True
-            rsync_transfer('upload', args.u, args.p, node_info, progress, task_id, result, use_sudo, total_size)
-        else:
-            result["usd_rsync"] = False
-            sftp_upload(conn, args.u, args.p, progress, task_id, total_size, use_sudo)
+        result["usd_rsync"] = False
+        sftp_upload(conn, args.u, args.p, progress, task_id, total_size, use_sudo)
         
         # 传输后检查
         result["disk_free2"] = transfer_ckeck.check_disk_space(conn, args.p, total_size, use_sudo, result)
@@ -524,13 +416,8 @@ def download_file_or_dir(
             ip=node_info["ip"]
         )
         
-        # 选择传输方式
-        if use_rsync and transfer_ckeck.check_remote_command(conn, use_sudo):
-            result["usd_rsync"] = True
-            rsync_transfer('download', args.p, args.d, node_info, progress, task_id, result, use_sudo)
-        else:
-            result["usd_rsync"] = False
-            sftp_download(conn, args.d, args.p, progress, task_id, total_size)
+        result["usd_rsync"] = False
+        sftp_download(conn, args.d, args.p, progress, task_id, total_size)
         
         result.update({"exit_bool": True, "exit_str": "传输成功", "result_category": "传输成功"})
         
@@ -554,11 +441,6 @@ def initialize_result_dict(node_info: Dict[str, Any], args: Any, upload: bool = 
         "check_str": None,
         "disk_free1": None,
         "disk_free2": None,
-        "usd_rsync": None,
-        "transfer_stdout": None,
-        "transfer_stderr": None,
-        "stdout_match_error_str": None,
-        "transfer_error_str": None,
         "exit_bool": None,
         "exit_status": None,
         "exit_str": None,
@@ -573,8 +455,8 @@ def initialize_result_dict(node_info: Dict[str, Any], args: Any, upload: bool = 
         "port": node_info.get("port"),
         "user": node_info.get("user"),
         "password": node_info.get("password"),
-        "connect_timeout": 10,
-        "transfer_timeout": getattr(args, 't', None),
+        "connect_timeout": args.conntime,
+        "transfer_timeout": args.t,
     }
     if upload:
         del result["download_loacl"]
@@ -638,7 +520,6 @@ def execute_transfer(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[s
     
     # 初始化参数
     use_sudo = True if args.m == "sudo" else False
-    use_rsync = transfer_ckeck.check_rsync_available()
     total_size = transfer_utils.calculate_local_size(args.u) if hasattr(args, 'u') else 0
     
     # rich库中的 Layout类来创建一个垂直分割的布局结构，
@@ -680,7 +561,7 @@ def execute_transfer(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[s
     results = []
     
     try:
-        # 使用 ​​Rich 库​​的语法，用于创建一个实时更新的控制台界面，允许内容在控制台中动态刷新，而不是每次更新都创建新输出
+        # 使用 Rich 库的语法，用于创建一个实时更新的控制台界面，允许内容在控制台中动态刷新，而不是每次更新都创建新输出
         with Live(layout, console=Console(), refresh_per_second=10):
             for node_info in nodesinfos:
                 try:
@@ -694,9 +575,9 @@ def execute_transfer(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[s
                     
                     # 执行传输
                     if hasattr(args, 'u') and args.u:
-                        result = upload_file_or_dir(node_info, args, use_rsync, transfer_progress, transfer_task, use_sudo, total_size)
+                        result = upload_file_or_dir(node_info, args, False, transfer_progress, transfer_task, use_sudo, total_size)
                     elif hasattr(args, 'd') and args.d:
-                        result = download_file_or_dir(node_info, args, use_rsync, transfer_progress, transfer_task, use_sudo, total_size)
+                        result = download_file_or_dir(node_info, args, False, transfer_progress, transfer_task, use_sudo, total_size)
                     else:
                         # 参数错误时创建错误结果
                         utils.print_error_informantion_and_exit("execute_transfer", f"参数错误,请联系开发者检查args.u和.args.d值的有效性，当前值：{args.u},{args.d}")
@@ -708,7 +589,7 @@ def execute_transfer(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[s
                     if result["exit_bool"]:
                         transfer_progress.update(transfer_task, description="[green]✓ 完成",ip=node_info["ip"])
                     else:
-                        transfer_progress.update(transfer_task, description="[red]✗✗ 失败",ip=node_info["ip"])
+                        transfer_progress.update(transfer_task, description="[red]✗✗✗✗ 失败",ip=node_info["ip"])
                     node_progress.update(node_task, advance=1)
 
 
@@ -725,7 +606,7 @@ def execute_transfer(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[s
                     })
                     results.append(result)
                     # 更新进度条状态
-                    transfer_progress.update(transfer_task, description="[red]✗✗ 异常", ip=node_info["ip"])
+                    transfer_progress.update(transfer_task, description="[red]✗✗✗✗ 异常", ip=node_info["ip"])
                     node_progress.update(node_task, advance=1)
                     continue
         
@@ -745,9 +626,7 @@ def execute_transfer(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[s
         # 清理资源
         transfer_progress.remove_task(transfer_task)
         node_progress.remove_task(node_task)
-        # 清理资源
-        transfer_progress.remove_task(transfer_task)
-        node_progress.remove_task(node_task)
+
     except Exception as e:
         if 'result' not in locals():
             result = initialize_result_dict(node_info, args, upload=hasattr(args, 'u'), download=hasattr(args, 'd'))
@@ -757,10 +636,7 @@ def execute_transfer(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[s
             "connect_str": error_msg if result["connect_str"] is None else result["connect_str"],
             "exit_bool": False if result["exit_bool"] is None else result["exit_bool"],
             "exit_str": error_msg if result["exit_str"] is None else result["exit_str"],
-            "result_category": f"传输失败（{type(e).__name__}）"
+            "result_category": f"传输失败，异常信息未识别分类：{type(e).__name__}"
         })
     finally:
         return results
-
-
-
