@@ -12,10 +12,10 @@ def check_path_exists(conn: Connection, path: str, use_sudo: bool, result: Dict[
     command_check_exists = f"test -e {path}"
     try:
         conn.sudo(command_check_exists, hide=True) if use_sudo else conn.run(command_check_exists, hide=True)
-        result["check_str"].append(f"路径存在，当前路径: {path}")
+        result["check_str"] += "\n" + f"路径存在，当前路径: {path}"
         return True
     except UnexpectedExit:
-        result["check_str"].append(f"路径不存在，当前路径: {path}")
+        result["check_str"] += "\n" + f"路径不存在，当前路径: {path}"
         return False
 
 
@@ -27,7 +27,7 @@ def check_disk_space(conn: Connection, current_path: str, total_size: int, use_s
     df_command = f"df -k --output=avail {current_path} | tail -n 1"
     try:
         disk_free = conn.sudo(df_command, hide=True) if use_sudo else conn.run(df_command, hide=True)
-        result["check_str"].append(f"路径 {current_path} 的磁盘空间信息: {disk_free.stdout.strip()}")
+        result["check_str"] += '\n' + f"路径 {current_path} 的磁盘空间信息: {disk_free.stdout.strip()}"
     except UnexpectedExit:
         raise Exception(f"无法获取路径 {current_path} 的磁盘空间信息")
     
@@ -36,7 +36,7 @@ def check_disk_space(conn: Connection, current_path: str, total_size: int, use_s
     if disk_free < total_size / 1024:  # 转换为KB比较
         raise Exception("远程路径磁盘空间不足")
     else:
-        result["check_str"].append(f'远程路径磁盘空间充足,当前路径: {current_path}')
+        result["check_str"] += '\n' + f'远程路径磁盘空间充足,当前路径: {current_path}'
 
     return disk_free
 
@@ -54,27 +54,27 @@ def check_single_path_writable(conn: Connection, current_path: str, use_sudo: bo
     # 检查路径是否可写
     try:
         if use_sudo:
-            check_write = conn.sudo(f"touch {test_file}", hide=True, warn=True)
+            conn.sudo(f"touch {test_file}", hide=True, warn=True)
         else:
-            check_write = conn.run(f"touch {test_file}", hide=True, warn=True)
-        result["check_str"].append(f"路径可写，当前路径: {current_path}")
-    except UnexpectedExit:
-        raise Exception(f"创建测试文件 {test_file} 失败: {check_write.stderr}")
+            conn.run(f"touch {test_file}", hide=True, warn=True)
+        result["check_str"] += '\n' + f"路径可写，当前路径: {current_path}"
+    except UnexpectedExit as e:
+        raise Exception(f"创建测试文件 {test_file} 失败: {e}")
 
     # 清理测试文件
     try:
         if use_sudo:
-            clear_test = conn.sudo(f"rm -f {test_file}", hide=True, warn=True)
+            conn.sudo(f"rm -f {test_file}", hide=True, warn=True)
         else:
-            clear_test = conn.run(f"rm -f {test_file}", hide=True, warn=True)
-        result["check_str"].append(f"测试文件 {test_file} 已成功删除")
-    except UnexpectedExit:
-        raise Exception(f"清理测试文件 {test_file} 失败: {clear_test.stderr}")
+            conn.run(f"rm -f {test_file}", hide=True, warn=True)
+        result["check_str"] += '\n' + f"测试文件 {test_file} 已成功删除"
+    except UnexpectedExit as e:
+        raise Exception(f"清理测试文件 {test_file} 失败: {e}")
         
     return
 
 
-def perform_pre_checks(conn: Connection, remote_path: str, local_path: str, total_size: int, use_sudo: bool, result: Dict[str, Any]) -> None:
+def perform_pre_checks(conn: Connection, remote_path: str, total_size: int, use_sudo: bool, result: Dict[str, Any]) -> None:
     """执行所有预检查"""
 
     
@@ -88,10 +88,12 @@ def perform_pre_checks(conn: Connection, remote_path: str, local_path: str, tota
             result["disk_free1"] = check_disk_space(conn, current_path, total_size, use_sudo, result)
             # 检查远程路径磁盘可写性
             check_single_path_writable(conn, current_path, use_sudo, result)
-            return
+
+            result["check_str"] += '\n' + '预检查全部通过'
+
+            return 
         current_path = os.path.dirname(current_path)
 
-    result["check_str"].append('预检查全部通过')
 
 
 def check_remote_command(conn: Connection, use_sudo: bool = False) -> bool:
@@ -123,14 +125,14 @@ def check_unix_os(conn: Connection, result: Dict[str, Any]) -> bool:
     try:
         # 首选检查 uname
         conn.run("uname -s", hide=True)
-        result["check_str"].append("操作系统为Unix系统")
+        result["check_str"] = "操作系统为Unix系统"  
         return True
     except UnexpectedExit:
-        result["check_str"].append("uname -s 识别系统失败")
+        result["check_str"] = "uname -s 识别系统失败"
         try:
             # 备用检查根目录结构
             conn.run("test -d /bin && test -d /usr", hide=True)
-            result["check_str"].append("操作系统为Unix系统")
+            result["check_str"] = "操作系统为Unix系统"
             return True
         except UnexpectedExit:
             return False

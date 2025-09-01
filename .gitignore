@@ -16,5 +16,7 @@
 
 !offline_packages/
 !offline_packages/*
+!offline_packages_linux/
+!offline_packages_linux/*
 
 
