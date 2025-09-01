@@ -17,7 +17,8 @@ import src.utils as utils
 
 # 全局中断标志
 interrupted = False
-
+# 全局console对象，进度条
+console=Console()
 
 def create_ssh_connection(node_info: Dict[str, Any], args: Any) -> Connection:
     """
@@ -447,12 +448,12 @@ def initialize_result_dict(node_info: Dict[str, Any], args: Any, upload: bool = 
     result = {
         "ip": node_info.get("ip"),
         "connect_bool": None,
-        "check_str": None,
         "exit_bool": None,
         "exit_str": None,
         "result_category": None,
         "thread_time_cost": 0.000,
         "connect_str": None,
+        "check_str": None,
         "transfer_str": None,
         "disk_free1": None,
         "disk_free2": None,
@@ -516,7 +517,7 @@ def cleanup_resources(conn: Connection, result: Dict[str, Any]) -> None:
     else:
         result["thread_time_cost"] = 0.000
 
-console=Console()
+
 def execute_transfer(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[str, Any]]:
     """
     主执行函数
@@ -549,7 +550,7 @@ def execute_transfer(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[s
         "[progress.percentage]{task.percentage:>3.0f}%",
         "[green]{task.completed}/{task.total}",
         TimeElapsedColumn(),
-        TextColumn("[yellow]当前传输：{task.fields[ip]}", justify="right"),
+        TextColumn("[yellow]{task.fields[ip]}", justify="right"),
         TextColumn("{task.fields[status]}", justify="right"),
     )
     
@@ -591,7 +592,21 @@ def execute_transfer(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[s
                         utils.print_error_informantion_and_exit("execute_transfer", f"参数错误,请联系开发者检查args.u和.args.d值的有效性，当前值：{args.u},{args.d}")
 
                     results.append(result)
-
+                    # 更新传输进度条描述
+                    if result["exit_bool"]:
+                        node_progress.update(
+                            node_task,
+                            completed=i+1,
+                            ip="",
+                            status="传输完成"
+                        )
+                    else:
+                        node_progress.update(
+                        node_task,
+                        completed=i+1,
+                        ip="",
+                        status="传输失败"
+                    )
                 except Exception as e:
                     if 'result' not in locals():
                         result = initialize_result_dict(node_info, args, upload=hasattr(args, 'u'), download=hasattr(args, 'd'))
@@ -605,6 +620,7 @@ def execute_transfer(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[s
                     results.append(result)
                     transfer_progress.update(transfer_task, description="[red]✗✗✗✗✗✗✗✗ 异常", ip=node_info["ip"])
                     node_progress.update(node_task, advance=1)
+
                     continue
         
     except KeyboardInterrupt:
