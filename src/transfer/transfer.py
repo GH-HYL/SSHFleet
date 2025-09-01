@@ -552,6 +552,7 @@ def execute_transfer(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[s
         TimeElapsedColumn(),
         TextColumn("[yellow]{task.fields[ip]}", justify="right"),
         TextColumn("{task.fields[status]}", justify="right"),
+        TextColumn(f"\n")
     )
     
     # 创建表格布局
