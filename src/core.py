@@ -70,10 +70,14 @@ def parse_args():
         args.e = args.e[len("export "):]
         print(f"环境变量不需要输入'export ' , 已自动为您去除")
 
+
     # 路径参数规范化
     for path_attr in ['s', 'f', 'u', 'p', 'd', 'k']:
         path_value = getattr(args, path_attr, None)
         if path_value:
+            # 路径中间不能包含空格,不是路径不能包括空格,不能以空格开头
+            if ' ' in path_value.strip():
+                utils.print_error_informantion_and_exit("parse_args", "路径参数中间不能包含空格")
             setattr(args, path_attr, utils.args_normalize_path(path_value))
         
     # 处理秘钥参数，如果不指定，默认使用家目录下的id_rsa
@@ -446,3 +450,42 @@ def print_results_statistic(results: list, node_infos: list, args:argparse.Names
     print(f'  {"  ".join(f"{config.COLOR_CYAN}{k}：{config.COLOR_RESET}{v}" for k, v in sorted_items)}')
 
     return None
+
+import os
+import shutil
+from pathlib import Path
+
+def save_execute_resource_files(args: argparse.Namespace, log_dir: str) -> None:
+    """
+    保存执行资源文件到指定目录
+    :param args: 命令行参数（包含 -s, -u, -f 参数）
+    :param log_dir: 日志目录路径
+    """
+    # 创建资源存放目录
+    resources_dir = os.path.join(log_dir, 'resources')
+    os.makedirs(resources_dir, exist_ok=True)
+
+    # 处理 -s 参数（单个文件）
+    if hasattr(args, 's') and args.s:
+        src_path = Path(args.s)
+        if src_path.exists():
+            dst_path = Path(resources_dir) / src_path.name
+            shutil.copy2(src_path, dst_path)  # 保留元数据复制
+
+    # 处理 -u 参数（文件或文件夹）
+    if hasattr(args, 'u') and args.u:
+        src_path = Path(args.u)
+        if src_path.exists():
+            if src_path.is_file():  # 如果是文件
+                dst_path = Path(resources_dir) / src_path.name
+                shutil.copy2(src_path, dst_path)
+            else:  # 如果是文件夹
+                dst_dir = Path(resources_dir) / src_path.name
+                shutil.copytree(src_path, dst_dir)
+
+    # 处理 -f 参数（单个文件）
+    if hasattr(args, 'f') and args.f:
+        src_path = Path(args.f)
+        if src_path.exists():
+            dst_path = Path(resources_dir) / src_path.name
+            shutil.copy2(src_path, dst_path)

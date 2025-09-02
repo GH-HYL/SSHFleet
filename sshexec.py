@@ -110,12 +110,11 @@ def main():
     except Exception as e:
         utils.print_error_informantion_and_exit("output.debug_print_dict_list", f"打印字典列表失败: {str(e)}")
 
-    # 结果统计梳理
-    # try:
-    #     utils.statistics(final_results)
-    # except Exception as e:
-    #     print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:utils.statistics]{config.COLOR_RESET} 结果统计梳理失败: {str(e)}", file=sys.stderr)
-    #     sys.exit(1)
+    # 保存执行资源文件
+    try:
+        core.save_execute_resource_files(args, log_dir)
+    except Exception as e:
+        utils.print_error_informantion_and_exit("core.save_execute_resource_files", f"保存执行资源文件失败: {str(e)}")
 
     # 创建最新日志符号链接
     try:

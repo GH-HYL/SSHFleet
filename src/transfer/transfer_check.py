@@ -1,6 +1,5 @@
 import os
 import subprocess
-from unittest import result
 from fabric import Connection
 from typing import Dict, Any
 from posixpath import join as posix_join
@@ -61,17 +60,16 @@ def check_single_path_writable(conn: Connection, current_path: str, use_sudo: bo
     except UnexpectedExit as e:
         raise Exception(f"创建测试文件 {test_file} 失败: {e}")
 
+    finally:
     # 清理测试文件
-    try:
-        if use_sudo:
-            conn.sudo(f"rm -f {test_file}", hide=True, warn=True)
-        else:
-            conn.run(f"rm -f {test_file}", hide=True, warn=True)
-        result["check_str"] += '\n' + f"测试文件 {test_file} 已成功删除"
-    except UnexpectedExit as e:
-        raise Exception(f"清理测试文件 {test_file} 失败: {e}")
-        
-    return
+        try:
+            if use_sudo:
+                conn.sudo(f"rm -f {test_file}", hide=True, warn=True)
+            else:
+                conn.run(f"rm -f {test_file}", hide=True, warn=True)
+            result["check_str"] += '\n' + f"测试文件 {test_file} 已成功删除"
+        except UnexpectedExit as e:
+            raise Exception(f"清理测试文件 {test_file} 失败: {e}")
 
 
 def perform_pre_checks(conn: Connection, remote_path: str, total_size: int, use_sudo: bool, result: Dict[str, Any]) -> None:

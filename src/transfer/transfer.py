@@ -1,10 +1,9 @@
 import os
+import errno
 from posixpath import join as posix_join
 from datetime import datetime
 from typing import List, Dict, Any
 from fabric import Connection, Config
-from invoke.exceptions import UnexpectedExit
-from numpy import info
 from rich.live import Live
 from rich.console import Console
 from rich.table import Table
@@ -96,13 +95,20 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
         remote_path: 远程路径(必须是绝对路径的目录)
         transfer_progress: 进度条对象
         task_id: 进度条任务ID
-        total_size: 总大小(用于进度条)
+        result: 存储结果的字典
         use_sudo: 是否使用sudo
     """
     # 初始化变量
     duplicate_items = []
+
     # 获取node_info['user'] 的家目录 的绝对地址
-    home_dir = conn.run(f"echo ~{node_info['user']}", hide=True).stdout.strip()
+    try:
+        home_dir = conn.run(f"echo ~{node_info['user']}", hide=True).stdout.strip()
+        result["transfer_str"] = f'获取家目录成功：{home_dir}'
+    except Exception as e:
+        result["transfer_str"] = f'获取家目录失败：{e}'
+        raise Exception(f"获取家目录失败")
+
     # 拼接临时目录路径
     tmp_dir = f"{home_dir}/.sshexec_packages/upload_tmp/{os.urandom(4).hex()}"
     all_bytes_completed = 0
@@ -112,49 +118,59 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
         """回调函数：基于累计字节数更新进度"""
         nonlocal all_bytes_completed
         current_total = all_bytes_completed + bytes_sent
-        transfer_progress.update(
-            task_id,
-            completed=current_total,
-        )
-    
+        transfer_progress.update(task_id, completed=current_total)
+
     try:
         with conn.sftp() as sftp:
-            try:
-                # 获取远程目录现有内容（完整重名检查）
-                existing_items = set(sftp.listdir(remote_path))
-                result["transfer_str"] = f'获取远程路径{remote_path}内容成功'
-            except Exception as e:
-                result["transfer_str"] = f'获取远程路径{remote_path}内容失败'
-                raise Exception(f"无权限浏览远程路径内容")
-            
-            # 完整的重名检查逻辑（保持您原始设计）
-            if os.path.isfile(local_path):
-                # 单个文件情况
-                filename = os.path.basename(local_path)
-                if filename in existing_items:
-                    duplicate_items.append(filename)
+            # ========== 核心修改：用 shell 命令检查路径是否存在 ==========
+            # 检查远程路径是否存在（不依赖SFTP，直接使用 sudo/run）
+            test_command = f"test -d '{remote_path}' && ls -a'{remote_path}'"
+            if use_sudo:
+                ls_result = conn.sudo(test_command, hide=True, warn=True)
             else:
-                # 目录情况
-                for item in os.listdir(local_path):
-                    if item in existing_items:
-                        duplicate_items.append(item)
-            
-            if duplicate_items:
-                duplicate_items_str = "\n".join(duplicate_items)
-                result["transfer_str"] += "\n" + f'目标路径已存在同名项目\n{duplicate_items_str}'
-                raise Exception("文件重名")
-            else:
-                result["transfer_str"] += "\n" + f'不存在同名项目,可以上传'
-            # 创建临时目录（固定权限）
+                ls_result = conn.run(test_command, hide=True, warn=True)
+
+            # 解析结果
+            existing_items = set()
+            if ls_result.ok: 
+                existing_items = set(ls_result.stdout.strip().split())
+                result["transfer_str"] += f'\n远程路径存在，共 {len(existing_items)-2} 个文件'
+            else:  # 路径不存在或无权限（但sudo已处理权限问题）
+                result["transfer_str"] += f'\n远程路径不存在，可安全上传'
+
+            # ========== 重名检查逻辑 ==========
+            duplicate_items = []
+            if existing_items:
+                if os.path.isfile(local_path):
+                    if os.path.basename(local_path) in existing_items:
+                        duplicate_items.append(os.path.basename(local_path))
+                else:
+                    for item in os.listdir(local_path):
+                        if item in existing_items:
+                            duplicate_items.append(item)
+
+                if duplicate_items:
+                    result["transfer_str"] += f'\n重名文件: {", ".join(duplicate_items)}'
+                    raise Exception("存在重名文件")
+                else:
+                    result["transfer_str"] += f'\n无重名文件'
+
+                if duplicate_items:
+                    result["transfer_str"] += f'\n目标路径已存在同名文件: {", ".join(duplicate_items)}'
+                    raise Exception("文件重名")
+                else:
+                    result["transfer_str"] += f'\n无重名文件，可安全上传'
+
+            # --- 后续保持你的原始逻辑（临时目录+sudo移动）---
+            # 创建临时目录
             mkdir_cmd = f"mkdir -p {tmp_dir}"
             try:
                 conn.run(mkdir_cmd, hide=True)
-                result["transfer_str"] += "\n" + f'创建传输文件的临时目录{tmp_dir}成功'
-            except UnexpectedExit as e:
-                result["transfer_str"] += "\n" + f'创建传输文件的临时目录失败: {str(e)}'
-                raise Exception(f"创建传输文件的临时目录失败: {str(e)}")
-            
-            # 核心上传逻辑
+                result["transfer_str"] += f'\n创建临时目录 {tmp_dir} 成功'
+            except Exception as e:
+                raise Exception(f"创建临时目录失败: {str(e)}")
+
+            # 文件/目录上传到临时目录
             if os.path.isfile(local_path):
                 remote_file = f"{tmp_dir}/{os.path.basename(local_path)}"
                 # 大文件流式传输
@@ -166,12 +182,8 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
                 all_bytes_completed += os.path.getsize(local_path)
             else:
                 for root, dirs, files in os.walk(local_path):
-                    # 不跟踪符号链接
-                    dirs[:] = [d for d in dirs 
-                            if not os.path.islink(os.path.join(root, d))]
-                    files = [f for f in files 
-                           if not os.path.islink(os.path.join(root, f))]
-                    
+                    dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
+                    files = [f for f in files if not os.path.islink(os.path.join(root, f))]
                     for file in files:
                         local_file = os.path.join(root, file)
                         remote_file = posix_join(tmp_dir, os.path.relpath(local_file, local_path))
@@ -179,20 +191,10 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
                         # 自动创建目录
                         remote_dir = os.path.dirname(remote_file)
                         try:
-                            sftp.stat(remote_dir)
-                        except IOError:
-                            parts = remote_dir.split('/')
-                            path = ''
-                            for part in parts:
-                                if not part:
-                                    continue
-                                path += '/' + part
-                                try:
-                                    sftp.stat(path)
-                                except:
-                                    sftp.mkdir(path)
-                                    # 设置目录权限（无论sudo与否都设置）
-                                    sftp.chmod(path, 0o755)
+                            conn.run(f"mkdir -p {remote_dir}", hide=True)
+                            result["transfer_str"] += f'\n创建远程目录 {remote_dir} 成功'
+                        except Exception as e:
+                            raise Exception(f"创建远程目录失败: {str(e)}")
                         
                         # 大文件流式传输
                         if os.path.getsize(local_file) > LARGE_FILE_THRESHOLD:
