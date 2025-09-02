@@ -23,7 +23,6 @@
 #     └── Result Consumer
 
 # 系统或第三方模块
-import os
 import asyncio
 import asyncssh
 import threading
@@ -31,6 +30,7 @@ import queue
 import signal
 from datetime import datetime
 from typing import Dict, List, Optional
+from posixpath import join as posix_join
 
 # 自定义模块
 import src.config as config
@@ -232,7 +232,7 @@ def output_processor(log_dir: str):
     """
 
     # 配置日志文件路径
-    log_file = os.path.join(log_dir, "output.log")
+    log_file = posix_join(log_dir, "output.log")
     
     # 打开输出文件
     with open(log_file, 'w', encoding='utf-8') as f:

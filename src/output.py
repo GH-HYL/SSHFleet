@@ -6,7 +6,7 @@
 import sys
 import os
 from typing import Dict
-
+from posixpath import join as posix_join
 
 def format_terminal_output(result: Dict) -> str:
     """
@@ -109,7 +109,7 @@ def debug_print_dict_list(final_results: list[dict], log_dir: str):
     output_dir = log_dir
     os.makedirs(output_dir, exist_ok=True)
     
-    output_path = os.path.join(output_dir, f"debug_result_dict.xlsx")
+    output_path = posix_join(output_dir, f"debug_result_dict.xlsx")
     
     try:
         # 将数据转换为DataFrame并保存为Excel

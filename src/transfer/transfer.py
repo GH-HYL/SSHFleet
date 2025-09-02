@@ -1,5 +1,4 @@
 import os
-import errno
 from posixpath import join as posix_join
 from datetime import datetime
 from typing import List, Dict, Any
@@ -182,10 +181,10 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
                 all_bytes_completed += os.path.getsize(local_path)
             else:
                 for root, dirs, files in os.walk(local_path):
-                    dirs[:] = [d for d in dirs if not os.path.islink(os.path.join(root, d))]
-                    files = [f for f in files if not os.path.islink(os.path.join(root, f))]
+                    dirs[:] = [d for d in dirs if not os.path.islink(posix_join(root, d))]
+                    files = [f for f in files if not os.path.islink(posix_join(root, f))]
                     for file in files:
-                        local_file = os.path.join(root, file)
+                        local_file = posix_join(root, file)
                         remote_file = posix_join(tmp_dir, os.path.relpath(local_file, local_path))
                         
                         # 自动创建目录
@@ -248,7 +247,7 @@ def sftp_download(
     """
     base_name = os.path.basename(remote_path.rstrip('/'))
     renamed_local_path = f"{base_name}_{conn.host}"
-    final_local_path = os.path.join(local_path, renamed_local_path)
+    final_local_path = posix_join(local_path, renamed_local_path)
     
     with conn.sftp() as sftp:
         def process_item(remote_item: str, local_item: str) -> None:
@@ -272,7 +271,7 @@ def sftp_download(
                 for item in sftp.listdir(remote_item):
                     process_item(
                         posix_join(remote_item, item),
-                        os.path.join(local_item, item)
+                        posix_join(local_item, item)
                     )
             
             # 处理文件

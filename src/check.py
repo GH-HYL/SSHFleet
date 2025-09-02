@@ -7,6 +7,7 @@ import re
 import os
 import sys
 from importlib.metadata import version
+from posixpath import join as posix_join
 
 # 源代码模块
 import src.utils as utils
@@ -341,7 +342,7 @@ def check_files_exist() -> None:
     # 循环检查文件，然后把所有缺失文件打印出来
     missing_files = []
     for code_file in code_files:
-        if not os.path.exists(os.path.join(current_dir, code_file)):
+        if not os.path.exists(posix_join(current_dir, code_file)):
             missing_files.append(code_file)
     
     if missing_files:

@@ -9,6 +9,8 @@ import base64
 import argparse
 from typing import List, Dict
 from pathlib import Path
+from posixpath import join as posix_join
+import shutil
 
 # 自定义模块
 import src.config as config
@@ -451,9 +453,6 @@ def print_results_statistic(results: list, node_infos: list, args:argparse.Names
 
     return None
 
-import os
-import shutil
-from pathlib import Path
 
 def save_execute_resource_files(args: argparse.Namespace, log_dir: str) -> None:
     """
@@ -462,7 +461,7 @@ def save_execute_resource_files(args: argparse.Namespace, log_dir: str) -> None:
     :param log_dir: 日志目录路径
     """
     # 创建资源存放目录
-    resources_dir = os.path.join(log_dir, 'resources')
+    resources_dir = posix_join(log_dir, 'resources')
     os.makedirs(resources_dir, exist_ok=True)
 
     # 处理 -s 参数（单个文件）

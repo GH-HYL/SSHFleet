@@ -1,8 +1,8 @@
 os.path类
 
-os.path.join()
+posix_join()
 作用​​：跨平台拼接路径（自动处理 /或 ``）
-path = os.path.join("home", "user", "file.txt")  
+path = posix_join("home", "user", "file.txt")  
 # 输出: "home/user/file.txt"（Linux）或 "home\\user\\file.txt"（Windows）
 
 os.path.split()
