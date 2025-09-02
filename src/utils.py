@@ -1,15 +1,11 @@
 # -*- coding: utf-8 -*-
-# 辅助模块
+# SSHexec 工具文件
 
 # 系统或第三方模块
-from ast import Dict
 import os
 import re
 import sys
-
 from datetime import datetime
-from pathlib import Path
-from typing import Any
 
 # 自定义模块
 import src.config as config
@@ -36,118 +32,6 @@ def func_time_cost(func):
         print(f"{config.COLOR_GREEN}[DEBUG]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:{func.__name__}]{config.COLOR_RESET} 执行耗时: {cost_time_ms:.2f}ms.")
         return result
     return wrapper
-
-
-def arguments_confirm( args, nodes ):
-    """输出显示参数信息并确认执行"""
-
-    if args.c:
-        # 检测并移除命令的边界符号
-        remove_symbol, args.c = remove_cmd_fist_last_same_symbol(args.c)
-
-    # 未输入并发数，默认使用nodes数量进行并发
-    args.n = len(nodes) if args.n == 0 else args.n
-
-    # 非交互模式
-    if args.disinteractive:
-        print(f"{config.COLOR_YELLOW} [非交互模式] 跳过执行参数确认环节，直接执行{config.COLOR_RESET}\n")
-        return
-
-    # 构建标题横幅
-    title = f"           SSHExec - 执行参数确认           "
-    border = "═" * (len(title) + 10)
-    
-    print(f"\n{config.COLOR_CYAN}╔{border}╗{config.COLOR_RESET}")
-    print(f"{config.COLOR_CYAN}║  {title}  ║{config.COLOR_RESET}")
-    print(f"{config.COLOR_CYAN}╚{border}╝{config.COLOR_RESET}\n")
-    
-    # 1.构建显示信息的表格
-    info_table = []
-    
-    # 2. 填充参数信息
-    info_table.append(("权限类型", args.m))
-    if args.c:
-        if remove_symbol:
-            print(f"{config.COLOR_YELLOW}▶ 重要提示: {config.COLOR_RESET}系统检测并移除了命令的边界符号 [ {config.COLOR_RED}{remove_symbol}{config.COLOR_RESET} ] \n")
-        info_table.append(("执行模式", "命令模式"))
-        info_table.append(("执行命令", args.c))
-        info_table.append(("", ""))
-    if args.s:
-        info_table.append(("执行模式", "脚本模式"))
-        info_table.append(("脚本路径", args.s))
-        info_table.append(("", ""))
-    if args.e:
-        info_table.append(("环境变量", args.e))
-        info_table.append(("", ""))
-    if args.u:
-        info_table.append(("执行模式", "上传模式"))
-        info_table.append(("本地路径", args.u))
-        info_table.append(("远程路径", args.p))
-        info_table.append(("", ""))
-    if args.d:
-        info_table.append(("执行模式", "下载模式"))
-        info_table.append(("远程路径", args.d))
-        info_table.append(("本地路径", args.p))
-        info_table.append(("", ""))
-
-    info_table.append(("CSV文件路径", args.f))
-    info_table.append(("节点数量", len(nodes)))
-    if args.c or args.s:
-        info_table.append(("并发数值", args.n))
-        info_table.append(("", ""))
-
-    # 3. 超时设置
-    if args.conntime:
-        info_table.append(("连接超时", f"{args.conntime}s"))
-    if args.t:
-        if args.c or args.s:
-            info_table.append(("执行超时", f"{args.t}s"))
-        if args.u or args.d:
-            info_table.append(("传输超时", f"{args.t}s"))
-    # 打印信息表格
-    max_label_len = max(len(label) for label, _ in info_table if label)  # 基础字符长度
-
-    for label, value in info_table:
-        if not label and not value:
-            print()
-        else:
-            # 动态计算中英文混合的实际显示宽度差
-            chinese_count = sum(1 for c in label if '\u4e00' <= c <= '\u9fff')
-            english_count = len(label) - chinese_count
-            real_width = english_count + chinese_count * 2
-            
-            # 计算需要补偿的空格数（关键调整：减去基础len已包含的1单位宽度）
-            padding = max_label_len - len(label) + (real_width - len(label)) - 1
-            
-            display_label = label + ' ' * padding
-            print(f"{config.COLOR_GREEN}▶ {display_label}-→   {config.COLOR_RESET}{config.COLOR_BLUE}{value}{config.COLOR_RESET}")
-
-    # 4. 显示-p参数内容 (如果有)
-    if args.u:
-        print(f"\n{config.COLOR_YELLOW}📁 上传文件/目录内容 (-u 参数):{config.COLOR_RESET}")
-        try:
-            u_path = Path(args.u)
-            if u_path.is_file():
-                print(f"└── {u_path.name} (文件)")
-            elif u_path.is_dir():
-                print(f"└── {u_path.name}/")
-                for i, item in enumerate(u_path.iterdir()):
-                    prefix = "    ├──" if i < len(list(u_path.iterdir()))-1 else "    └──"
-                    if item.is_dir():
-                        print(f"{prefix} {item.name}/")
-                    else:
-                        print(f"{prefix} {item.name}")
-        except Exception as e:
-            print(f"{config.COLOR_YELLOW}[警告] 无法解析路径内容: {e}{config.COLOR_RESET}")
-            sys.exit(1)
-
-    
-    # 5. 获取用户确认
-    print("\n" + "═" * (len(title) + 4))
-    if not get_user_confirmation(f"\n{config.COLOR_YELLOW}是否执行上述参数？{config.COLOR_RESET}", yorn=True):
-        print(f"{config.COLOR_YELLOW}操作已取消{config.COLOR_RESET}")
-        sys.exit(1)
-    print(f"{config.COLOR_GREEN}开始执行...{config.COLOR_RESET}\n")
 
 
 def get_user_confirmation(prompt, yorn=False):

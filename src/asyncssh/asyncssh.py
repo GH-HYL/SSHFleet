@@ -74,7 +74,7 @@ async def asyncssh_connect_execute_output(
         "connect_str": None,                        # 连接结果内容
         "exit_bool": None,                          # 执行状态：是否成功
         "exit_status": None,                        # 退出状态码
-        "result_category": None,                    # 结果分类，包括连接成功、执行成功、执行失败、执行超时、执行代码异常等
+        "result_category": None,                    # 结果分类
 
         "command": command,                         # 执行命令
         "stdout": None,                             # 标准输出 含 标准错误输出

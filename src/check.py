@@ -318,6 +318,34 @@ def check_configs() -> None:
         except (binascii.Error, ValueError):
             utils.print_error_informantion_and_exit("check_configs", f" DEFAULT_PASSWORD 不是有效的base64编码字符串")
     
+def check_files_exist() -> None:
+    """检查所有代码文件必须存在"""
+    # 检查当前脚本所在目录
+    current_dir = os.getcwd()
+
+    # 检查所有代码文件是否存在
+    code_files = [
+        "sshexec.py",
+        "src/asyncssh/asyncssh.py",
+        "src/transfer/transfer.py",
+        "src/transfer/transfer_check.py",
+        "src/transfer/transfer_utils.py",
+        "src/check.py",
+        "src/config.py",
+        "src/core.py",
+        "src/dict.py",
+        "src/output.py",
+        "src/utils.py",
+    ]
+
+    # 循环检查文件，然后把所有缺失文件打印出来
+    missing_files = []
+    for code_file in code_files:
+        if not os.path.exists(os.path.join(current_dir, code_file)):
+            missing_files.append(code_file)
+    
+    if missing_files:
+        utils.print_error_informantion_and_exit("check_files_exist", f" 代码文件缺失: {', '.join(missing_files)}")
 
 
 def check_dependencies():

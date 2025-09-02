@@ -4,17 +4,18 @@
 # 项目目录/
 # ├── sshexec.py                # 主程序
 # └── src/                      # 源代码文件夹
-#     ├── core/                 # 核心代码文件夹
-#     │   ├── procedural.py     # 面向过程核心文件
-#     │   └── object.py         # 面向对象核心文件
-#     ├── utils.py              # 通用文件  
+#     ├── asyncssh/             # 执行模块
+#     │   └── asyncssh.py       # asyncssh 模块
+#     ├── transfer/             # 传输模块
+#     │   ├── transfer_check.py # 传输检查模块
+#     │   ├── transfer_utils.py # 传输工具模块
+#     │   └── transfer.py       # 传输模块
 #     ├── check.py              # 检查文件
-#     ├── class.py              # 类文件
 #     ├── config.py             # 配置文件
-#     ├── download.py           # 下载文件
-#     ├── tools.py              # 工具文件
-#     ├── upload.py             # 裂变上传文件  
-#     └── rules.py              # 警告规则文件
+#     ├── core.py               # 核心代码文件
+#     ├── dict.py               # 字典文件
+#     ├── output.py             # 打印结果文件
+#     └── utils.py              # 工具文件
 
 # 系统或第三方模块
 import sys
@@ -33,17 +34,14 @@ def main():
     except Exception as e:
         utils.print_error_informantion_and_exit("check.check_color_configs", f"检查颜色配置是否安全配置失败: {str(e)}")
 
-    # 执行配置文件检查
+    # 执行配置文件内容合规性检查
     try:
         check.check_configs()
     except Exception as e:
         utils.print_error_informantion_and_exit("check.check_configs", f"配置文件检查失败: {str(e)}")
 
     # 检查代码文件是否都存在
-    # check.check_files_exist()
-
-    # 检查config文件内容是否齐全
-    # check.check_config()
+    check.check_files_exist()
 
     # 参数解析
     try:
@@ -78,7 +76,7 @@ def main():
 
     # 参数信息确认
     try:
-        utils.arguments_confirm(args,nodesinfos)
+        core.arguments_confirm(args,nodesinfos)
     except Exception as e:
         utils.print_error_informantion_and_exit("utils.arguments_confirm", f"参数信息确认失败: {str(e)}")
 
@@ -98,6 +96,12 @@ def main():
     if args.u or args.d:
         import src.transfer.transfer as transfer
         final_results = transfer.execute_transfer(nodesinfos, args)
+
+    # 打印结果统计
+    try:
+        core.print_results_statistic(final_results, nodesinfos, args)
+    except Exception as e:
+        utils.print_error_informantion_and_exit("core.print_results_statistic", f"打印结果统计失败: {str(e)}")
 
     # debug信息：输出results字典列表到xlsx文件
     try:

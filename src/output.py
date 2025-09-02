@@ -1,13 +1,12 @@
 
 # -*- coding: utf-8 -*-
-# 打印结果模块
+# SSHexec 打印结果文件
 
 # 系统或第三方模块
 import sys
 import os
 from typing import Dict
 
-# 自定义模块
 
 def format_terminal_output(result: Dict) -> str:
     """

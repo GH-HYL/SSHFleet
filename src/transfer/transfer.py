@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import List, Dict, Any
 from fabric import Connection, Config
 from invoke.exceptions import UnexpectedExit
+from numpy import info
 from rich.live import Live
 from rich.console import Console
 from rich.table import Table
@@ -12,7 +13,7 @@ from rich.progress import Progress, BarColumn, TextColumn, TimeRemainingColumn, 
 
 # 自定义模块
 import src.transfer.transfer_utils as transfer_utils
-import src.transfer.transfer_ckeck as transfer_ckeck
+import src.transfer.transfer_check as transfer_check
 import src.utils as utils
 
 # 全局中断标志
@@ -141,7 +142,7 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
             if duplicate_items:
                 duplicate_items_str = "\n".join(duplicate_items)
                 result["transfer_str"] += "\n" + f'目标路径已存在同名项目\n{duplicate_items_str}'
-                raise Exception("上传内容和目标重名")
+                raise Exception("文件重名")
             else:
                 result["transfer_str"] += "\n" + f'不存在同名项目,可以上传'
             # 创建临时目录（固定权限）
@@ -330,7 +331,7 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, transfer_progress: 
         # 检查远程操作系统
         try:
             result["check_str"] = ""
-            transfer_ckeck.check_unix_os(conn, result)
+            transfer_check.check_unix_os(conn, result)
         except Exception as e:
             result["check_str"] = "非Unix系统，检查/bin和/usr目录是否存在失败"
             result["exit_str"] = "非Unix系统"
@@ -339,7 +340,7 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, transfer_progress: 
         
         # 预检查执行
         try:
-            transfer_ckeck.perform_pre_checks(conn, args.p, total_size, use_sudo, result)
+            transfer_check.perform_pre_checks(conn, args.p, total_size, use_sudo, result)
         except Exception as e:
             result["check_str"] += "\n" + f"预检查失败: {e}\n"
             result["exit_str"] = str(e)
@@ -356,7 +357,7 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, transfer_progress: 
             return result
         
         # 传输后空间检查
-        result["disk_free2"] = transfer_ckeck.check_disk_space(conn, args.p, total_size, use_sudo, result)
+        result["disk_free2"] = transfer_check.check_disk_space(conn, args.p, total_size, use_sudo, result)
         result.update({"exit_bool": True, "exit_str": "传输成功", "result_category": "传输成功"})
 
     except KeyboardInterrupt:
@@ -535,6 +536,10 @@ def execute_transfer(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[s
     total_size = transfer_utils.calculate_local_size(args.u) if hasattr(args, 'u') else 0
     
     # 创建进度条组件
+    info_progress = Progress(
+        TextColumn("       "),
+        TextColumn("{task.fields[ip]}", justify="right"),
+    )
     transfer_progress = Progress(
         TextColumn("       "),
         BarColumn(bar_width=40, complete_style="green", finished_style="blue"),
@@ -550,19 +555,17 @@ def execute_transfer(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[s
         "[progress.percentage]{task.percentage:>3.0f}%",
         "[green]{task.completed}/{task.total}",
         TimeElapsedColumn(),
-        TextColumn("[yellow]{task.fields[ip]}", justify="right"),
-        TextColumn("{task.fields[status]}", justify="right"),
-        TextColumn(f"\n")
     )
-    
     # 创建表格布局
     progress_table = Table.grid()
+    progress_table.add_row(info_progress)
     progress_table.add_row(transfer_progress)
     progress_table.add_row(node_progress)
     
     # 添加任务
+    info_task = info_progress.add_task("", ip="")
     transfer_task = transfer_progress.add_task("", total=total_size)
-    node_task = node_progress.add_task("", total=len(nodesinfos), ip="", status="")
+    node_task = node_progress.add_task("", total=len(nodesinfos))
     
     results = []
     
@@ -571,19 +574,19 @@ def execute_transfer(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[s
         with Live(progress_table, console=console, refresh_per_second=10):
             for i, node_info in enumerate(nodesinfos):
                 try:
-                    # 更新传输进度条描述
+                    # 更新进度条描述
+                    info_progress.update(
+                        info_task,
+                        ip=f'[bright_yellow]Current: [bright_black]{node_info["ip"]}',
+                    )
                     transfer_progress.update(
                         transfer_task,
                         completed=0,
                     )
-                    # 更新节点进度条描述
                     node_progress.update(
                         node_task,
                         completed=i,
-                        ip=node_info["ip"],
-                        status="传输中"
                     )
-                    
                     # 执行传输
                     if hasattr(args, 'u') and args.u:
                         result = upload_file_or_dir(node_info, args, transfer_progress, transfer_task, use_sudo, total_size)
@@ -594,19 +597,19 @@ def execute_transfer(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[s
 
                     results.append(result)
                     # 更新传输进度条描述
+                    info_progress.update(
+                        info_task,
+                        ip=f'[bright_green]Complete: [white]传输任务结束',
+                    )
                     if result["exit_bool"]:
                         node_progress.update(
                             node_task,
                             completed=i+1,
-                            ip="",
-                            status="传输完成"
                         )
                     else:
                         node_progress.update(
                         node_task,
                         completed=i+1,
-                        ip="",
-                        status="传输失败"
                     )
                 except Exception as e:
                     if 'result' not in locals():
