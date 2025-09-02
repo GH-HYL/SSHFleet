@@ -1,0 +1,169 @@
+1.有个c命令 边界移除的功能，这个怎么传给 asyncssh，需要重新可考虑
+2.asyncssh对脚本内容的支持，需要梳理怎么传给脚本内容
+3.check 参数  的所有逻辑需要重构
+4.上传下载 能生效sudo吗
+5.ssh支持秘钥连接
+6.args u  p 如果有数值要处理这个\
+7进度条字节没有自适应
+
+SFTP 使用字节数更新进度
+这可能导致进度条显示不一致，但你已经通过 execute_transfer中的 total=100 if use_rsync else total_size做了区分
+
+
+
+     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━ 78.5/78.5 KB 175.1 kB/s eta 0:00:00
+
+使用paramiko  写单线程的执行上传下载两个功能函数，（不要用类）
+输入的函数参数:nodesinfos、args(有且只有这两个参数)
+args这个参数又有很多数值：
+里面有args.u  有值就标识上传 upload u的值是本地需上传的路径（文件和文件夹都可能）
+args.d 有值就是下载 download d是值是目标节点需要下载的路径（文件和文件夹都可能）
+args.p  是路径 path    在 upload 有值的前提，就是上传到的目标路径， download下就是下载到本地的路径
+args.t 是传输超时时间 还有个连接超时时间，这个你在传参的时候 配置的个默认10秒就行，可以不传这个连接超时的参
+nodesinfos里面的字典列表，ip 端口 用户 密码
+
+nodesinfos 是字典列表
+'ip': ip,
+'port': port,
+'user': user,
+'password': password
+
+上传下载统一需求：
+最重要，优先检测本地系统是否有rsync工具，如果有就优先使用rsync传输数据，如果没有就默认使用sftp传输
+1.只有执行完上一个才能执行下一个节点
+2.弄两个进度条（单独写个函数）展示任务进度，一个显示当前节点的传输进度（rsync应该可以实现，sftp你就想办法吧），一个显示ip节点个数的完成的进度,进度条使用tqdm工具 弄个好看一点，而且两个进度条要固定位置，刷新进度，变位置，第一行是单节点的传输进度，第二行是节点完成进度，进度条后面的显示的数据，你看着弄点
+3.任务结果返回字典列表
+4.确连接失败、传输失败、超时等异常 直接抛出异常，使用connect_str、exit_str分别在连接过程和传输过程中，接收异常事件,至于异常内容放分类你不用管，我会自己处理
+5.不用处理路径分隔符差异（Windows vs Linux）
+6.其实args.m 还有个是否使用sudo  值有两种可能，一个是 sudo  一个是 direct  我不知道sudo 能不能让 上传文件上传到没有权限的路径，下载能不能下载没有权限的文件，这个你可以思考一下rsync 和 sftp 支不支持 sudo提权
+7.跳过首次连接的确认提示
+8.做好功能划分，有主函数 转化 处理各种变量，上传 函数 和下载函数   rysnc 和 sftp 的执行是前面的子函数，在上传下载函数内部调用， 各自嵌套在  上传和下载函数里，然后就是辅助函数了
+字典的key内容如下（包括但不限于下面的内容，你可以增加，但不能删除）：
+    result = {
+        "ip": runner.get("ip"),                     # 目标节点IP
+        "connect_bool": None,                       # 连接状态：是否成功
+        "connect_str": None,                        # 连接结果内容(主要的采集异常文本)
+        "exit_bool": None,                          # 传输状态：是否成功
+        "exit_str": None,                           # 退出结果内容(主要的采集异常文本)
+        "result_category": None,                    # 结果分类，包括连接成功、执行成功、执行失败、执行超时、执行代码异常等 （这个分类我有专门的函数，你只管初始化就行，不需要后续处理，我会处理）
+
+        "upload_local": None,    #上传的本地文件路径
+        "upload_remote": None,    # 上传的目标存放路径
+        "download_loacl": None,     #下载到本地的路径
+        "download_remote": None,    #下载的远端路径
+
+        "thread_start_time": thread_start_time,     # 线程开始时间 用date.date获取
+        "thread_end_time": None,                    # 线程结束时间
+        "thread_time_cost": 0.0,                    # 执行耗时
+        
+        "port": None,                 # 目标节点端口
+        "user": None,                 # 目标节点用户名 
+        "password": None,         # 目标节点密码
+        
+        "connect_timeout": connect_timeout,         # 连接超时时间
+        "transfer_timeout": exec_timeout,               # 传输超时时间
+        
+    }
+
+
+下面是 单独的需求：
+下载文件 （不下载符号链接里的内容，符号链接本身可以下载） 存放本地需要重命名， 不然多个文件存放一个路径 就重名了，重命名规则 源文件名+目标节点IP （filename_192.168.1.1.txt），如果下载的目标是一个文件，就重命名文件，如果是个文件夹，就重命名文件夹，文件夹下的文件不要重命名，重命名只是为了 args.d的路径下面不要出现重复命名
+上传 目标的路径要检测 目标路径存在性，不存在就递归创建，上传如果目标文件已存在，我不知道代码是不能识别的这个信息，如果不能识别，就直接抛出异常  提醒我目标文件一草在，  然后停止这次上传
+下载 目标的路径要检测  目标不存在，不用管，传输工具会自动处理
+上传和下载的 本地路径不用管，我有其他的函数已经在运行前 检查结束了，到传给你参数时，一定是存在的
+
+
+
+
+
+我想使用​​Fabric 2+库 重构代码 （就是重写，重构，不是改造）
+上传下载 目标路径权限问题（如果使用sudo 就是默认免密的）：
+要支持sudo提权来上传路径root权限问题（我原来的代码没有sudo提权的变量 你加一个 use_sudo=True）
+所有上传下载rsync 可以使用--rsync-path参数"sudo rsync"（如果use_sudo=True） ， 如果对方没有sudo权限来提权（或者有交互输入密码的动作），你就改用sftp的方案来上传或下载
+sftp的sudo权限问题后续会说明
+各种逻辑判断嵌套，一定要写好功能分类函数，在执行的时候好调用
+整改代码逻辑是任何情况下都优先使用rsync工具
+我给你提供的附件代码是用来参考字典键值的赋值逻辑的，不是让你参考代码执行逻辑的，这次的代码，几乎是全部铲除全重写
+还收有进度条的逻辑 参考我的代码，有两个进度条 一个是完成节点的进度条 一个是单个节点传输文件的进度，输出到终端的时候 第一行是单节点进度，第二行是完成节点的进度，进度条的格式可以美化一下，我觉得pip install模块那种进度条就挺好看的(应该是用的tqdm模块制作的)，这个两行进度条需要原地\r刷新，不要\n
+注意单个节点ssh的连接 所有命令要复用，最后确保所有连接正确关闭
+加入ctrl -c  在任何步骤运行过程中 支持中断，并正确清理资源（尤其是upload），正确释放资源 确保所有连接正确关闭
+
+下面是代码逻辑顺序
+首先是init函数，做好各种初始化声明 字典声明，所有一切预备工作
+先检查本地有没有rsync工具  如果有先使用 我rysnc的逻辑（rysnc 那块的逻辑不要变   ，主要参考upload 的rsync逻辑，download的rsync我逻辑我还没有优化），如果本地没有rysnc ，就使用sftp传输
+
+下面是upload部分，
+1.如果本地有rsync工具，优先使用rsync工具上传
+2.先使用fabric远程连接预检查
+目标路径空间是否充足 更新disk_free1数值（这个检查需要判断目标路径所属磁盘空间是否充足，不一定是根目录），计算目标空间是否满足上传需求，不满足直接跳过节点返回 result字典的的result_category值设为磁盘空间不足 然后还有远程路径可写性检查，如果不可写，直接退出 返回 result_category值设为  目标路径写失败
+
+3.rysnc上传 逻辑参考我的代码 rsync_upload函数处理逻辑
+4.sftp上传，如果use_sudo  就先上传到家目录(如果家目录也权限不足就直接退出传输工作，直接返回 result_category值设为  权限不足) （注意要创建个临时的文件夹，叫.sshexec/upload_tmp/）防止家目录重名，先放这里，传输完成在 执行命令 sudo mv到指定路径(传输完成后要递归清理临时目录) ，如果不用sudo 就直接传输到目标路径
+5.结果更新result
+6.再检查 目标路径空间是否充足 更新disk_free2数值，数值留存用，不参与后续逻辑判断
+7 如果上面传输过程中，各种异常，比如超时，存储空间不足  等 还有其他可能你自己补充， 直接删除上传文件  如果usr_sudo 就用sudo提权清理  如果是超时 记得返回 result_category值设为  传输超时
+8， ssh.close()（如果Fabric库需要的）
+9 更新结束时间 并统计耗时 更新 对应result内容
+
+下面是download部分
+1.如果本地有rsync工具，优先使用rsync工具上传
+2.先使用fabric远程连接预检查，检查是否有rsync工具 结合本地是否有rsync 结果返回usd_rsync 其他的检查不需要
+3.rysnc下载 逻辑参考我的代码 rsync_upload函数处理逻辑(仿照upload)
+4.sftp下载，用不用sudo 都不用管，直接下载，没有权限下  直接返回 result_category值设为  权限不足
+6  如果上面超时，就直接退出，result_category值设为 传输超时
+5.结果更新result
+7ssh.close()（如果Fabric库需要的）
+8，更新结束时间 并统计耗时 更新 对应result内容
+
+如果是上传，就初始化的字典
+    result = {
+        "ip": node_info.get("ip"),
+        "connect_bool": None,   # 连接结果 bool
+        "connect_str": None,   # 连接返回内容：成功就是连接成功，失败就存放返回字符串内容
+        "disk_free1": None # 预计查的目标剩余空间大小 单位是kb
+        "disk_free2": None # 传输完成后剩余空间大小 单位是kb
+        "usd_rsync": None, # 是否使用rysnc  bool 
+        "transfer_stdout": None, # 存放 rsync传输的标准输出，用于更新进度条进度 逻辑参考我的代码 rsync_upload函数处理逻辑
+        "transfer_stderr": None, # 存放 rsync传输的标准错误，仅作为留存，没有什么实际意义
+        "stdout_match_error_str": None, # 存放 rysnc 匹配截取 进度使用 逻辑参考我的代码 rsync_upload函数处理逻辑
+        "transfer_error_str" None ,  # 所有执行上传下载的try 报错信息都存放这里
+        "exit_bool": None, # 传输结果 bool
+        "exit_status": None, # 传输返回值 int类型
+        "exit_str": None, #  存放传输过程中的返回字符串， 传输成功就是传输成功，失败（比如传输一半空间不足，比如传输文件目标权限不足）就存放返回字符串内容 
+        "result_category": None, # 结果分类，如果成功就直接返回 传输成功，如果传输错误，暂时不赋值，后面我自己写个分类函数来赋值，你不用管
+        "upload_local": args.u, # 路径
+        "upload_remote": args.p,  # 路径
+        "thread_start_time": thread_start_time, # 单节点的执行开始时间 使用date.date获取
+        "thread_end_time": None,  # 单节点的执行结束时间时间 使用date.date获取
+        "thread_time_cost": 0.0,  # 传输耗时
+        "port": node_info.get("port"),
+        "user": node_info.get("user"),
+        "password": node_info.get("password"),
+        "connect_timeout": 10,
+        "transfer_timeout": args.t,
+    }
+如果是下载，就初始化的字典
+        result = {
+        "ip": node_info.get("ip"),
+        "connect_bool": None,   # 连接结果 bool
+        "connect_str": None,   # 连接返回内容：成功就是连接成功，失败就存放返回字符串内容
+        "usd_rsync": None, # 是否使用rysnc  bool 
+        "transfer_stdout": None, # 存放 rsync传输的标准输出，用于更新进度条进度 逻辑参考我的代码 rsync_upload函数处理逻辑
+        "transfer_stderr": None, # 存放 rsync传输的标准错误，仅作为留存，没有什么实际意义
+        "stdout_match_error_str": None, # 存放 rysnc 匹配截取 进度使用 逻辑参考我的代码 rsync_upload函数处理逻辑
+        "transfer_error_str" None ,  # 所有执行上传下载的try 报错信息都存放这里
+        "exit_bool": None, # 传输结果 bool
+        "exit_status": None, # 传输返回值 int类型
+        "exit_str": None, #  存放传输过程中的返回字符串， 传输成功就是传输成功，失败（比如传输一半空间不足，比如传输文件目标权限不足）就存放返回字符串内容 
+        "result_category": None, # 结果分类，如果成功就直接返回 传输成功，如果传输错误，暂时不赋值，后面我自己写个分类函数来赋值，你不用管
+        "download_loacl": None,  # 路径
+        "download_remote": None,  # 路径
+        "thread_start_time": thread_start_time, # 单节点的执行开始时间 使用date.date获取
+        "thread_end_time": None,  # 单节点的执行结束时间时间 使用date.date获取
+        "thread_time_cost": 0.0,  # 传输耗时
+        "port": node_info.get("port"),
+        "user": node_info.get("user"),
+        "password": node_info.get("password"),
+        "connect_timeout": 10,
+        "transfer_timeout": args.t,
+}

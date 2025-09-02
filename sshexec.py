@@ -1,0 +1,128 @@
+# -*- coding: utf-8 -*-
+# SSHexec 主程序
+
+# 项目目录/
+# ├── sshexec.py                # 主程序
+# └── src/                      # 源代码文件夹
+#     ├── asyncssh/             # 执行模块
+#     │   └── asyncssh.py       # asyncssh 模块
+#     ├── transfer/             # 传输模块
+#     │   ├── transfer_check.py # 传输检查模块
+#     │   ├── transfer_utils.py # 传输工具模块
+#     │   └── transfer.py       # 传输模块
+#     ├── check.py              # 检查文件
+#     ├── config.py             # 配置文件
+#     ├── core.py               # 核心代码文件
+#     ├── dict.py               # 字典文件
+#     ├── output.py             # 打印结果文件
+#     └── utils.py              # 工具文件
+
+# 系统或第三方模块
+import sys
+
+# 自定义模块
+import src.utils as utils
+import src.check as check
+import src.core as core
+
+def main():
+    '''主程序入口'''
+
+    # 检查颜色配置是否安全配置
+    try:
+        check.check_color_configs()
+    except Exception as e:
+        utils.print_error_informantion_and_exit("check.check_color_configs", f"检查颜色配置是否安全配置失败: {str(e)}")
+
+    # 执行配置文件内容合规性检查
+    try:
+        check.check_configs()
+    except Exception as e:
+        utils.print_error_informantion_and_exit("check.check_configs", f"配置文件检查失败: {str(e)}")
+
+    # 检查代码文件是否都存在
+    check.check_files_exist()
+
+    # 参数解析
+    try:
+        args = core.parse_args()
+    except Exception as e:
+        utils.print_error_informantion_and_exit("core.parse_args", f"解析参数失败: {str(e)}")
+
+    # 参数合规性检查
+    try:
+        check.check_arguments(args)
+    except Exception as e:
+        utils.print_error_informantion_and_exit("check.check_arguments", f"输入的参数合规性检查失败: {str(e)}")
+
+    # 执行打包历史记录
+    if args.z:
+        try:
+            utils.zip_latest_history(args)
+        except Exception as e:
+            utils.print_error_informantion_and_exit("utils.zip_latest_history", f"打包历史记录失败: {str(e)}")
+            
+    # 执行全量检查函数（n个）
+    try:
+        check.check_all(args)
+    except Exception as e:
+        utils.print_error_informantion_and_exit("check.check_all", f"检查函数执行失败: {str(e)}")
+
+    # 读取节点信息
+    try:
+        nodesinfos = core.read_nodes_infos(args.f)
+    except Exception as e:
+        utils.print_error_informantion_and_exit("core.read_nodeinfos", f"读取节点信息失败: {str(e)}")
+
+    # 参数信息确认
+    try:
+        core.arguments_confirm(args,nodesinfos)
+    except Exception as e:
+        utils.print_error_informantion_and_exit("utils.arguments_confirm", f"参数信息确认失败: {str(e)}")
+
+    # 生成日志目录
+    try:
+        log_dir = utils.create_log_dir(args)
+    except Exception as e:
+        utils.print_error_informantion_and_exit("utils.create_log_dir", f"生成日志目录失败: {str(e)}")
+        sys.exit(1)
+
+    # 运行asyncssh主执行器
+    if args.c or args.s:
+        import src.asyncssh.asyncssh as asyncssh
+        final_results = asyncssh.execute_asyncssh(args, nodesinfos, log_dir)
+
+    # 运行transfer主执行器
+    if args.u or args.d:
+        import src.transfer.transfer as transfer
+        final_results = transfer.execute_transfer(nodesinfos, args)
+
+    # 打印结果统计
+    try:
+        core.print_results_statistic(final_results, nodesinfos, args)
+    except Exception as e:
+        utils.print_error_informantion_and_exit("core.print_results_statistic", f"打印结果统计失败: {str(e)}")
+
+    # debug信息：输出results字典列表到xlsx文件
+    try:
+        import src.output as output
+        output.debug_print_dict_list(final_results, log_dir)
+    except Exception as e:
+        utils.print_error_informantion_and_exit("output.debug_print_dict_list", f"打印字典列表失败: {str(e)}")
+
+    # 保存执行资源文件
+    try:
+        core.save_execute_resource_files(args, log_dir)
+    except Exception as e:
+        utils.print_error_informantion_and_exit("core.save_execute_resource_files", f"保存执行资源文件失败: {str(e)}")
+
+    # 创建最新日志符号链接
+    try:
+        utils.create_latest_log_symlink()
+    except Exception as e:
+        utils.print_error_informantion_and_exit("utils.create_latest_log_symlink", f"创建最新日志符号链接失败: {str(e)}")
+
+if __name__ == "__main__":
+    main()
+
+

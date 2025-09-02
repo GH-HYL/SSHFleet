@@ -1,0 +1,490 @@
+# -*- coding: utf-8 -*- 
+# SSHexec 核心文件
+
+# 系统或第三方模块
+import sys
+import re
+import os
+import base64
+import argparse
+from typing import List, Dict
+from pathlib import Path
+from posixpath import join as posix_join
+import shutil
+
+# 自定义模块
+import src.config as config
+import src.utils as utils
+
+
+
+def parse_args():
+    '''参数解析函数'''
+    
+    parser = argparse.ArgumentParser(
+        description=f"\n基于Python3 AsyncSSH 的 批量执行和传输工具\n"
+                    "\n功能说明:\n"
+                    "  执行模式: 命令、脚本、上传、下载、打包\n"
+                    "  模式说明：以上模式分别用于执行命令、执行脚本、上传本地文件或目录到远程主机、下载远程文件或目录到本地主机，打包最新日志到当前路径\n"
+                    "\n示例：\n"
+                    "  命令模式: python3 sshexec.py -c \"ls -l\" -f nodes.csv\n"
+                    "  脚本模式: python3 sshexec.py -s script.sh -f nodes.csv\n"
+                    "  上传模式: python3 sshexec.py -u /local/path -p /remote/path -f nodes.csv \n"
+                    "  下载模式: python3 sshexec.py -d /remote/path -p /local/path -f nodes.csv\n"
+                    "  打包模式: python3 sshexec.py -z\n",
+        formatter_class=argparse.RawTextHelpFormatter,
+        usage=f"\npython3 sshexec.py  ( -c | -s | -u | -d | -z )  ( -f ) ( -p ) [其他可选参数]\n"
+    )
+    try:
+        parser.add_argument('-c', metavar='command', help='（命令模式）          远程执行命令')
+        parser.add_argument('-s', metavar='script', help='（脚本模式）          远程执行脚本')
+        parser.add_argument('-u', metavar='upload', help=' （上传模式）          本地上传文件或目录路径')
+        parser.add_argument('-d', metavar='download', help=' （下载模式）          远程下载文件或目录路径（绝对路径）')
+        parser.add_argument('-z', action='store_true', help='            （打包模式）           打包最新日志到当前路径，注意：打包前会删除当前旧打包文件')
+        parser.add_argument('-f', metavar='csv_file', help='                      节点信息的 CSV 文件 （ -c 或 -s 或 -u 或 -d 时必填）')
+        parser.add_argument('-p', metavar='path', help='                          上传文件或目录的路径、下载文件存放的目录路径（ -u 或 -d 时必填）')
+        parser.add_argument('-m', metavar='mode', choices=['direct', 'sudo'],default=config.DEFAULT_SUDO_MODE,  help=f'     [默认值: {config.DEFAULT_SUDO_MODE if config.DEFAULT_SUDO_MODE else "direct"}]       执行命令或脚本的权限模式 ，“direct” 为普通执行，“sudo” 为以 sudo 权限执行 （ -c 或 -s 专用，可选填）')
+        parser.add_argument('-t', metavar='execute_timeout',type=int, help=f'     [默认值: 命令模式默认{config.DEFAULT_TIMEOUT_EXCUTE if config.DEFAULT_TIMEOUT_EXCUTE else "60"}秒；传输传输模式默认{config.DEFAULT_TIMEOUT_TRANSFER if config.DEFAULT_TIMEOUT_TRANSFER else "300"}秒]   设置超时时间（秒）')
+        parser.add_argument('-n', metavar='number', type=int, default=0, help='                 工作线程数，默认使用最大并发线程数执行，其他值为指定并发线程数 （ -c 或 -s 专用，可选填）') 
+        parser.add_argument('-e', metavar='env', default='', type=str, help=f'             环境变量，默认为空，可在配置文件进行配置 （ -c 或 -s 专用，可选填）') 
+        parser.add_argument('-k', metavar='key',type=str, nargs='?', const='no_value', default='', help=f'     [默认值:家目录私钥]  秘钥登陆：使用秘钥登录，将应用到所有节点链接（优先使用秘钥），可指定秘钥文件路径')
+        parser.add_argument('--conntime', metavar='connect_timeout',type=int, default=config.DEFAULT_TIMEOUT_CONNECT, help=f'     [默认值: {config.DEFAULT_TIMEOUT_CONNECT if config.DEFAULT_TIMEOUT_CONNECT else "10"}]秒   设置超时时间（秒）')
+        parser.add_argument('--disinteractive', action='store_true', help='                                取消高危命令告警和配置信息的交互确认，直接执行，默认需要交互确认')
+    except Exception as e:
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:parse_args]{config.COLOR_RESET} 参数初始化失败: {str(e)}", file=sys.stderr)
+        sys.exit(1)
+
+    # 未提供任何参数，输出帮助信息
+    if len(sys.argv) == 1:
+        parser.print_help()
+        sys.exit(0)
+
+    args = parser.parse_args()
+
+    # 根据模式设置超时时间
+    if (args.c or args.s) and args.t is None:
+        args.t = config.DEFAULT_TIMEOUT_EXCUTE
+    elif (args.u or args.d) and args.t is None:
+        args.t = config.DEFAULT_TIMEOUT_TRANSFER
+
+    # 自动去除环境变量中的'export '，规范args.e的值
+    if args.e and args.e.startswith("export "):
+        args.e = args.e[len("export "):]
+        print(f"环境变量不需要输入'export ' , 已自动为您去除")
+
+
+    # 路径参数规范化
+    for path_attr in ['s', 'f', 'u', 'p', 'd', 'k']:
+        path_value = getattr(args, path_attr, None)
+        if path_value:
+            # 路径中间不能包含空格,不是路径不能包括空格,不能以空格开头
+            if ' ' in path_value.strip():
+                utils.print_error_informantion_and_exit("parse_args", "路径参数中间不能包含空格")
+            setattr(args, path_attr, utils.args_normalize_path(path_value))
+        
+    # 处理秘钥参数，如果不指定，默认使用家目录下的id_rsa
+    if args.k == 'no_value':  # 用户只输入了 -k
+        default_path = os.path.expanduser('~/.ssh/id_rsa')
+        if os.path.exists(default_path):
+            args.k = default_path  # 文件存在，使用展开后的路径
+        else:
+            args.k = '' # 文件不存在，置为空
+
+    return args
+
+
+def read_nodes_infos(csv_path: str) -> List[Dict[str, str]]:
+    """
+    从CSV文件中读取节点信息，并进行数据验证和处理。
+    
+    函数执行以下主要步骤：
+    1. 读取CSV文件内容，跳过空行和注释行（以#开头）
+    2. 检查并处理表头（支持中英文关键词）
+    3. 验证每个节点的IP、端口、用户名和密码字段
+    4. 处理空值并使用默认值或用户输入进行填充
+    5. 收集所有验证错误并在存在错误时退出程序
+    
+    参数:
+    csv_path (str): CSV文件的路径
+    
+    返回:
+    List[Dict[str, str]]: 处理后的节点信息列表，每个节点是一个字典，包含ip、port、user和password字段
+    
+    异常:
+    如果验证过程中发现错误，会打印所有错误信息并退出程序
+    """
+
+    # debug开启，将不再检查重复ip
+    debug = True
+
+    # 初始化存储字典
+    csv_infos = []  # 存储从CSV读取的原始内容
+    node_infos = []  # 存储处理后的节点信息
+    csv_errors = []  # 存储错误信息
+    
+    # 定义可能的表头关键词（中英文）
+    ip_keywords = ['ip', '地址']
+    port_keywords = ['port', '端口']
+    user_keywords = ['user', '用户', '账户', '账号']
+    password_keywords = ['passwd', 'password', '密码']
+    
+    # 读取CSV文件
+    try:
+        import csv
+        with open(csv_path, 'r', encoding='utf-8') as file:
+            reader = csv.reader(file)
+            for row in reader:
+                # 跳过空行和注释行
+                if not row or (row[0].startswith('#') and row[0].strip() != ''):
+                    continue
+                csv_infos.append(row)
+    except Exception as e:
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:read_nodes_infos]{config.COLOR_RESET} 读取文件时发生错误: {e}")
+        exit(1)
+    
+    # 检查表头
+    if csv_infos and any(
+        field.lower() in ip_keywords + port_keywords + user_keywords + password_keywords 
+        for field in csv_infos[0]
+    ):
+        csv_infos.pop(0)  # 移除表头行
+    
+    # 处理端口和用户的默认值及用户输入标志
+    port_use_input = False  # 是否使用用户输入的端口值
+    port_input_value = None  # 用户输入的端口值
+    user_use_input = False  # 是否使用用户输入的用户名值
+    user_input_value = None  # 用户输入的用户名值
+    password_use_input = False  # 是否使用用户输入的密码值
+    password_input_value = None  # 用户输入的密码值
+    
+    # 处理每个节点
+    for idx, row in enumerate(csv_infos, start=1):
+        # 确保行有足够的列
+        while len(row) < 4:
+            row.append('')
+        
+        ip, port, user, password = row[:4]
+        errors = []
+        
+        # 验证IP地址
+        if not ip or ip.strip() == '':
+            errors.append("IP必须存在")
+        else:
+            ip = ip.strip()
+            # 简单的IP格式验证
+            ip_pattern = r'^(\d{1,3}\.){3}\d{1,3}$'
+            if not re.match(ip_pattern, ip):
+                errors.append("IP格式不正确")
+            # 检查IP是否重复（在当前已处理的节点中）
+            if not debug:  
+                for processed_node in node_infos:
+                    if processed_node['ip'] == ip:
+                        errors.append("IP地址重复")
+                        break
+        # 处理端口 - 按照优先级：CSV > config > 用户之前输入的值 > 用户输入新值
+        port = port.strip() if port else ''
+        if port:  # CSV中有值，最高优先级
+            if not port.isdigit() or not (1 <= int(port) <= 65535):
+                errors.append("端口必须是1-65535之间的整数，当前值为：" + port)
+        elif config.DEFAULT_PORT and config.DEFAULT_PORT != 'None':  # 使用配置的默认值
+            port = config.DEFAULT_PORT
+            # 验证配置的默认端口
+            if not str(port).isdigit() or not (1 <= int(port) <= 65535):
+                errors.append("配置文件中的默认端口格式错误")
+        elif port_use_input:  # 使用之前用户输入的值
+            port = port_input_value
+        else:  # 请求用户输入新值
+            while True:
+                try:
+                    input_port = input(f"行 {idx} (IP: {ip if ip else '空值'}): 端口为空，请输入端口号: ")
+                    if input_port.isdigit() and 1 <= int(input_port) <= 65535:
+                        port = input_port
+                        # 询问是否将此端口号应用于所有后续端口为空的节点
+                        if not port_use_input and idx < len(csv_infos):  # 检查是否还有后续节点
+                            if utils.get_user_confirmation(f"\n{config.COLOR_YELLOW}是否将此端口号应用于所有后续端口为空的节点？{config.COLOR_RESET}", yorn=True):
+                                port_use_input = True
+                                port_input_value = port
+                        break
+                    else:
+                        print("端口必须是1-65535之间的整数")
+                except KeyboardInterrupt:
+                    print("\n用户取消输入")
+                    exit(1)
+        
+        # 处理用户名 - 按照优先级：CSV > config > 用户之前输入的值 > 用户输入新值
+        user = user.strip() if user else ''
+        if user:  # CSV中有值，最高优先级
+            pass  # 已经有值，不需要处理
+        elif config.DEFAULT_USER and config.DEFAULT_USER != 'None':  # 使用配置的默认值
+            user = config.DEFAULT_USER
+        elif user_use_input:  # 使用之前用户输入的值
+            user = user_input_value
+        else:  # 请求用户输入新值
+            while True:
+                try:
+                    input_user = input(f"行 {idx} (IP: {ip if ip else '空值'}): 用户名为空，请输入用户名: ")
+                    if input_user.strip():
+                        user = input_user.strip()
+                        # 询问是否将此用户名应用于所有后续用户为空的节点
+                        if not user_use_input and idx < len(csv_infos):  # 检查是否还有后续节点
+                            if utils.get_user_confirmation(f"\n{config.COLOR_YELLOW}是否将此用户名应用于所有后续用户为空的节点？{config.COLOR_RESET}", yorn=True):
+                                user_use_input = True
+                                user_input_value = user
+                        break
+                    else:
+                        print("用户名不能为空")
+                except KeyboardInterrupt:
+                    print("\n用户取消输入")
+                    exit(1)
+        
+        # 处理密码 - 按照优先级：CSV > config > 用户之前输入的值 > 用户输入新值
+        password = password.strip() if password else ''
+        if password:  # CSV中有值，最高优先级
+            pass  # 已经有值，不需要处理
+        elif config.DEFAULT_PASSWORD and config.DEFAULT_PASSWORD != 'None':  # 使用配置的默认值
+            #配置文件中的密码是进过base64编码的，需要解码
+            password = base64.b64decode(config.DEFAULT_PASSWORD).decode('utf-8')
+        elif password_use_input:  # 使用之前用户输入的值
+            password = password_input_value
+        else:  # 请求用户输入新值
+            # 输出信息时才导入getpass模块，优化不必要的模块导入
+            import getpass
+            while True:
+                try:
+                    input_password = getpass.getpass(f"行 {idx} (IP: {ip if ip else '空值'}): 密码为空，请输入密码: ")
+                    if input_password:
+                        password = input_password
+                        # 询问是否将此密码应用于所有后续密码为空的节点
+                        if not password_use_input and idx < len(csv_infos):  # 检查是否还有后续节点
+                            if utils.get_user_confirmation(f"\n{config.COLOR_YELLOW}是否将此密码应用于所有后续密码为空的节点？{config.COLOR_RESET}", yorn=True):
+                                password_use_input = True
+                                password_input_value = password
+                        break
+                    else:
+                        print("密码不能为空，请重新输入")
+                except KeyboardInterrupt:
+                    print("\n用户取消输入")
+                    exit(1)
+        
+        # 如果有错误，添加到错误列表
+        if errors:
+            error_msg = "，".join(errors)
+            csv_errors.append(f"行 {idx} (IP: {ip if ip else '空值'}): - {error_msg}")
+        else:
+            # 验证通过，添加到节点列表
+            node_infos.append({
+                'ip': ip,
+                'port': port,
+                'user': user,
+                'password': password
+            })
+    
+    # 检查是否有错误
+    if csv_errors:
+        print("发现以下错误:")
+        for error in csv_errors:
+            print(error)
+        exit(1)
+    
+    return node_infos
+
+
+def handle_interrupt(signum, frame):
+    print(f"\n{config.COLOR_RED}[INFO]{config.COLOR_RESET} 接收到Ctrl+C中断信号，开始退出...")
+
+def arguments_confirm( args, nodes ):
+    """输出显示参数信息并确认执行"""
+
+    if args.c:
+        # 检测并移除命令的边界符号
+        remove_symbol, args.c = utils.remove_cmd_fist_last_same_symbol(args.c)
+
+    # 未输入并发数，默认使用nodes数量进行并发
+    args.n = len(nodes) if args.n == 0 else args.n
+
+    # 非交互模式
+    if args.disinteractive:
+        print(f"{config.COLOR_YELLOW} [非交互模式] 跳过执行参数确认环节，直接执行{config.COLOR_RESET}\n")
+        return
+
+    # 构建标题横幅
+    title = f"           SSHExec - 执行参数确认           "
+    border = "═" * (len(title) + 10)
+    
+    print(f"\n{config.COLOR_CYAN}╔{border}╗{config.COLOR_RESET}")
+    print(f"{config.COLOR_CYAN}║  {title}  ║{config.COLOR_RESET}")
+    print(f"{config.COLOR_CYAN}╚{border}╝{config.COLOR_RESET}\n")
+    
+    # 1.构建显示信息的表格
+    info_table = []
+    
+    # 2. 填充参数信息
+    info_table.append(("权限类型", args.m))
+    if args.c:
+        if remove_symbol:
+            print(f"{config.COLOR_YELLOW}▶ 重要提示: {config.COLOR_RESET}系统检测并移除了命令的边界符号 [ {config.COLOR_RED}{remove_symbol}{config.COLOR_RESET} ] \n")
+        info_table.append(("执行模式", "命令模式"))
+        info_table.append(("执行命令", args.c))
+        info_table.append(("", ""))
+    if args.s:
+        info_table.append(("执行模式", "脚本模式"))
+        info_table.append(("脚本路径", args.s))
+        info_table.append(("", ""))
+    if args.e:
+        info_table.append(("环境变量", args.e))
+        info_table.append(("", ""))
+    if args.u:
+        info_table.append(("执行模式", "上传模式"))
+        info_table.append(("本地路径", args.u))
+        info_table.append(("远程路径", args.p))
+        info_table.append(("", ""))
+    if args.d:
+        info_table.append(("执行模式", "下载模式"))
+        info_table.append(("远程路径", args.d))
+        info_table.append(("本地路径", args.p))
+        info_table.append(("", ""))
+
+    info_table.append(("CSV文件路径", args.f))
+    info_table.append(("节点数量", len(nodes)))
+    if args.c or args.s:
+        info_table.append(("并发数值", args.n))
+        info_table.append(("", ""))
+
+    # 3. 超时设置
+    if args.conntime:
+        info_table.append(("连接超时", f"{args.conntime}s"))
+    if args.t:
+        if args.c or args.s:
+            info_table.append(("执行超时", f"{args.t}s"))
+        if args.u or args.d:
+            info_table.append(("传输超时", f"{args.t}s"))
+    # 打印信息表格
+    max_label_len = max(len(label) for label, _ in info_table if label)  # 基础字符长度
+
+    for label, value in info_table:
+        if not label and not value:
+            print()
+        else:
+            # 动态计算中英文混合的实际显示宽度差
+            chinese_count = sum(1 for c in label if '\u4e00' <= c <= '\u9fff')
+            english_count = len(label) - chinese_count
+            real_width = english_count + chinese_count * 2
+            
+            # 计算需要补偿的空格数（关键调整：减去基础len已包含的1单位宽度）
+            padding = max_label_len - len(label) + (real_width - len(label)) - 1
+            
+            display_label = label + ' ' * padding
+            print(f"{config.COLOR_GREEN}▶ {display_label}-→   {config.COLOR_RESET}{config.COLOR_BLUE}{value}{config.COLOR_RESET}")
+
+    # 4. 显示-p参数内容 (如果有)
+    if args.u:
+        print(f"\n{config.COLOR_YELLOW}📁 上传文件/目录内容 (-u 参数):{config.COLOR_RESET}")
+        try:
+            u_path = Path(args.u)
+            if u_path.is_file():
+                print(f"└── {u_path.name} (文件)")
+            elif u_path.is_dir():
+                print(f"└── {u_path.name}/")
+                for i, item in enumerate(u_path.iterdir()):
+                    prefix = "    ├──" if i < len(list(u_path.iterdir()))-1 else "    └──"
+                    if item.is_dir():
+                        print(f"{prefix} {item.name}/")
+                    else:
+                        print(f"{prefix} {item.name}")
+        except Exception as e:
+            print(f"{config.COLOR_YELLOW}[警告] 无法解析路径内容: {e}{config.COLOR_RESET}")
+            sys.exit(1)
+
+    
+    # 5. 获取用户确认
+    print("\n" + "═" * 48)
+    if not utils.get_user_confirmation(f"\n{config.COLOR_YELLOW}是否执行上述参数？{config.COLOR_RESET}", yorn=True):
+        print(f"{config.COLOR_YELLOW}操作已取消{config.COLOR_RESET}")
+        sys.exit(1)
+    print(f"{config.COLOR_GREEN}开始执行...{config.COLOR_RESET}\n")
+
+
+def print_results_statistic(results: list, node_infos: list, args:argparse.Namespace) -> None:
+    """
+    统计结果
+    :param results: 结果列表 
+    :param node_infos: 节点信息列表
+    :param args: 命令行参数
+    :return: None
+    """
+    from collections import Counter
+
+    results_total = len(results)
+    
+    nodeinofs_total = len(node_infos)
+
+    # 统计exit_bool为True和False的数量
+    counts = Counter(d.get('exit_bool') for d in results)
+    exit_success = counts.get(True, 0)
+    exit_fail = counts.get(False, 0)
+
+    # 校验节点信息总数与结果总数是否一致
+    verify = '正常' if nodeinofs_total == results_total else '异常'
+    verify_color = config.COLOR_GREEN if nodeinofs_total == results_total else config.COLOR_RED
+
+    print(f'\n')
+    print('═' * 48)
+    print(f"  {config.COLOR_BLUE}节点总数:{config.COLOR_RESET} {nodeinofs_total}  {config.COLOR_BLUE}完成总数：{config.COLOR_RESET}{results_total}  {config.COLOR_BLUE}总数校验：{config.COLOR_RESET}{verify_color}{verify}{config.COLOR_RESET}")
+    print(f"  {config.COLOR_GREEN}成功:{config.COLOR_RESET}{exit_success}   {config.COLOR_RED}失败:{config.COLOR_RESET}{exit_fail}")
+    # 结果分类计数
+    # 统计各个类别的出现次数
+    counts = Counter(d.get('result_category') for d in results)
+
+    sorted_items = []
+    
+    if args.u or args.d:
+        sorted_items = []
+        sorted_items.append(('传输成功', counts['传输成功']))
+        del counts['传输成功']
+    if args.c or args.s:
+        sorted_items.append(('执行成功', counts['执行成功']))
+        del counts['执行成功']
+
+    # 剩余项按值降序排序并合并
+    sorted_items.extend(sorted(counts.items(), key=lambda x: x[1], reverse=True))
+
+    # 输出
+    print(f'  {"  ".join(f"{config.COLOR_CYAN}{k}：{config.COLOR_RESET}{v}" for k, v in sorted_items)}')
+
+    return None
+
+
+def save_execute_resource_files(args: argparse.Namespace, log_dir: str) -> None:
+    """
+    保存执行资源文件到指定目录
+    :param args: 命令行参数（包含 -s, -u, -f 参数）
+    :param log_dir: 日志目录路径
+    """
+    # 创建资源存放目录
+    resources_dir = posix_join(log_dir, 'resources')
+    os.makedirs(resources_dir, exist_ok=True)
+
+    # 处理 -s 参数（单个文件）
+    if hasattr(args, 's') and args.s:
+        src_path = Path(args.s)
+        if src_path.exists():
+            dst_path = Path(resources_dir) / src_path.name
+            shutil.copy2(src_path, dst_path)  # 保留元数据复制
+
+    # 处理 -u 参数（文件或文件夹）
+    if hasattr(args, 'u') and args.u:
+        src_path = Path(args.u)
+        if src_path.exists():
+            if src_path.is_file():  # 如果是文件
+                dst_path = Path(resources_dir) / src_path.name
+                shutil.copy2(src_path, dst_path)
+            else:  # 如果是文件夹
+                dst_dir = Path(resources_dir) / src_path.name
+                shutil.copytree(src_path, dst_dir)
+
+    # 处理 -f 参数（单个文件）
+    if hasattr(args, 'f') and args.f:
+        src_path = Path(args.f)
+        if src_path.exists():
+            dst_path = Path(resources_dir) / src_path.name
+            shutil.copy2(src_path, dst_path)
