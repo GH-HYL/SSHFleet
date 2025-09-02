@@ -39,6 +39,7 @@ def check_disk_space(conn: Connection, current_path: str, total_size: int, use_s
 
     return disk_free
 
+
 def check_single_path_writable(conn: Connection, current_path: str, use_sudo: bool, result: Dict[str, Any]) -> None:
     """
     检查单个路径的可写性
@@ -58,7 +59,7 @@ def check_single_path_writable(conn: Connection, current_path: str, use_sudo: bo
             conn.run(f"touch {test_file}", hide=True, warn=True)
         result["check_str"] += '\n' + f"路径可写，当前路径: {current_path}"
     except UnexpectedExit as e:
-        raise Exception(f"创建测试文件 {test_file} 失败: {e}")
+        raise Exception(f"创建测试文件失败 {test_file} : {e}")
 
     finally:
     # 清理测试文件
@@ -67,9 +68,9 @@ def check_single_path_writable(conn: Connection, current_path: str, use_sudo: bo
                 conn.sudo(f"rm -f {test_file}", hide=True, warn=True)
             else:
                 conn.run(f"rm -f {test_file}", hide=True, warn=True)
-            result["check_str"] += '\n' + f"测试文件 {test_file} 已成功删除"
+            result["check_str"] += '\n' + f"测试文件已成功删除 {test_file}"
         except UnexpectedExit as e:
-            raise Exception(f"清理测试文件 {test_file} 失败: {e}")
+            raise Exception(f"清理测试文件失败 {test_file}: {e}")
 
 
 def perform_pre_checks(conn: Connection, remote_path: str, total_size: int, use_sudo: bool, result: Dict[str, Any]) -> None:
@@ -86,9 +87,7 @@ def perform_pre_checks(conn: Connection, remote_path: str, total_size: int, use_
             result["disk_free1"] = check_disk_space(conn, current_path, total_size, use_sudo, result)
             # 检查远程路径磁盘可写性
             check_single_path_writable(conn, current_path, use_sudo, result)
-
             result["check_str"] += '\n' + '预检查全部通过'
-
             return 
         current_path = os.path.dirname(current_path)
 

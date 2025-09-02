@@ -161,16 +161,12 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
             else:
                 result["transfer_str"] += '\n远程路径不存在，可安全上传'
 
-            # --- 后续保持你的原始逻辑（临时目录+sudo移动）---
             # 创建临时目录（确保父目录存在）
             # 拼接临时目录绝对路径
             tmp_dir = f"{home_dir}/.sshexec_packages/upload_tmp/{os.urandom(4).hex()}"
-            mkdir_cmd = f"mkdir -p {tmp_dir} && chmod 777 {tmp_dir}"
+            mkdir_cmd = f"mkdir -p {tmp_dir}"
             try:
-                if use_sudo:
-                    conn.sudo(mkdir_cmd, hide=True)
-                else:
-                    conn.run(mkdir_cmd, hide=True)
+                conn.run(mkdir_cmd, hide=True)
                 result["transfer_str"] += f'\n创建临时目录成功 {tmp_dir}'
             except Exception as e:
                 result["transfer_str"] += f'\n创建临时目录失败 {tmp_dir}：{str(e)}'
@@ -193,9 +189,9 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
                 for root, dirs, files in os.walk(local_path):
                     dirs[:] = [d for d in dirs if not os.path.islink(posix_join(root, d))]
                     for dir_name in dirs:
-                        local_dir = posix_join(root, dir_name)
-                        relative_path = os.path.relpath(local_dir, local_path)
-                        remote_dir = posix_join(tmp_dir, relative_path)
+                        local_dir = posix_join(root, dir_name).replace('\\', '/')
+                        relative_path = os.path.relpath(local_dir, local_path).replace('\\', '/')
+                        remote_dir = posix_join(tmp_dir, relative_path).replace('\\', '/')
                         dirs_to_create.add(remote_dir)
                 
                 # 批量创建目录（减少SSH连接次数）
