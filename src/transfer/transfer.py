@@ -181,7 +181,7 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
                         sftp.putfo(f, remote_file, callback=progress_callback)
                 else:
                     sftp.put(local_path, remote_file, callback=progress_callback)
-                result["transfer_str"] += f'\n上传文件成功'
+                result["transfer_str"] += f'\n上传文件成功 {remote_file}'
                 all_bytes_completed += os.path.getsize(local_path)
             else:
                 # 预创建所有需要的目录结构（提高效率）
@@ -212,7 +212,7 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
                     files = [f for f in files if not os.path.islink(posix_join(root, f))]
                     for file in files:
                         local_file = posix_join(root, file)
-                        remote_file = posix_join(tmp_dir, os.path.relpath(local_file, local_path))
+                        remote_file = posix_join(tmp_dir, os.path.relpath(local_file, local_path).replace('\\', '/'))
                         
                         # 大文件流式传输
                         if os.path.getsize(local_file) > LARGE_FILE_THRESHOLD:
@@ -220,7 +220,7 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
                                 sftp.putfo(f, remote_file, callback=progress_callback)
                         else:
                             sftp.put(local_file, remote_file, callback=progress_callback)
-                        result["transfer_str"] += f'\n上传文件成功'
+                        result["transfer_str"] += f'\n上传文件成功 {remote_file}'
                         all_bytes_completed += os.path.getsize(local_file)
     
 
