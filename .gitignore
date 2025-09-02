@@ -1,26 +1,21 @@
+# 忽略所有
 *
-*.pyc
-**/__pycache__/
+**.pyc
 
-
+# 保留必要文件
 !.gitignore
-!readme.md
-
-
-!sshexec.py
-!git.sh
-!test.py
+!README.md
+!*.py
+!*.sh
+!*.txt
 !备忘*
 !笔记.txt
 
+# 保留目录结构
 !src/
-!src/*
-!src/*/
-!src/*/*
-
 !offline_packages/
-!offline_packages/*
 !offline_packages_linux/
-!offline_packages_linux/*
 
-
+# 强制忽略 __pycache__ 和 .pyc
+**/__pycache__/
+*.pyc
