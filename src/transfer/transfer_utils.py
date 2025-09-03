@@ -6,6 +6,10 @@
 import os
 import signal
 from venv import logger
+from typing import Dict, Any
+
+# 自定义模块
+import src.utils as utils
 
 def handle_interrupt(signum, frame):
     """全局中断信号处理器"""
@@ -78,6 +82,41 @@ def create_dir(conn, dir, use_sudo):
         raise Exception(f"创建目录失败")
 
 
+
+def initialize_result_dict(node_info: Dict[str, Any], args: Any, upload: bool = False, download: bool = False) -> Dict[str, Any]:
+    """初始化结果字典"""
+    result = {
+        "ip": node_info.get("ip"),
+        "connect_bool": None,
+        "exit_bool": None,
+        "result_category": None,
+        "thread_cost_time": 0.000,
+        "disk_free1": None,
+        "disk_free2": None,
+        "upload_local": args.u if upload else None,
+        "upload_remote": args.p if upload else None,
+        "download_loacl": args.p if download else None,
+        "download_remote": args.d if download else None,
+        "thread_start_time": None,
+        "thread_end_time": None,
+        "port": node_info.get("port"),
+        "user": node_info.get("user"),
+        "password": node_info.get("password"),
+        "connect_timeout": args.conntime,
+        "transfer_timeout": args.t,
+    }
+    if upload:
+        del result["download_loacl"]
+        del result["download_remote"]
+    elif download:
+        del result["disk_free1"]
+        del result["disk_free2"]
+        del result["upload_local"]
+        del result["upload_remote"]
+    else:
+        utils.print_error_informantion_and_exit("initialize_result_dict", f"参数错误,请联系开发者检查args.u（upload）和.args.d（download）值的有效性，当前值：{args.u}{upload},{args.d}{download}")
+
+    return result
 
 
 

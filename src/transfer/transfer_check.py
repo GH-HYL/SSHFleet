@@ -32,7 +32,7 @@ def check_disk_space(conn: Connection, current_path: str, total_size: int, use_s
     df_command = f"df -k --output=avail {current_path} | tail -n 1"
     try:
         disk_free = conn.sudo(df_command, hide=True) if use_sudo else conn.run(df_command, hide=True)
-        logger.info(f"路径 {current_path} 的磁盘空间信息: {disk_free.stdout.strip()}")
+        logger.info(f"路径 {current_path} 磁盘空间充足")
     except UnexpectedExit:
         logger.error(f"无法获取路径 {current_path} 的磁盘空间信息")
         raise Exception(f"无法获取磁盘空间信息")
@@ -84,7 +84,6 @@ def check_single_path_writable(conn: Connection, current_path: str, use_sudo: bo
 def perform_pre_checks(conn: Connection, remote_path: str, total_size: int, use_sudo: bool, result: Dict[str, Any]) -> None:
     """执行所有预检查"""
 
-    
     current_path = remote_path.rstrip('/')
     
     while current_path:
@@ -94,7 +93,7 @@ def perform_pre_checks(conn: Connection, remote_path: str, total_size: int, use_
             logger.debug(f"当前路径存在")
             # 检查远程路径磁盘空间
             result["disk_free1"] = check_disk_space(conn, current_path, total_size, use_sudo)
-            logger.info(f"当前路径磁盘空间充足")
+            logger.info(f"可用磁盘空间: {result['disk_free1']} KB")
             # 检查远程路径磁盘可写性
             check_single_path_writable(conn, current_path, use_sudo)
             logger.info(f"当前路径磁盘可写")
