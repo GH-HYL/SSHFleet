@@ -11,8 +11,7 @@ def handle_interrupt(signum, frame):
     """全局中断信号处理器"""
     global interrupted
     interrupted = True
-    logger.info("检测到Ctrl+C中断信号，正在处理后续资源回收")
-    print("\033[91m检测到Ctrl+C中断信号，正在处理后续资源回收\033[0m")
+
 
 def register_interrupt_handler():
     """注册中断信号处理器"""

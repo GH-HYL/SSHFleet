@@ -205,7 +205,7 @@ def error_classify(error_text: str) -> str:
             # 检查关键词是否在错误文本中
             if keyword in error_lower:
                 return category
-
+    logger.error(f"关键词: {keyword} 未匹配到错误类型")
     return "错误未分类"
 
 
@@ -252,7 +252,8 @@ def loguru_logger_config(log_dir: str) -> None:
         level="DEBUG",  # 记录DEBUG及以上级别的日志
         enqueue=True,  # 多进程安全
         encoding="utf-8",  # 使用UTF-8编码
-        format="{time:YYYY-MM-DD HH:mm:ss.SSS} - {function}({line}) [{level}] - {message}"  # 自定义格式
+        # format="{time:YYYY-MM-DD HH:mm:ss.SSS} - {function}({line}) [{level}] - {message}"  # 自定义格式
+        format="{time:YYYY-MM-DD HH:mm:ss.SSS} - [{level}] - {message}"  # 自定义格式
     )
 
 

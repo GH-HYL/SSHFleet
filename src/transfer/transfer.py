@@ -651,8 +651,8 @@ def execute_transfer(args: Any, nodesinfos: List[Dict[str, Any]]) -> List[Dict[s
             logger.info(f"所有节点传输完成，更新进度条progress任务")
             
     except KeyboardInterrupt:
-        print("\n检测到中断信号，正在清理资源并退出...")
-        logger.error(f"检测到中断信号，正在清理资源并退出...")
+        logger.error("检测到Ctrl+C中断信号，正在处理后续资源回收")
+        print("\033[91m检测到Ctrl+C中断信号，正在处理后续资源回收\033[0m")
         if 'result' not in locals():
             logger.warning(f"检未初始化结果字典")
             result = initialize_result_dict(node_info, args, upload=hasattr(args, 'u'), download=hasattr(args, 'd'))
