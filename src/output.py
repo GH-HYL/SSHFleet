@@ -32,12 +32,16 @@ def format_terminal_output(result: Dict) -> str:
     command = result['command'] if 'command' in result else result['script']  
     stdout = result['stdout']
     
-    thread_time_cost = result['thread_time_cost']
-    shell_time_cost = result['shell_time_cost']
+    thread_cost_time = result['thread_cost_time']
+    shell_cost_time = result['shell_cost_time']
 
     result_category = result['result_category'] if result['result_category'] else f'结果没有正常分类，异常结果内容为：{connect_str}'
 
     lines = []
+    
+    # 分割线
+    lines.append(f"{'═' * 48}")
+
     # 第一行：连接状态
     if connect_bool:
         lines.append(f"【{ip}】 连接: 成功")
@@ -45,7 +49,6 @@ def format_terminal_output(result: Dict) -> str:
         lines.append(f"【{ip}】 连接: 异常")
         lines.append(f"【{ip}】 异常原因: {connect_str}")
         lines.append(f"【{ip}】 结果分类: {result_category}")
-        lines.append(f"{'=' * 50}")
         # 如果连接失败，直接返回
         return "\n".join(lines)
 
@@ -62,14 +65,12 @@ def format_terminal_output(result: Dict) -> str:
     lines.append(f"【{ip}】 退出码: {exit_status}")
 
     # 第六行：执行耗时
-    lines.append(f"【{ip}】 线程耗时: {thread_time_cost}秒")
-    lines.append(f"【{ip}】 命令耗时: {shell_time_cost}秒")
+    # lines.append(f"【{ip}】 线程耗时: {thread_cost_time}秒")
+    lines.append(f"【{ip}】 耗时: {shell_cost_time}秒")
     
     # 第七行：结果分类
     lines.append(f"【{ip}】 结果分类: {result_category}")
 
-    # 分割线
-    lines.append(f"{'=' * 50}")
     
     debug = False
     # 添加调试信息

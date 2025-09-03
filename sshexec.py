@@ -5,11 +5,11 @@
 # ├── sshexec.py                # 主程序
 # └── src/                      # 源代码文件夹
 #     ├── asyncssh/             # 执行模块
-#     │   └── asyncssh.py       # asyncssh 模块
+#     │   └── asyncssh.py       # 异步执行文件
 #     ├── transfer/             # 传输模块
-#     │   ├── transfer_check.py # 传输检查模块
-#     │   ├── transfer_utils.py # 传输工具模块
-#     │   └── transfer.py       # 传输模块
+#     │   ├── transfer_check.py # 传输检查文件
+#     │   ├── transfer_utils.py # 传输工具文件
+#     │   └── transfer.py       # 传输文件
 #     ├── check.py              # 检查文件
 #     ├── config.py             # 配置文件
 #     ├── core.py               # 核心代码文件
@@ -19,6 +19,7 @@
 
 # 系统或第三方模块
 import sys
+from datetime import datetime
 
 # 自定义模块
 import src.utils as utils
@@ -26,7 +27,7 @@ import src.check as check
 import src.core as core
 
 def main():
-    '''主程序入口'''
+    '''主程序'''
 
     # 检查颜色配置是否安全配置
     try:
@@ -80,6 +81,9 @@ def main():
     except Exception as e:
         utils.print_error_informantion_and_exit("utils.arguments_confirm", f"参数信息确认失败: {str(e)}")
 
+    # “全局”开始时间计时
+    global_start_time = datetime.now()
+
     # 生成日志目录
     try:
         log_dir = utils.create_log_dir(args)
@@ -95,11 +99,11 @@ def main():
     # 运行transfer主执行器
     if args.u or args.d:
         import src.transfer.transfer as transfer
-        final_results = transfer.execute_transfer(nodesinfos, args)
+        final_results = transfer.execute_transfer(args, nodesinfos)
 
     # 打印结果统计
     try:
-        core.print_results_statistic(final_results, nodesinfos, args)
+        core.print_results_statistic(final_results, nodesinfos, args, global_start_time)
     except Exception as e:
         utils.print_error_informantion_and_exit("core.print_results_statistic", f"打印结果统计失败: {str(e)}")
 
@@ -122,7 +126,9 @@ def main():
     except Exception as e:
         utils.print_error_informantion_and_exit("utils.create_latest_log_symlink", f"创建最新日志符号链接失败: {str(e)}")
 
+
 if __name__ == "__main__":
+    '''程序入口'''
     main()
 
 

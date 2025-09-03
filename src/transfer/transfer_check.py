@@ -1,3 +1,7 @@
+# -*- coding: utf-8 -*-
+# SSHexec 检查文件
+
+# 系统或第三方模块
 import os
 import subprocess
 from fabric import Connection

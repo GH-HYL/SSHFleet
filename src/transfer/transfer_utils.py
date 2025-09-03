@@ -1,4 +1,8 @@
 
+# -*- coding: utf-8 -*-
+# SSHexec 传输工具文件
+
+# 系统或第三方模块
 import os
 import signal
 
@@ -36,19 +40,47 @@ def calculate_local_size(path: str) -> int:
         pass
     return 0
 
+def chmod_chown_remote_files(conn, result, dir, user):
+    """
+    统一修改权限和所有者
+    """
 
-def update_transfer_progress(progress, task_id, completed, description=None, ip=None):
-    """更新传输进度条"""
-    update_args = {"completed": completed}
-    if description:
-        update_args["description"] = description
-    if ip:
-        update_args["ip"] = ip
-    progress.update(task_id, **update_args)
+    chmod_command = f'chmod -R 755 {dir}'
+    if conn.run(chmod_command, hide=True).ok:
+        result["transfer_str"] += f'\n修改权限成功 {dir}'
+    else:
+        result["transfer_str"] += f'\n修改权限失败 {dir}'
 
-def update_node_progress(progress, task_id, completed, description=None):
-    """更新节点进度条"""
-    update_args = {"completed": completed}
-    if description:
-        update_args["description"] = description
-    progress.update(task_id, **update_args)
+    chown_command = f'chown -R {user} {dir}'
+    if conn.run(chown_command, hide=True).ok:
+        result["transfer_str"] += f'\n修改所有者成功 {dir}'
+    else:
+        result["transfer_str"] += f'\n修改所有者失败 {dir}'
+
+    return
+
+def create_dir(conn, result, dir, use_sudo):
+    """
+    创建目录
+    """
+
+    mkdir_command = f"mkdir -p {dir}"
+    try:
+        if use_sudo:
+            conn.sudo(mkdir_command, hide=True)
+        else:
+            conn.run(mkdir_command, hide=True)
+        result["transfer_str"] += f'\n创建目录成功 {dir}'
+    except Exception as e:
+        result["transfer_str"] += f'\n创建目录失败 {dir}：{str(e)}'
+        raise Exception(f"创建目录失败")
+
+
+
+
+
+
+
+
+
+

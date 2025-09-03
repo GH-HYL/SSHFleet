@@ -7,6 +7,7 @@ import re
 import os
 import base64
 import argparse
+from datetime import datetime
 from typing import List, Dict
 from pathlib import Path
 from posixpath import join as posix_join
@@ -404,7 +405,7 @@ def arguments_confirm( args, nodes ):
     print(f"{config.COLOR_GREEN}开始执行...{config.COLOR_RESET}\n")
 
 
-def print_results_statistic(results: list, node_infos: list, args:argparse.Namespace) -> None:
+def print_results_statistic(results: list, node_infos: list, args:argparse.Namespace, global_start_time) -> None:
     """
     统计结果
     :param results: 结果列表 
@@ -424,13 +425,17 @@ def print_results_statistic(results: list, node_infos: list, args:argparse.Names
     exit_fail = counts.get(False, 0)
 
     # 校验节点信息总数与结果总数是否一致
-    verify = '正常' if nodeinofs_total == results_total else '异常'
+    verify = '通过' if nodeinofs_total == results_total else '异常'
     verify_color = config.COLOR_GREEN if nodeinofs_total == results_total else config.COLOR_RED
+
+
+    global_stop_time = datetime.now()
 
     print(f'\n')
     print('═' * 48)
-    print(f"  {config.COLOR_BLUE}节点总数:{config.COLOR_RESET} {nodeinofs_total}  {config.COLOR_BLUE}完成总数：{config.COLOR_RESET}{results_total}  {config.COLOR_BLUE}总数校验：{config.COLOR_RESET}{verify_color}{verify}{config.COLOR_RESET}")
-    print(f"  {config.COLOR_GREEN}成功:{config.COLOR_RESET}{exit_success}   {config.COLOR_RED}失败:{config.COLOR_RESET}{exit_fail}")
+    print(f"  执行耗时： {round((global_stop_time - global_start_time).total_seconds(), 2)}  秒")
+    print(f"  {config.COLOR_CYAN}节点总数:{config.COLOR_RESET} {nodeinofs_total}  {config.COLOR_CYAN}完成总数：{config.COLOR_RESET}{results_total}  {config.COLOR_CYAN}总数校验：{config.COLOR_RESET}{verify_color}{verify}{config.COLOR_RESET}")
+    print(f"  {config.COLOR_GREEN}成功:{config.COLOR_RESET} {exit_success}    {config.COLOR_RED}失败:{config.COLOR_RESET} {exit_fail}")
     # 结果分类计数
     # 统计各个类别的出现次数
     counts = Counter(d.get('result_category') for d in results)
@@ -438,19 +443,18 @@ def print_results_statistic(results: list, node_infos: list, args:argparse.Names
     sorted_items = []
     
     if args.u or args.d:
-        sorted_items = []
-        sorted_items.append(('传输成功', counts['传输成功']))
         del counts['传输成功']
     if args.c or args.s:
-        sorted_items.append(('执行成功', counts['执行成功']))
         del counts['执行成功']
 
     # 剩余项按值降序排序并合并
     sorted_items.extend(sorted(counts.items(), key=lambda x: x[1], reverse=True))
 
-    # 输出
-    print(f'  {"  ".join(f"{config.COLOR_CYAN}{k}：{config.COLOR_RESET}{v}" for k, v in sorted_items)}')
-
+    if sorted_items:
+        # 输出
+        print(f'  {config.COLOR_RED}失败分类统计{config.COLOR_RESET} -→  {"  ".join(f"{config.COLOR_YELLOW}{k}：{config.COLOR_RESET}{v}" for k, v in sorted_items)}')
+    print('═' * 48)
+    
     return None
 
 

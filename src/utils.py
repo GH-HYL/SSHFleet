@@ -11,7 +11,7 @@ from posixpath import join as posix_join
 # 自定义模块
 import src.config as config
 
-def func_time_cost(func):
+def func_cost_time(func):
     """
     函数装饰器，为函数添加执行前后时间耗时计算，使用datetime获取时间
     Args:

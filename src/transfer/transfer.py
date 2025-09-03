@@ -1,3 +1,7 @@
+# -*- coding: utf-8 -*-
+# SSHexec 传输文件
+
+# 系统或第三方模块
 import os
 from posixpath import join as posix_join
 from datetime import datetime
@@ -65,25 +69,6 @@ def create_ssh_connection(node_info: Dict[str, Any], args: Any) -> Connection:
 
     return conn
 
-def process_local_symbolic_link(local_path: str, remote_path: str, sftp, progress: Progress, task_id: TaskID) -> bool:
-    """
-    处理本地符号链接文件
-    Args:
-        local_path: 本地符号链接路径
-        remote_path: 远程目标路径
-        sftp: SFTP客户端对象
-        progress: 进度条对象
-        task_id: 进度条任务ID
-    Returns:
-        bool: 是否是符号链接
-    """
-    if os.path.islink(local_path):
-        link_target = os.readlink(local_path)
-        sftp.symlink(link_target, remote_path)
-        progress.update(task_id, advance=1)
-        return True
-    return False
-
 
 def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, remote_path: str, transfer_progress: Progress, task_id: TaskID, result: dict, use_sudo: bool = False) -> None:
     """
@@ -107,7 +92,6 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
     except Exception as e:
         result["transfer_str"] = f'获取家目录失败：{e}'
         raise Exception(f"获取家目录失败")
-
 
     all_bytes_completed = 0
     LARGE_FILE_THRESHOLD = 100 * 1024 * 1024  # 100MB
@@ -164,13 +148,8 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
             # 创建临时目录（确保父目录存在）
             # 拼接临时目录绝对路径
             tmp_dir = f"{home_dir}/.sshexec_packages/upload_tmp/{os.urandom(4).hex()}"
-            mkdir_cmd = f"mkdir -p {tmp_dir}"
-            try:
-                conn.run(mkdir_cmd, hide=True)
-                result["transfer_str"] += f'\n创建临时目录成功 {tmp_dir}'
-            except Exception as e:
-                result["transfer_str"] += f'\n创建临时目录失败 {tmp_dir}：{str(e)}'
-                raise Exception(f"创建临时目录失败")
+            transfer_utils.create_dir(conn, result, tmp_dir, use_sudo=False)
+
 
             # 文件/目录上传到临时目录
             if os.path.isfile(local_path):
@@ -194,19 +173,15 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
                         remote_dir = posix_join(tmp_dir, relative_path).replace('\\', '/')
                         dirs_to_create.add(remote_dir)
                 
-                # 批量创建目录（减少SSH连接次数）
-                for remote_dir in sorted(dirs_to_create):
-                    mkdir_cmd = f"mkdir -p {remote_dir} && chmod 777 {tmp_dir}"
-                    try:
-                        if use_sudo:
-                            conn.sudo(mkdir_cmd, hide=True)
-                        else:
-                            conn.run(mkdir_cmd, hide=True)
-                        result["transfer_str"] += f'\n创建临时目录成功 {remote_dir}'
-                    except Exception as e:
-                        result["transfer_str"] += f'\n创建临时目录失败 {remote_dir}： {str(e)}'
-                        raise Exception(f"创建临时目录失败: {str(e)}")
-                
+                # 批量创建可能存在递归目录
+                if dirs_to_create:
+                    for remote_dir in sorted(dirs_to_create):
+                        transfer_utils.create_dir(conn, result, remote_dir, use_sudo=False)
+
+                # 上传前，统一修改临时目录的权限和所有者
+                chmod_chown_dir = f'{home_dir}/.sshexec_packages'
+                transfer_utils.chmod_chown_remote_files(conn, result, chmod_chown_dir, node_info["user"])
+
                 # 上传文件
                 for root, _, files in os.walk(local_path):
                     files = [f for f in files if not os.path.islink(posix_join(root, f))]
@@ -222,18 +197,16 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
                             sftp.put(local_file, remote_file, callback=progress_callback)
                         result["transfer_str"] += f'\n上传文件成功 {remote_file}'
                         all_bytes_completed += os.path.getsize(local_file)
-    
+                
+            # 上传完，再统一修改临时目录的权限和所有者
+            transfer_utils.chmod_chown_remote_files(conn, result, chmod_chown_dir, node_info["user"])
+
+
+        # 确保 remote_path 存在
+        transfer_utils.create_dir(conn, result, remote_path, use_sudo)
 
         # 移动文件到最终位置
         try:
-            # 确保 remote_path 存在
-            mkdir_cmd = f"mkdir -p {remote_path}"
-            if use_sudo:
-                conn.sudo(mkdir_cmd, hide=True)
-            else:
-                conn.run(mkdir_cmd, hide=True)
-            result["transfer_str"] += f'\n创建远程目录成功 {remote_path}'
-
             # 使用 find + mv 避免参数过长
             mv_cmd = f"find {tmp_dir} -mindepth 1 -maxdepth 1 -exec \\mv -n {{}} {remote_path}/ \\;"
             if use_sudo:
@@ -486,7 +459,7 @@ def initialize_result_dict(node_info: Dict[str, Any], args: Any, upload: bool = 
         "exit_bool": None,
         "exit_str": None,
         "result_category": None,
-        "thread_time_cost": 0.000,
+        "thread_cost_time": 0.000,
         "connect_str": None,
         "check_str": None,
         "transfer_str": None,
@@ -548,12 +521,12 @@ def cleanup_resources(conn: Connection, result: Dict[str, Any]) -> None:
     result["thread_end_time"] = datetime.now()
     if result["thread_start_time"]:
         # 小数点后保留3位
-        result["thread_time_cost"] = round((result["thread_end_time"] - result["thread_start_time"]).total_seconds(), 3)
+        result["thread_cost_time"] = round((result["thread_end_time"] - result["thread_start_time"]).total_seconds(), 3)
     else:
-        result["thread_time_cost"] = 0.000
+        result["thread_cost_time"] = 0.000
 
 
-def execute_transfer(nodesinfos: List[Dict[str, Any]], args: Any) -> List[Dict[str, Any]]:
+def execute_transfer(args: Any, nodesinfos: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """
     主执行函数
     Args:

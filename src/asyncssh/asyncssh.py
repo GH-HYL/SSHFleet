@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# SSHexec 异步执行模块
+# SSHexec 异步执行文件
 
 # [主线程]
 # ├── 事件循环 (协程调度器)
@@ -41,8 +41,6 @@ import src.core as core
 # 全局结果队列，用于生产者-消费者模式
 result_queue = queue.Queue()
 
-
-
 async def asyncssh_connect_execute_output(
     runner: Dict[str, str], 
     command: str, 
@@ -83,8 +81,8 @@ async def asyncssh_connect_execute_output(
         "thread_end_time": None,                    # 线程结束时间
         "shell_start_time": None,                   # shell开始时间
         "shell_end_time": None,                     # shell结束时间
-        "thread_time_cost": 0.0,                    # 执行耗时
-        "shell_time_cost": None,                    # shell执行耗时
+        "thread_cost_time": 0.0,                    # 执行耗时
+        "shell_cost_time": None,                    # shell执行耗时
         
         "port": runner.get("port"),                 # 目标节点端口
         "user": runner.get("user"),                 # 目标节点用户名 
@@ -133,11 +131,11 @@ async def asyncssh_connect_execute_output(
                 result["shell_end_time"] = datetime.fromtimestamp(int(shell_end_time_str_ns) / 1_000_000_000).strftime('%Y-%m-%d_%H:%M:%S.%f')[:-3]
 
                 # 开始计算纳秒级的目标执行时间
-                shell_time_cost_ns = int(shell_end_time_str_ns) - int(shell_start_time_str_ns)
+                shell_cost_time_ns = int(shell_end_time_str_ns) - int(shell_start_time_str_ns)
                 # 转换为秒级
-                shell_time_cost = shell_time_cost_ns / 1_000_000_000
+                shell_cost_time = shell_cost_time_ns / 1_000_000_000
                 # 记录目标执行时间 单位：秒 保留小数点后3位，并转为字符串
-                result["shell_time_cost"] = f"{round(shell_time_cost, 3)}"
+                result["shell_cost_time"] = f"{round(shell_cost_time, 3)}"
 
 
                 # 记录执行结果
@@ -166,7 +164,7 @@ async def asyncssh_connect_execute_output(
     # 记录执行结束时间和耗时
     thread_end_time = datetime.now()
     result["thread_end_time"] = thread_end_time
-    result["thread_time_cost"] = f"{round((thread_end_time - thread_start_time).total_seconds(), 3)}"
+    result["thread_cost_time"] = f"{round((thread_end_time - thread_start_time).total_seconds(), 3)}"
     
     return result
 
@@ -252,7 +250,7 @@ def output_processor(log_dir: str):
                 print(output_text)
                 
                 # 输出到文件
-                f.write(output_text + "\n" + "-" * 80 + "\n")
+                f.write(output_text + "\n" + "═" * 48 + "\n")
                 f.flush()  # 确保立即写入文件
                 
             except queue.Empty:
