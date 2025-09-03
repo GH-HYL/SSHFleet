@@ -25,6 +25,7 @@ from datetime import datetime
 import src.utils as utils
 import src.check as check
 import src.core as core
+import src.output as output
 
 def main():
     '''主程序'''
@@ -91,6 +92,13 @@ def main():
         utils.print_error_informantion_and_exit("utils.create_log_dir", f"生成日志目录失败: {str(e)}")
         sys.exit(1)
 
+    # 配置loguru日志记录器
+    try:
+        utils.loguru_logger_config(log_dir)
+    except Exception as e:
+        utils.print_error_informantion_and_exit("utils.loguru_logger_config", f"配置loguru日志记录器失败: {str(e)}")
+        sys.exit(1)
+
     # 运行asyncssh主执行器
     if args.c or args.s:
         import src.asyncssh.asyncssh as asyncssh
@@ -101,18 +109,33 @@ def main():
         import src.transfer.transfer as transfer
         final_results = transfer.execute_transfer(args, nodesinfos)
 
-    # 打印结果统计
-    try:
-        core.print_results_statistic(final_results, nodesinfos, args, global_start_time)
-    except Exception as e:
-        utils.print_error_informantion_and_exit("core.print_results_statistic", f"打印结果统计失败: {str(e)}")
+    # “全局”结束时间计时
+    global_stop_time = datetime.now()
 
     # debug信息：输出results字典列表到xlsx文件
     try:
-        import src.output as output
         output.debug_print_dict_list(final_results, log_dir)
     except Exception as e:
         utils.print_error_informantion_and_exit("output.debug_print_dict_list", f"打印字典列表失败: {str(e)}")
+
+    # 计算结果统计信息
+    try:
+        results_statistics = core.calculate_results_statistics(final_results, nodesinfos, args, global_start_time, global_stop_time)
+    except Exception as e:
+        utils.print_error_informantion_and_exit("core.calculate_results_statistics", f"计算结果统计失败: {str(e)}")
+
+    # 打印结果统计到终端
+    try:
+        output.print_results_statistic(results_statistics)
+    except Exception as e:
+        utils.print_error_informantion_and_exit("output.print_results_statistic", f"打印结果统计失败: {str(e)}")
+
+
+    # 生成统计报告文件
+    try:
+        output.generate_statistic_report(results_statistics, log_dir, args)
+    except Exception as e:
+        utils.print_error_informantion_and_exit("output.generate_statistic_report", f"生成统计报告文件失败: {str(e)}")
 
     # 保存执行资源文件
     try:
@@ -128,7 +151,9 @@ def main():
 
 
 if __name__ == "__main__":
-    '''程序入口'''
+    """
+    程序入口
+    """
     main()
 
 

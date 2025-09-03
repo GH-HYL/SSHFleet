@@ -7,6 +7,7 @@ import re
 import sys
 from datetime import datetime
 from posixpath import join as posix_join
+from loguru import logger
 
 # 自定义模块
 import src.config as config
@@ -234,6 +235,25 @@ def create_log_dir(args) -> str:
     return log_dir
 
 
+def loguru_logger_config(log_dir: str) -> None:
+    """
+    配置loguru日志记录器
+    :param log_dir: 日志目录路径
+    :return: None
+    """
+
+    # 配置日志 - 只写入文件，不在终端显示
+    os.makedirs(log_dir, exist_ok=True)
+    log_file_path = posix_join(log_dir, "msg.log")
+    
+    logger.remove()  # 移除默认的终端输出处理器
+    logger.add(
+        log_file_path,  # 替换为你想要的文件路径
+        level="DEBUG",  # 记录DEBUG及以上级别的日志
+        enqueue=True,  # 多进程安全
+        encoding="utf-8",  # 使用UTF-8编码
+        format="{time:YYYY-MM-DD HH:mm:ss} - {file} - {line} - {level} - {message}"  # 自定义格式
+    )
 
 
 def add_env_sudo_to_commands(args) -> str:
@@ -310,6 +330,4 @@ def args_normalize_path(path):
         path += "/"
 
     return path
-
-
 

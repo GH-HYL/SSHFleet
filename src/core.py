@@ -7,11 +7,14 @@ import re
 import os
 import base64
 import argparse
+import shutil
 from datetime import datetime
 from typing import List, Dict
 from pathlib import Path
 from posixpath import join as posix_join
-import shutil
+from collections import Counter
+
+from pandas.compat import F
 
 # 自定义模块
 import src.config as config
@@ -96,7 +99,7 @@ def parse_args():
 
 def read_nodes_infos(csv_path: str) -> List[Dict[str, str]]:
     """
-    从CSV文件中读取节点信息，并进行数据验证和处理。
+    从CSV文件中读取节点信息，并进行数据验证和处理
     
     函数执行以下主要步骤：
     1. 读取CSV文件内容，跳过空行和注释行（以#开头）
@@ -405,64 +408,18 @@ def arguments_confirm( args, nodes ):
     print(f"{config.COLOR_GREEN}开始执行...{config.COLOR_RESET}\n")
 
 
-def print_results_statistic(results: list, node_infos: list, args:argparse.Namespace, global_start_time) -> None:
-    """
-    统计结果
-    :param results: 结果列表 
-    :param node_infos: 节点信息列表
-    :param args: 命令行参数
-    :return: None
-    """
-    from collections import Counter
-
-    results_total = len(results)
-    
-    nodeinofs_total = len(node_infos)
-
-    # 统计exit_bool为True和False的数量
-    counts = Counter(d.get('exit_bool') for d in results)
-    exit_success = counts.get(True, 0)
-    exit_fail = counts.get(False, 0)
-
-    # 校验节点信息总数与结果总数是否一致
-    verify = '通过' if nodeinofs_total == results_total else '异常'
-    verify_color = config.COLOR_GREEN if nodeinofs_total == results_total else config.COLOR_RED
-
-
-    global_stop_time = datetime.now()
-
-    print(f'\n')
-    print('═' * 48)
-    print(f"  执行耗时： {round((global_stop_time - global_start_time).total_seconds(), 2)}  秒")
-    print(f"  {config.COLOR_CYAN}节点总数:{config.COLOR_RESET} {nodeinofs_total}  {config.COLOR_CYAN}完成总数：{config.COLOR_RESET}{results_total}  {config.COLOR_CYAN}总数校验：{config.COLOR_RESET}{verify_color}{verify}{config.COLOR_RESET}")
-    print(f"  {config.COLOR_GREEN}成功:{config.COLOR_RESET} {exit_success}    {config.COLOR_RED}失败:{config.COLOR_RESET} {exit_fail}")
-    # 结果分类计数
-    # 统计各个类别的出现次数
-    counts = Counter(d.get('result_category') for d in results)
-
-    sorted_items = []
-    
-    if args.u or args.d:
-        del counts['传输成功']
-    if args.c or args.s:
-        del counts['执行成功']
-
-    # 剩余项按值降序排序并合并
-    sorted_items.extend(sorted(counts.items(), key=lambda x: x[1], reverse=True))
-
-    if sorted_items:
-        # 输出
-        print(f'  {config.COLOR_RED}失败分类统计{config.COLOR_RESET} -→  {"  ".join(f"{config.COLOR_YELLOW}{k}：{config.COLOR_RESET}{v}" for k, v in sorted_items)}')
-    print('═' * 48)
-    
-    return None
-
 
 def save_execute_resource_files(args: argparse.Namespace, log_dir: str) -> None:
     """
-    保存执行资源文件到指定目录
-    :param args: 命令行参数（包含 -s, -u, -f 参数）
-    :param log_dir: 日志目录路径
+    功能：
+    保存执行资源文件（脚本、上传文件、配置文件）到指定目录。
+
+    参数：
+    args: 命令行参数
+    log_dir: 日志目录路径
+
+    返回：
+    None
     """
     # 创建资源存放目录
     resources_dir = posix_join(log_dir, 'resources')
@@ -492,3 +449,93 @@ def save_execute_resource_files(args: argparse.Namespace, log_dir: str) -> None:
         if src_path.exists():
             dst_path = Path(resources_dir) / src_path.name
             shutil.copy2(src_path, dst_path)
+
+def calculate_results_statistics(results: list, node_infos: list, args: argparse.Namespace, global_start_time: datetime, global_stop_time: datetime) -> dict:
+    """
+    功能：
+    计算并返回结果统计信息字典
+    
+    参数：
+    results: 结果列表
+    node_infos: 节点信息列表
+    args: 命令行参数
+    
+    返回：
+    包含所有统计信息的字典
+    """
+    
+    # 基本统计
+    results_total = len(results)
+    nodeinofs_total = len(node_infos)
+    
+    # 成功/失败统计
+    exit_counts = Counter(d.get('exit_bool') for d in results)
+    exit_success = exit_counts.get(True, 0)
+    exit_fail = exit_counts.get(False, 0)
+    
+    # 总数校验
+    verify = '通过' if nodeinofs_total == results_total else '异常'
+    verify_color = config.COLOR_GREEN if nodeinofs_total == results_total else config.COLOR_RED
+    
+    # 分类统计
+    category_counts = Counter(d.get('result_category') for d in results)
+    
+    # 根据模式移除成功分类
+    if args.u or args.d:
+        success_category = '传输成功'
+        category_counts.pop(success_category, None)
+    elif args.c or args.s:
+        success_category = '执行成功'
+        category_counts.pop(success_category, None)
+    
+    # 按数量正序排序失败分类
+    sorted_fail_categories = sorted(category_counts.items(), key=lambda x: x[1], reverse=False)
+    
+    # 按分类分组并收集IP地址
+    category_ip_map = {}
+    for result in results:
+        category = result.get('result_category', '未知')
+        ip = result.get('ip', '未知IP')
+        if category not in category_ip_map:
+            category_ip_map[category] = []
+        category_ip_map[category].append(ip)
+    
+    # 分离成功分类IP
+    success_ips = category_ip_map.pop(success_category, []) if success_category in category_ip_map else []
+    
+    # 对每个分类的IP进行数字排序
+    for category in category_ip_map:
+        category_ip_map[category] = sorted(category_ip_map[category], key=lambda ip: [int(part) for part in ip.split('.')])
+    
+    # 对成功IP进行数字排序
+    sorted_success_ips = sorted(success_ips, key=lambda ip: [int(part) for part in ip.split('.')]) if success_ips else []
+    
+    # 构建统计结果字典
+    statistics = {
+        'results_total': results_total,
+        'nodeinofs_total': nodeinofs_total,
+        'verify': verify,
+        'verify_color': verify_color,
+        'exit_success': exit_success,
+        'exit_fail': exit_fail,
+        'sorted_fail_categories': sorted_fail_categories,
+        'success_category': success_category if 'success_category' in locals() else None,
+        'success_ips_count': len(success_ips),
+        'sorted_success_ips': sorted_success_ips,
+        'category_ip_map': category_ip_map,
+        'global_start_time': global_start_time,  
+        'global_stop_time': global_stop_time,  
+        'global_cost_time': round((global_stop_time - global_start_time).total_seconds(), 2),  
+    }
+    
+    return statistics
+
+
+
+
+
+
+
+
+
+

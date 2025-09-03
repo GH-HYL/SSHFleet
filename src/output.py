@@ -3,10 +3,15 @@
 # SSHexec 打印结果文件
 
 # 系统或第三方模块
+import argparse
+from shlex import join
 import sys
 import os
 from typing import Dict
 from posixpath import join as posix_join
+
+# 自定义模块
+import src.config as config
 
 def format_terminal_output(result: Dict) -> str:
     """
@@ -99,7 +104,6 @@ def debug_print_dict_list(final_results: list[dict], log_dir: str):
     from openpyxl import load_workbook
     from openpyxl.utils import get_column_letter
     from pandas import DataFrame
-    import src.config as config
 
     # debug开启，输出results字典列表到xlsx文件
     debug = True
@@ -107,10 +111,9 @@ def debug_print_dict_list(final_results: list[dict], log_dir: str):
         return
     
     # 生成输出路径
-    output_dir = log_dir
-    os.makedirs(output_dir, exist_ok=True)
+    os.makedirs(log_dir, exist_ok=True)
     
-    output_path = posix_join(output_dir, f"debug_result_dict.xlsx")
+    output_path = posix_join(log_dir, f"debug_result_dict.xlsx")
     
     try:
         # 将数据转换为DataFrame并保存为Excel
@@ -165,3 +168,108 @@ def debug_print_dict_list(final_results: list[dict], log_dir: str):
             
     except Exception as e:
         print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:debug_print_dict_list]{config.COLOR_RESET} 输出xlsx文件时出错: {str(e)}", file=sys.stderr)
+
+
+def print_results_statistic(results_statistics: dict) -> None:
+    """
+    功能：
+    打印结果统计信息
+    
+    参数：
+    results_statistics: 结果统计信息字典
+
+    返回：
+    None
+    """
+
+    print(f'\n')
+    print('═' * 48)
+    print(f"  执行耗时： {results_statistics['global_cost_time']}  秒")
+    print(f"  {config.COLOR_CYAN}节点总数:{config.COLOR_RESET} {results_statistics['nodeinofs_total']}  {config.COLOR_CYAN}完成总数：{config.COLOR_RESET}{results_statistics['results_total']}  {config.COLOR_CYAN}总数校验：{config.COLOR_RESET}{results_statistics['verify_color']}{results_statistics['verify']}{config.COLOR_RESET}")
+    print(f"  {config.COLOR_GREEN}成功:{config.COLOR_RESET} {results_statistics['exit_success']}    {config.COLOR_RED}失败:{config.COLOR_RESET} {results_statistics['exit_fail']}")
+    
+    if results_statistics['sorted_fail_categories']:
+        print(f'  {config.COLOR_RED}失败分类统计{config.COLOR_RESET} -→  {"  ".join(f"{config.COLOR_YELLOW}{k}：{config.COLOR_RESET}{v}" for k, v in results_statistics["sorted_fail_categories"])}')
+    print('═' * 48)
+    
+    return None
+
+def generate_statistic_report(results_statistics: dict, log_dir: str, args: argparse.Namespace) -> None:
+    """
+    功能：
+    生成结果统计报告文件
+    
+    参数：
+    results_statistics: 结果统计信息字典
+    log_dir: 日志目录路径
+    args: 命令行参数
+
+    返回：
+    None
+    """
+    report_file = posix_join(log_dir, 'results_statistic_report.txt')
+    
+    # 执行命令内容
+    args_set = sys.argv[1:]
+    args_content = " ".join(args_set) if args_set else ""
+    command = f"python {sys.argv[0]} {args_content}"
+    
+    
+    with open(report_file, 'w', encoding='utf-8') as f:
+        f.write('=============================执行结果统计报告=============================\n')
+        f.write(f'执行开始时间： {results_statistics["global_start_time"]}\n')
+        f.write(f'执行结束时间： {results_statistics["global_stop_time"]}\n')
+        f.write(f'执行耗时： {results_statistics["global_cost_time"]}  秒\n')
+        f.write(f'\n【执行命令】 \n  {command}\n')
+        f.write(f'\n【执行参数】\n')
+        if args.c:
+            f.write(f'  执行模式： 命令模式\n')
+            f.write(f'  执行命令： {args.c}\n')
+        if args.s:
+            f.write(f'  执行模式： 脚本模式\n')
+            f.write(f'  脚本路径： {args.s}\n')
+        if args.e:
+            f.write(f'  环境变量： {args.e}\n')
+        if args.u:
+            f.write(f'  执行模式： 上传模式\n')
+            f.write(f'  本地路径： {args.u}\n')
+            f.write(f'  远程路径： {args.p}\n')
+        if args.d:
+            f.write(f'  执行模式： 下载模式\n')
+            f.write(f'  远程路径： {args.d}\n')
+            f.write(f'  本地路径： {args.p}\n')
+
+        f.write(f'  CSV文件路径： {args.f}\n')
+        f.write(f'  节点数量： {results_statistics["nodeinofs_total"]}\n')
+        if args.c or args.s:
+            f.write(f'  并发数值： {args.n}\n')
+        if args.conntime:
+            f.write(f'  连接超时： {args.conntime}s\n')
+        if args.t:
+            if args.c or args.s:
+                f.write(f'  执行超时： {args.t}s\n')
+            if args.u or args.d:
+                f.write(f'  传输超时： {args.t}s\n')
+        
+        f.write(f'\n【结果统计】\n')
+        f.write(f"  执行耗时： {results_statistics['global_cost_time']}  秒\n")
+        f.write(f"  节点总数: {results_statistics['nodeinofs_total']}  完成总数：{results_statistics['results_total']}  总数校验：{results_statistics['verify']}\n")
+        f.write(f"  成功: {results_statistics['exit_success']}    失败: {results_statistics['exit_fail']}\n")
+        
+        if results_statistics['sorted_fail_categories']:
+            f.write(f'  失败分类统计 -→  {"  ".join(f"{k}：{v}" for k, v in results_statistics["sorted_fail_categories"])}\n')
+        
+        f.write(f'\n【IP清单统计】\n')
+        
+        # 先输出失败分类（按IP数量升序排列）
+        sorted_fail_items = sorted(results_statistics['category_ip_map'].items(), key=lambda x: len(x[1]))
+        for category, ips in sorted_fail_items:
+            f.write(f'\n{category}（{len(ips)}）：\n')
+            for ip in ips:
+                f.write(f'{ip}\n')
+        
+        # 最后输出成功分类
+        if results_statistics['sorted_success_ips']:
+            f.write(f'\n{results_statistics["success_category"]}（{results_statistics["success_ips_count"]}）：\n')
+            for ip in results_statistics['sorted_success_ips']:
+                f.write(f'{ip}\n')
