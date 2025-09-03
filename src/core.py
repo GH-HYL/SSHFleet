@@ -14,8 +14,6 @@ from pathlib import Path
 from posixpath import join as posix_join
 from collections import Counter
 
-from pandas.compat import F
-
 # 自定义模块
 import src.config as config
 import src.utils as utils

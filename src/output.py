@@ -13,15 +13,15 @@ from posixpath import join as posix_join
 # 自定义模块
 import src.config as config
 
+
 def format_terminal_output(result: Dict) -> str:
     """
-    格式化执行结果用于输出
-    
-    Args:
+    功能：格式化终端输出
+
+    参数：
         result: 执行结果字典
-        debug: 是否输出调试信息
-        
-    Returns:
+
+    返回值：
         str: 格式化后的输出字符串
     """
     # 提取变量
@@ -96,10 +96,15 @@ def format_terminal_output(result: Dict) -> str:
 def debug_print_dict_list(final_results: list[dict], log_dir: str):
     
     """
-    调试打印字典列表，并保存到xlsx文件
-    Args:
+    功能：
+        调试打印字典列表，并保存到xlsx文件
+
+    参数：
         final_results: 字典列表
         log_dir: 日志目录
+        
+    返回值：
+        None
     """
     from openpyxl import load_workbook
     from openpyxl.utils import get_column_letter
@@ -113,17 +118,17 @@ def debug_print_dict_list(final_results: list[dict], log_dir: str):
     # 生成输出路径
     os.makedirs(log_dir, exist_ok=True)
     
-    output_path = posix_join(log_dir, f"debug_result_dict.xlsx")
+    dict_path = posix_join(log_dir, f"debug_result_dict.xlsx")
     
     try:
         # 将数据转换为DataFrame并保存为Excel
         df = DataFrame(final_results)
         
         # 保存到xlsx文件
-        df.to_excel(output_path, index=False, engine='openpyxl')
+        df.to_excel(dict_path, index=False, engine='openpyxl')
         
         # 加载工作簿
-        wb = load_workbook(output_path)
+        wb = load_workbook(dict_path)   
         ws = wb.active
         
         # 检查工作表是否为None
@@ -164,7 +169,7 @@ def debug_print_dict_list(final_results: list[dict], log_dir: str):
                 ws.column_dimensions[column_letter].width = adjusted_width
         
         # 保存修改
-        wb.save(output_path)
+        wb.save(dict_path)
             
     except Exception as e:
         print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:debug_print_dict_list]{config.COLOR_RESET} 输出xlsx文件时出错: {str(e)}", file=sys.stderr)
@@ -172,21 +177,18 @@ def debug_print_dict_list(final_results: list[dict], log_dir: str):
 
 def print_results_statistic(results_statistics: dict) -> None:
     """
-    功能：
-    打印结果统计信息
-    
+    功能：打印结果统计信息
     参数：
-    results_statistics: 结果统计信息字典
-
-    返回：
-    None
+        results_statistics: 结果统计信息字典
+    返回值：
+        None
     """
 
     print(f'\n')
     print('═' * 48)
     print(f"  执行耗时： {results_statistics['global_cost_time']}  秒")
     print(f"  {config.COLOR_CYAN}节点总数:{config.COLOR_RESET} {results_statistics['nodeinofs_total']}  {config.COLOR_CYAN}完成总数：{config.COLOR_RESET}{results_statistics['results_total']}  {config.COLOR_CYAN}总数校验：{config.COLOR_RESET}{results_statistics['verify_color']}{results_statistics['verify']}{config.COLOR_RESET}")
-    print(f"  {config.COLOR_GREEN}成功:{config.COLOR_RESET} {results_statistics['exit_success']}    {config.COLOR_RED}失败:{config.COLOR_RESET} {results_statistics['exit_fail']}")
+    print(f"  {config.COLOR_GREEN}成功:{config.COLOR_RESET} {results_statistics['exit_success']}   {config.COLOR_RED}失败:{config.COLOR_RESET} {results_statistics['exit_fail']}")
     
     if results_statistics['sorted_fail_categories']:
         print(f'  {config.COLOR_RED}失败分类统计{config.COLOR_RESET} -→  {"  ".join(f"{config.COLOR_YELLOW}{k}：{config.COLOR_RESET}{v}" for k, v in results_statistics["sorted_fail_categories"])}')
@@ -197,17 +199,17 @@ def print_results_statistic(results_statistics: dict) -> None:
 def generate_statistic_report(results_statistics: dict, log_dir: str, args: argparse.Namespace) -> None:
     """
     功能：
-    生成结果统计报告文件
+        生成结果统计报告文件
     
     参数：
-    results_statistics: 结果统计信息字典
-    log_dir: 日志目录路径
-    args: 命令行参数
+        results_statistics: 结果统计信息字典
+        log_dir: 日志目录路径
+        args: 命令行参数
 
-    返回：
-    None
+    返回值：
+        None
     """
-    report_file = posix_join(log_dir, 'results_statistic_report.txt')
+    report_file = posix_join(log_dir, 'report.txt')
     
     # 执行命令内容
     args_set = sys.argv[1:]

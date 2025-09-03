@@ -159,6 +159,7 @@ async def asyncssh_connect_execute_output(
         # 协程处理连接中的异常的错误分类
         result["connect_str"] = str(e)
         result["connect_bool"] = False
+        result["exit_bool"] = False
         result["result_category"] = utils.connect_error_classify(str(e))
 
     # 记录执行结束时间和耗时
@@ -230,7 +231,7 @@ def output_processor(log_dir: str):
     """
 
     # 配置日志文件路径
-    log_file = posix_join(log_dir, "output.log")
+    log_file = posix_join(log_dir, "output.txt")
     
     # 打开输出文件
     with open(log_file, 'w', encoding='utf-8') as f:
