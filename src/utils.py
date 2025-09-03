@@ -192,13 +192,13 @@ def create_latest_log_symlink():
             print("提示: 请尝试使用管理员/root权限运行")
 
 
-def connect_error_classify(error_text: str) -> str:
-    """根据连接时的错误文本内容进行分类"""
+def error_classify(error_text: str) -> str:
+    """根据错误文本内容进行分类"""
     import src.dict as dict
     
     # 转换为小写进行匹配
     error_lower = error_text.lower()
-    
+    logger.info(f"错误类型原始文本: {error_text}")
     for category, keywords in dict.ERROR_CATEGORIES.items():
         # 获取单个中文的多个关键词
         for keyword in keywords:
@@ -206,7 +206,7 @@ def connect_error_classify(error_text: str) -> str:
             if keyword in error_lower:
                 return category
 
-    return "未知连接错误"
+    return "错误未分类"
 
 
 def create_log_dir(args) -> str:
@@ -252,7 +252,7 @@ def loguru_logger_config(log_dir: str) -> None:
         level="DEBUG",  # 记录DEBUG及以上级别的日志
         enqueue=True,  # 多进程安全
         encoding="utf-8",  # 使用UTF-8编码
-        format="{time:YYYY-MM-DD HH:mm:ss} - {file} - {line} - {level} - {message}"  # 自定义格式
+        format="{time:YYYY-MM-DD HH:mm:ss.SSS} - {function}({line}) [{level}] - {message}"  # 自定义格式
     )
 
 

@@ -5,11 +5,14 @@
 # 系统或第三方模块
 import os
 import signal
+from venv import logger
 
 def handle_interrupt(signum, frame):
     """全局中断信号处理器"""
     global interrupted
     interrupted = True
+    logger.info("检测到Ctrl+C中断信号，正在处理后续资源回收")
+    print("\033[91m检测到Ctrl+C中断信号，正在处理后续资源回收\033[0m")
 
 def register_interrupt_handler():
     """注册中断信号处理器"""
@@ -40,26 +43,26 @@ def calculate_local_size(path: str) -> int:
         pass
     return 0
 
-def chmod_chown_remote_files(conn, result, dir, user):
+def chmod_chown_remote_files(conn, dir, user):
     """
     统一修改权限和所有者
     """
 
     chmod_command = f'chmod -R 755 {dir}'
     if conn.run(chmod_command, hide=True).ok:
-        result["transfer_str"] += f'\n修改权限成功 {dir}'
+        logger.info(f'修改权限成功 {dir}')
     else:
-        result["transfer_str"] += f'\n修改权限失败 {dir}'
+        logger.error(f'修改权限失败 {dir}')
 
     chown_command = f'chown -R {user} {dir}'
     if conn.run(chown_command, hide=True).ok:
-        result["transfer_str"] += f'\n修改所有者成功 {dir}'
+        logger.info(f'修改所有者成功 {dir}')
     else:
-        result["transfer_str"] += f'\n修改所有者失败 {dir}'
+        logger.error(f'修改所有者失败 {dir}')
 
     return
 
-def create_dir(conn, result, dir, use_sudo):
+def create_dir(conn, dir, use_sudo):
     """
     创建目录
     """
@@ -70,9 +73,9 @@ def create_dir(conn, result, dir, use_sudo):
             conn.sudo(mkdir_command, hide=True)
         else:
             conn.run(mkdir_command, hide=True)
-        result["transfer_str"] += f'\n创建目录成功 {dir}'
+        logger.info(f'创建目录成功 {dir}')
     except Exception as e:
-        result["transfer_str"] += f'\n创建目录失败 {dir}：{str(e)}'
+        logger.error(f'创建目录失败 {dir}：{str(e)}')
         raise Exception(f"创建目录失败")
 
 

@@ -188,7 +188,7 @@ def print_results_statistic(results_statistics: dict) -> None:
     print('═' * 48)
     print(f"  执行耗时： {results_statistics['global_cost_time']}  秒")
     print(f"  {config.COLOR_CYAN}节点总数:{config.COLOR_RESET} {results_statistics['nodeinofs_total']}  {config.COLOR_CYAN}完成总数：{config.COLOR_RESET}{results_statistics['results_total']}  {config.COLOR_CYAN}总数校验：{config.COLOR_RESET}{results_statistics['verify_color']}{results_statistics['verify']}{config.COLOR_RESET}")
-    print(f"  {config.COLOR_GREEN}成功:{config.COLOR_RESET} {results_statistics['exit_success']}   {config.COLOR_RED}失败:{config.COLOR_RESET} {results_statistics['exit_fail']}")
+    print(f"  {config.COLOR_GREEN}成功:{config.COLOR_RESET} {results_statistics['success_counts']}   {config.COLOR_RED}失败:{config.COLOR_RESET} {results_statistics['fail_counts']}")
     
     if results_statistics['sorted_fail_categories']:
         print(f'  {config.COLOR_RED}失败分类统计{config.COLOR_RESET} -→  {"  ".join(f"{config.COLOR_YELLOW}{k}：{config.COLOR_RESET}{v}" for k, v in results_statistics["sorted_fail_categories"])}')
@@ -256,7 +256,7 @@ def generate_statistic_report(results_statistics: dict, log_dir: str, args: argp
         f.write(f'\n【结果统计】\n')
         f.write(f"  执行耗时： {results_statistics['global_cost_time']}  秒\n")
         f.write(f"  节点总数: {results_statistics['nodeinofs_total']}  完成总数：{results_statistics['results_total']}  总数校验：{results_statistics['verify']}\n")
-        f.write(f"  成功: {results_statistics['exit_success']}    失败: {results_statistics['exit_fail']}\n")
+        f.write(f"  成功: {results_statistics['success_counts']}    失败: {results_statistics['fail_counts']}\n")
         
         if results_statistics['sorted_fail_categories']:
             f.write(f'  失败分类统计 -→  {"  ".join(f"{k}：{v}" for k, v in results_statistics["sorted_fail_categories"])}\n')

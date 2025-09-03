@@ -468,8 +468,8 @@ def calculate_results_statistics(results: list, node_infos: list, args: argparse
     
     # 成功/失败统计
     exit_counts = Counter(d.get('exit_bool') for d in results)
-    exit_success = exit_counts.get(True, 0)
-    exit_fail = exit_counts.get(False, 0)
+    success_counts = exit_counts.get(True, 0)
+    fail_counts = exit_counts.get(False, 0)    
     
     # 总数校验
     verify = '通过' if nodeinofs_total == results_total else '异常'
@@ -514,8 +514,8 @@ def calculate_results_statistics(results: list, node_infos: list, args: argparse
         'nodeinofs_total': nodeinofs_total,
         'verify': verify,
         'verify_color': verify_color,
-        'exit_success': exit_success,
-        'exit_fail': exit_fail,
+        'success_counts': success_counts,
+        'fail_counts': fail_counts,
         'sorted_fail_categories': sorted_fail_categories,
         'success_category': success_category if 'success_category' in locals() else None,
         'success_ips_count': len(success_ips),

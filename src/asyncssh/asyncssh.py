@@ -160,7 +160,7 @@ async def asyncssh_connect_execute_output(
         result["connect_str"] = str(e)
         result["connect_bool"] = False
         result["exit_bool"] = False
-        result["result_category"] = utils.connect_error_classify(str(e))
+        result["result_category"] = utils.error_classify(str(e))
 
     # 记录执行结束时间和耗时
     thread_end_time = datetime.now()
