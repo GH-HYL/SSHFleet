@@ -243,7 +243,7 @@ def output_processor(log_dir: str):
     """
 
     # 配置日志文件路径
-    log_file = posix_join(log_dir, "output.txt")
+    log_file = posix_join(log_dir, config.DEFAULT_FILE_OUTPUT)
     
     # 打开输出文件
     with open(log_file, 'w', encoding='utf-8') as f:
@@ -269,7 +269,7 @@ def output_processor(log_dir: str):
             except queue.Empty:
                 # 队列为空，继续等待
                 continue
-
+    
 
 
 async def asyncssh_executor_manager(args, runners: List[Dict[str, str]], log_dir: str): 

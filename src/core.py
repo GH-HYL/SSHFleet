@@ -452,15 +452,17 @@ def save_execute_resource_files(args: argparse.Namespace, log_dir: str) -> None:
 def calculate_results_statistics(results: list, node_infos: list, args: argparse.Namespace, global_start_time: datetime, global_stop_time: datetime) -> dict:
     """
     功能：
-    计算并返回结果统计信息字典
+        计算统计结果信息
     
     参数：
-    results: 结果列表
-    node_infos: 节点信息列表
-    args: 命令行参数
+        results: 结果列表
+        node_infos: 节点信息列表
+        args: 命令行参数
+        global_start_time: 全局开始时间
+        global_stop_time: 全局结束时间
     
     返回：
-    包含所有统计信息的字典
+        包含所有统计结果信息的字典
     """
     
     # 基本统计
