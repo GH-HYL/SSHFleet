@@ -37,6 +37,7 @@ import src.config as config
 import src.output as output
 import src.utils as utils
 import src.core as core
+import src.asyncssh.asyncssh_utils as asyncssh_utils
 
 # 全局结果队列，用于生产者-消费者模式
 result_queue = queue.Queue()
@@ -47,6 +48,7 @@ async def asyncssh_connect_execute_output(
     full_command: str,
     connect_timeout: int, 
     exec_timeout: int, 
+    interpreter:Optional[str],
     env: Dict[str, str] = {},
     use_sudo: bool = False,
     ) -> Dict[str, Optional[str]]:
@@ -112,20 +114,29 @@ async def asyncssh_connect_execute_output(
             result["connect_bool"] = True
             
             try:
+                # 如果脚本执行解释器是python
+                if interpreter and interpreter == "python":
+                    # 检查python环境
+                    py_check = await conn.run("command -v python3", check=False)
+                    if py_check.exit_status != 0:
+                        result["result_category"] = "未找到可用Python3"
+
                 # 获取shell开始时间
-                date_cmd = "date +%s%N"
+                date_command = "date +%s%N"
                 # 异步等待指向性，获取目标开始时间
-                date_result = await conn.run(date_cmd, timeout=3, check=False, stdout=asyncssh.PIPE, stderr=asyncssh.STDOUT)
+                date_result = await conn.run(date_command, timeout=3, check=False, stdout=asyncssh.PIPE, stderr=asyncssh.STDOUT)
                 # 在值（已处理\n）不为空的情况下，而且标准输出不为空的情况下（如果是 None 使用.stdout会直接报错），才记录目标开始时间
                 shell_start_time_str_ns = date_result.stdout.strip() if date_result and date_result.stdout else "命令开始时间获取失败，请检查date命令返回结果"
                 # 开始计算纳秒级的目标执行时间，转化成'%Y-%m-%d_%H:%M:%S'
                 result["shell_start_time"] = datetime.fromtimestamp(int(shell_start_time_str_ns) / 1_000_000_000).strftime('%Y-%m-%d_%H:%M:%S.%f')[:-3]
                 
+
                 # 执行命令
-                cmd_result = await conn.run(full_command, timeout=exec_timeout, check=False, stdout=asyncssh.PIPE, stderr=asyncssh.STDOUT)
-                
+                command_result = await conn.run(full_command, timeout=exec_timeout, check=False, stdout=asyncssh.PIPE, stderr=asyncssh.STDOUT)
+
+
                 # 获取shell结束时间
-                date_result = await conn.run(date_cmd, timeout=3, check=False, stdout=asyncssh.PIPE, stderr=asyncssh.STDOUT)
+                date_result = await conn.run(date_command, timeout=3, check=False, stdout=asyncssh.PIPE, stderr=asyncssh.STDOUT)
                 shell_end_time_str_ns = date_result.stdout.strip() if date_result and date_result.stdout else "命令结束时间获取失败，请检查date命令返回结果"  
                 # 开始计算纳秒级的目标执行时间，转化成'%Y-%m-%d_%H:%M:%S'
                 result["shell_end_time"] = datetime.fromtimestamp(int(shell_end_time_str_ns) / 1_000_000_000).strftime('%Y-%m-%d_%H:%M:%S.%f')[:-3]
@@ -139,9 +150,9 @@ async def asyncssh_connect_execute_output(
 
 
                 # 记录执行结果
-                result["stdout"] = cmd_result.stdout.strip() if cmd_result.stdout else ""
-                result["exit_status"] = cmd_result.exit_status
-                result["exit_bool"] = cmd_result.exit_status == 0
+                result["stdout"] = command_result.stdout.strip() if command_result.stdout else ""
+                result["exit_status"] = command_result.exit_status
+                result["exit_bool"] = command_result.exit_status == 0
                 
                 # 执行结果分类
                 if result["exit_status"] == 0:
@@ -152,15 +163,15 @@ async def asyncssh_connect_execute_output(
             except Exception as e:
                 # 协程处理执行中的异常的错误分类
                 result["exit_status"] = -999
-                result["result_category"] = "连接成功后，执行命令时代码发出异常，异常信息：" + str(e)
+                result["result_category"] = str(e)
                 
             
     except Exception as e:
         # 协程处理连接中的异常的错误分类
-        result["connect_str"] = str(e)
-        result["connect_bool"] = False
+        result["connect_bool"] = False if not result["connect_bool"] else result["connect_bool"]
+        result["connect_str"] = str(e) if not result["connect_str"] else result["connect_str"]
         result["exit_bool"] = False
-        result["result_category"] = utils.error_classify(str(e))
+        result["result_category"] = utils.error_classify(str(e)) if not result["result_category"] else result["result_category"]
 
     # 记录执行结束时间和耗时
     thread_end_time = datetime.now()
@@ -177,7 +188,8 @@ async def create_asyncio_task(
     full_command: str,
     connect_timeout: int, 
     exec_timeout: int, 
-    max_concurrency: int
+    max_concurrency: int,
+    interpreter:Optional[str]
     ) -> List[Dict[str, Optional[str]]]:
     """
     并发执行远程命令
@@ -203,7 +215,7 @@ async def create_asyncio_task(
         async with semaphore:
             # 执行远程命令
             return await asyncssh_connect_execute_output(
-                runner, command, full_command, connect_timeout, exec_timeout, env, use_sudo
+                runner, command, full_command, connect_timeout, exec_timeout, interpreter, env, use_sudo
             )
     
     # 循环字典列表，创建所有任务，创建len(runners)个task任务（创建一组协程对象）， run_with_semaphore(runner)调用返回一个协程对象
@@ -271,29 +283,17 @@ async def asyncssh_executor_manager(args, runners: List[Dict[str, str]], log_dir
 
     signal.signal(signal.SIGINT, core.handle_interrupt)
 
-    if args.m == "sudo":
-        use_sudo = True
-    else:
-        use_sudo = False
 
-    # 解析超时参数
-    connect_timeout = args.conntime
-    exec_timeout = args.t
+    use_sudo = True if args.m == "sudo" else False
+
+    # 仅用于后面字典赋值使用，不参与其他逻辑
+    command = args.c if args.c else args.s
+
     
     # 确定要执行的命令
-    if args.c:
-        command = args.c
-        full_command = utils.add_env_sudo_to_commands(args)
-    else:
-        # 读取脚本文件内容，这里可能存在重大隐患，直接读写作为命令执行，可能直接破坏脚本内容
-        # 读取脚本文件内容，这里可能存在重大隐患，直接读写作为命令执行，可能直接破坏脚本内容
-        # 读取脚本文件内容，这里可能存在重大隐患，直接读写作为命令执行，可能直接破坏脚本内容
-        # 读取脚本文件内容，这里可能存在重大隐患，直接读写作为命令执行，可能直接破坏脚本内容
-        # 读取脚本文件内容，这里可能存在重大隐患，直接读写作为命令执行，可能直接破坏脚本内容
-        # 读取脚本文件内容，这里可能存在重大隐患，直接读写作为命令执行，可能直接破坏脚本内容
-        with open(args.s, 'r', encoding='utf-8') as f:
-            command = f.read()
-    
+    full_command, interpreter = asyncssh_utils.add_env_sudo_to_commands(args)
+
+                    
     # 1. 启动输出线程（非守护线程）
     output_thread = threading.Thread(target=output_processor, args=(log_dir,))
     # output_thread.daemon = True
@@ -307,9 +307,10 @@ async def asyncssh_executor_manager(args, runners: List[Dict[str, str]], log_dir
             full_command=full_command,
             env=args.e,
             use_sudo=use_sudo,
-            connect_timeout=connect_timeout,
-            exec_timeout=exec_timeout,
-            max_concurrency=args.n
+            connect_timeout=args.conntime,
+            exec_timeout=args.t,
+            max_concurrency=args.n,
+            interpreter=interpreter,
         )
         
         # 3. 将结果放入队列

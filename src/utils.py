@@ -206,6 +206,7 @@ def error_classify(error_text: str) -> str:
             # 检查关键词是否在错误文本中
             if keyword in error_lower:
                 return category
+                
     logger.error(f"未匹配到错误类型")
     return "错误未分类"
 
@@ -258,35 +259,6 @@ def loguru_logger_config(log_dir: str) -> None:
     )
 
 
-def add_env_sudo_to_commands(args) -> str:
-    """
-    根据参数包装命令字符串，添加环境变量和sudo权限
-    
-    Args:
-        args: 参数字典，包含：
-            - c: 命令字符串
-            - m: 模式，检测到'sudo'时添加sudo
-            - e: 环境变量字符串
-    
-    Returns:
-        str: 组合后的完整命令字符串
-    """
-    import shlex
-    
-    # 安全处理命令字符串
-    safe_command = shlex.quote(args.c)
-    
-    # 检查是否需要sudo
-    sudo_prefix = 'sudo ' if args.m == "sudo" else ''
-    
-    # 构建环境变量部分
-    env_prefix = f"{args.e} " if args.e else ''
-    
-    # 组合完整命令
-    full_command = f"{env_prefix}{sudo_prefix}bash -c {safe_command}"
-    
-    return full_command.strip()
-
 def print_error_informantion_and_exit( func_name: str, error_str: str ):
     """
     打印错误信息并退出程序
@@ -294,9 +266,6 @@ def print_error_informantion_and_exit( func_name: str, error_str: str ):
     print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:{func_name}]{config.COLOR_RESET} {error_str}", file=sys.stderr)
     exit(1)
 
-
-import re
-import os
 
 def args_normalize_path(path):
     """

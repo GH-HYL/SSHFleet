@@ -300,6 +300,7 @@ def arguments_confirm( args, nodes ):
     if args.c:
         # 检测并移除命令的边界符号
         remove_symbol, args.c = utils.remove_cmd_fist_last_same_symbol(args.c)
+        
 
     # 未输入并发数，默认使用nodes数量进行并发
     args.n = len(nodes) if args.n == 0 else args.n
