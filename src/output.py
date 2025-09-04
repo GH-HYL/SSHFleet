@@ -4,11 +4,10 @@
 
 # 系统或第三方模块
 import argparse
-from curses import noecho
 import sys
 import os
 import re
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any
 from posixpath import join as posix_join
 
 
@@ -103,13 +102,12 @@ def format_output_to_xlsx(log_dir: str) -> None:
     
     参数:
         log_dir: 日志目录路径
-        output_filename: 输出Excel文件名(默认为output.xlsx)
         
     返回:
         None
     """
     from openpyxl import Workbook
-    from openpyxl.styles import Font, Alignment, PatternFill, Border, Side
+    from openpyxl.styles import Font, Alignment, PatternFill
     from openpyxl.utils import get_column_letter
     from openpyxl.worksheet.worksheet import Worksheet
 
@@ -146,12 +144,6 @@ def format_output_to_xlsx(log_dir: str) -> None:
     header_font = Font(bold=True, color="FFFFFF", size=12)
     header_fill = PatternFill(start_color="366092", end_color="366092", fill_type="solid")
     header_alignment = Alignment(horizontal="center", vertical="center")
-    border = Border(
-        left=Side(style='thin'),
-        right=Side(style='thin'),
-        top=Side(style='thin'),
-        bottom=Side(style='thin')
-    )
 
     # 写入表头
     headers = ["IP地址", "事件类型", "内容详情"]
@@ -172,6 +164,11 @@ def format_output_to_xlsx(log_dir: str) -> None:
         if not line:
             continue
 
+        # 处理══════行，转换为空白行
+        if line.startswith('══════'):
+            row_idx += 1
+            continue
+
         # 匹配IP行
         ip_match = re.search(r'【(\d+\.\d+\.\d+\.\d+)】', line)
         if ip_match:
@@ -180,23 +177,17 @@ def format_output_to_xlsx(log_dir: str) -> None:
             content = line[content_start:].strip()
 
             # 写入主记录
-            cell_ip = ws.cell(row=row_idx, column=1, value=current_ip)
-            cell_type = ws.cell(row=row_idx, column=2, value=content)
-            if cell_ip and cell_type:  # 确保cell对象存在
-                cell_ip.border = border
-                cell_type.border = border
+            ws.cell(row=row_idx, column=1, value=current_ip)
+            ws.cell(row=row_idx, column=2, value=content)
             row_idx += 1
         elif current_ip:
-            # 作为标准输出内容
-            cell_ip = ws.cell(row=row_idx, column=1, value=current_ip)
-            cell_type = ws.cell(row=row_idx, column=2, value="标准输出")
+            # 作为标准输出和错误输出内容
+            ws.cell(row=row_idx, column=1, value=current_ip)
+            ws.cell(row=row_idx, column=2, value="标准输出和错误输出")
             cell_content = ws.cell(row=row_idx, column=3, value=line.strip())
             
-            # 确保所有cell都存在再设置样式
-            if cell_ip and cell_type and cell_content:
-                cell_ip.border = border
-                cell_type.border = border
-                cell_content.border = border
+            # 设置内容单元格自动换行
+            if cell_content:
                 cell_content.alignment = Alignment(vertical="top", wrap_text=True)
             row_idx += 1
 
@@ -211,6 +202,10 @@ def format_output_to_xlsx(log_dir: str) -> None:
     if hasattr(ws, 'freeze_panes'):
         ws.freeze_panes = "A2"
 
+    # 添加筛选
+    if hasattr(ws, 'auto_filter'):
+        ws.auto_filter.ref = f"A1:{get_column_letter(len(headers))}{row_idx-1}"
+
     # 保存文件
     try:
         wb.save(output_path)
@@ -220,6 +215,7 @@ def format_output_to_xlsx(log_dir: str) -> None:
         return
     finally:
         wb.close()
+
 
 
 def format_dict_list_to_xlsx(final_results: List[Dict[str, Any]], log_dir: str) -> None:

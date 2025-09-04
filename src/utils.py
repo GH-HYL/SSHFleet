@@ -150,77 +150,49 @@ def remove_cmd_fist_last_same_symbol(cmd_str):
         return None, cmd_str
 
 
+
+
 def create_latest_log_symlink():
-    """
-    功能：
-        创建最新日志目录的链接（Unix符号链接 / Windows快捷方式）
-    """
-    # 检查系统环境（仅支持 Unix 和 Windows）
-    if os.name not in ('posix', 'nt'):
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET} 不支持的操作系统: {os.name}", file=sys.stderr)
+
+    # 检查一下当前系统环境
+    if os.name != 'posix':
         return
 
-    # 检查历史记录目录是否存在
     if not os.path.isdir(config.DEFAULT_DIR_HISTORYS):
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET} 历史记录目录 '{config.DEFAULT_DIR_HISTORYS}' 不存在", file=sys.stderr)
+        print("错误: 历史记录目录 (historys) 不存在")
         return
 
-    # 获取所有日志目录并按创建时间排序（最新在前）
+    # 获取historys目录下所有子目录，并按创建时间倒序排序
     log_dirs = []
     for entry in os.scandir(config.DEFAULT_DIR_HISTORYS):
         if entry.is_dir():
             log_dirs.append(entry)
+    # 按创建时间排序，最新在前
     log_dirs.sort(key=lambda x: x.stat().st_ctime, reverse=True)
 
     if not log_dirs:
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET} 历史记录目录 '{config.DEFAULT_DIR_HISTORYS}' 中没有日志文件夹", file=sys.stderr)
-        print("提示: 请先至少执行一次任务以生成历史记录")
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:package_latest_history]{config.COLOR_RESET} 历史记录目录 '{config.DEFAULT_DIR_HISTORYS}' 中没有日志文件夹", file=sys.stderr)
+        print("提示: 请先至少一次执行任务以生成历史记录")
         return
 
     latest_log_dir = log_dirs[0].name
     latest_link = posix_join(os.getcwd(), 'latest_history')
 
     try:
-        # 如果链接已存在，先删除
         if os.path.exists(latest_link):
-            if (os.name == 'posix' and os.path.islink(latest_link)) or \
-               (os.name == 'nt' and latest_link.endswith('.lnk')):
+            if os.path.islink(latest_link):
                 os.remove(latest_link)
             else:
-                # 删除符号链接
-                os.remove(latest_link)
-
-        if os.name == 'posix':  # Unix 系统：创建符号链接
-            os.symlink(latest_log_dir, latest_link)
-            print(f"成功创建符号链接: {latest_link} -> {latest_log_dir}")
-
-        else:  # Windows 系统：使用 PowerShell 创建快捷方式
-            import subprocess
-            target_path = os.path.abspath(os.path.join(config.DEFAULT_DIR_HISTORYS, latest_log_dir))
-            ps_script = f"""
-            $WshShell = New-Object -ComObject WScript.Shell
-            $Shortcut = $WshShell.CreateShortcut("{latest_link}.lnk")
-            $Shortcut.TargetPath = "{target_path}"
-            $Shortcut.WorkingDirectory = "{target_path}"
-            $Shortcut.Save()
-            """
-            try:
-                subprocess.run(
-                    ["powershell", "-Command", ps_script],
-                    check=True,
-                    shell=True,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE
-                )
-                print(f"成功创建快捷方式: {latest_link}.lnk -> {target_path}")
-            except subprocess.CalledProcessError as e:
-                print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET} 创建快捷方式失败: {e.stderr.decode().strip()}", file=sys.stderr)
-                print("提示: 请尝试以管理员权限运行")
-
+                print(f"警告: 已存在同名文件 {latest_link}，无法创建符号链接")
+                return
+        os.symlink(latest_log_dir, latest_link)
+        print(f"成功创建符号链接: {latest_link} -> {latest_log_dir}")
     except OSError as e:
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET} 创建链接失败: {str(e)}", file=sys.stderr)
-        if os.name == 'posix' and e.errno == 1:
-            print("提示: 请尝试使用更高权限运行")
+        print(f"创建符号链接失败: {str(e)}")
+        if e.errno == 1:
+            print("提示: 请尝试使用管理员/root权限运行")
+
+
 
 def error_classify(error_text: str) -> str:
     """

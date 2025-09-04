@@ -242,8 +242,13 @@ def check_configs() -> None:
         'DEFAULT_USER': str,
         'DEFAULT_PASSWORD': str,
         'DEFAULT_SUDO_MODE': str,
-        'DEFAULT_HISTORYS_DIR': str,
-        'DEFAULT_PACK_LATEST_LOG_FILE_DIR': str,
+        'DEFAULT_DIR_HISTORYS': str,
+        'DEFAULT_DIR_PACK_LATEST_LOG': str,
+        'DEFAULT_FILE_OUTPUT': str,
+        'DEFAULT_FILE_OUTPUT_XLSX': str,
+        'DEFAULT_FILE_RESULTS': str,
+        'DEFAULT_FILE_LOG': str,
+        'DEFAULT_FILE_REPORT': str,
         'DEFAULT_TIMEOUT_CONNECT': int,
         'DEFAULT_TIMEOUT_EXCUTE': int,
         'DEFAULT_TIMEOUT_TRANSFER': int
@@ -289,8 +294,13 @@ def check_configs() -> None:
     
     # 检查目录配置必须有值且不为空
     dir_configs = {
-        'DEFAULT_HISTORYS_DIR': '历史记录存放目录',
-        'DEFAULT_PACK_LATEST_LOG_FILE_DIR': '打包最新日志文件目录'
+        'DEFAULT_DIR_HISTORYS': '历史记录存放目录',
+        'DEFAULT_DIR_PACK_LATEST_LOG': '打包最新日志文件目录',
+        'DEFAULT_FILE_OUTPUT': '终端输出文件名（txt版）',
+        'DEFAULT_FILE_OUTPUT_XLSX': '终端输出文件名（xlsx版）',
+        'DEFAULT_FILE_RESULTS': '结果字典列表文件名',
+        'DEFAULT_FILE_LOG': '日志文件名',
+        'DEFAULT_FILE_REPORT': '统计报告文件名'
     }
 
     dir_errors = []
