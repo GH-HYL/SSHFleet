@@ -23,6 +23,8 @@ def add_env_sudo_to_commands(args):
     """
     import shlex
 
+    interpreter = None
+    
     # 检查是否需要sudo
     sudo_prefix = 'sudo' if args.m == "sudo" else ''
     
