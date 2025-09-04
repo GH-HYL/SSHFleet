@@ -2,20 +2,22 @@
 # SSHexec 主程序
 
 # 项目目录/
-# ├── sshexec.py                # 主程序
-# └── src/                      # 源代码文件夹
-#     ├── asyncssh/             # 执行模块
-#     │   └── asyncssh.py       # 异步执行文件
-#     ├── transfer/             # 传输模块
-#     │   ├── transfer_check.py # 传输检查文件
-#     │   ├── transfer_utils.py # 传输工具文件
-#     │   └── transfer.py       # 传输文件
-#     ├── check.py              # 检查文件
-#     ├── config.py             # 配置文件
-#     ├── core.py               # 核心代码文件
-#     ├── dict.py               # 字典文件
-#     ├── output.py             # 打印结果文件
-#     └── utils.py              # 工具文件
+# ├── sshexec.py                    # 主程序
+# └── src/                          # 源代码文件夹
+#     ├── asyncssh/                 # 执行模块
+#     │   └── asyncssh.py           # asyncssh文件
+#     │   └── asyncssh_utils.py     # asyncssh工具文件
+#     ├── transfer/                 # 传输模块
+#     │   ├── transfer_check.py     # 传输检查文件
+#     │   ├── transfer_utils.py     # 传输工具文件
+#     │   └── transfer.py           # 传输文件
+#     ├── check.py                  # 检查文件
+#     ├── config.py                 # 配置文件
+#     ├── core.py                   # 核心代码文件
+#     ├── dict.py                   # 字典文件
+#     ├── output.py                 # 打印结果文件
+#     └── utils.py                  # 工具文件
+
 
 # 系统或第三方模块
 import sys
