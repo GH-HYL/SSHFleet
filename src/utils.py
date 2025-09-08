@@ -185,8 +185,8 @@ def create_latest_log_symlink():
         print("提示: 请先至少一次执行任务以生成历史记录")
         return
 
-    latest_log_dir = log_dirs[0].name
-    latest_link = posix_join(os.getcwd(), config.DEFAULT_DIR_HISTORYS, 'latest_history')
+    latest_log_dir = posix_join(config.DEFAULT_DIR_HISTORYS, log_dirs[0].name)
+    latest_link = 'latest_history'
 
     try:
         if os.path.exists(latest_link):
@@ -196,7 +196,6 @@ def create_latest_log_symlink():
                 print(f"警告: 已存在同名文件 {latest_link}，无法创建符号链接")
                 return
         os.symlink(latest_log_dir, latest_link)
-        print(f"成功创建符号链接: {latest_link} -> {latest_log_dir}")
     except OSError as e:
         print(f"创建符号链接失败: {str(e)}")
         if e.errno == 1:
