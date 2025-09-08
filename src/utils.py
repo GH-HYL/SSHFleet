@@ -7,37 +7,26 @@ import re
 import sys
 from datetime import datetime
 from posixpath import join as posix_join
+import time
 from loguru import logger
+from functools import wraps
 
 # 自定义模块
 import src.config as config
 
-def func_cost_time(func):
-    """
-    函数装饰器，为函数添加执行前后时间耗时计算，使用datetime获取时间
-    Args:
-        func: 被装饰的函数
-    Returns:
-        wrapper: 包装后的函数
-    """
-    from functools import wraps
-    
-    @wraps(func)
-    def wrapper(*args, **kwargs):
-        start_time = datetime.now()
-        result = func(*args, **kwargs)
-        end_time = datetime.now()
-        # 计算耗时
-        cost_time = end_time - start_time
-        # 转换为毫秒
-        cost_time_ms = cost_time.total_seconds() * 1000
-        print(f"{config.COLOR_GREEN}[DEBUG]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:{func.__name__}]{config.COLOR_RESET} 执行耗时: {cost_time_ms:.2f}ms.")
-        return result
-    return wrapper
-
 
 def get_user_confirmation(prompt, yorn=False):
-    """获取用户确认的通用函数，优雅处理 Ctrl+C """
+    """
+    功能：
+        获取用户确认的通用函数
+
+    参数：
+        prompt: 确认提示信息
+        yorn: 是否为 yes/no 确认，默认 False
+
+    返回：
+        confirm: 用户确认结果，True 或 False
+    """
 
     try:
         if yorn:
@@ -134,8 +123,19 @@ def zip_latest_history(args):
     if not success:
         print("未找到可用的打包工具 (zipfile 或 tarfile)", file=sys.stderr)
      
-def remove_cmd_fist_last_same_symbol(cmd_str):
-    """去除 cmd 命令 首尾相同的特殊符号"""
+def remove_command_fist_last_same_symbol(cmd_str):
+    """
+    功能：
+        去除 command 命令 首尾相同的特殊符号
+
+    参数：
+        cmd_str: 命令字符串
+
+    返回：
+        removed_symbol: 被移除的特殊符号
+        cmd_str: 处理后的命令字符串
+    """
+
 
     # 特殊符号黑名单，以下符号不移除
     forbidden_chars = r'^$*+?.()[]{}|\/'
@@ -153,6 +153,16 @@ def remove_cmd_fist_last_same_symbol(cmd_str):
 
 
 def create_latest_log_symlink():
+    """
+    功能：
+        创建最新日志符号链接
+
+    参数：
+        None
+
+    返回：
+        None
+    """
 
     # 检查一下当前系统环境
     if os.name != 'posix':
@@ -176,7 +186,7 @@ def create_latest_log_symlink():
         return
 
     latest_log_dir = log_dirs[0].name
-    latest_link = posix_join(os.getcwd(), 'latest_history')
+    latest_link = posix_join(os.getcwd(), config.DEFAULT_DIR_HISTORYS, 'latest_history')
 
     try:
         if os.path.exists(latest_link):
@@ -223,7 +233,16 @@ def error_classify(error_text: str) -> str:
 
 
 def create_log_dir(args) -> str:
-    """创建日志目录"""
+    """
+    功能：
+        创建日志目录
+
+    参数：
+        args: 命令行参数
+        
+    返回：
+        日志目录路径
+    """
     
     # 使用可读的日期时间格式，而不是时间戳
     timestamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
@@ -250,9 +269,14 @@ def create_log_dir(args) -> str:
 
 def loguru_logger_config(log_dir: str) -> None:
     """
-    配置loguru日志记录器
-    :param log_dir: 日志目录路径
-    :return: None
+    功能：
+        配置loguru日志记录器
+
+    参数：
+        log_dir: 日志目录路径
+        
+    返回：
+        None
     """
 
     # 配置日志 - 只写入文件，不在终端显示
@@ -272,7 +296,15 @@ def loguru_logger_config(log_dir: str) -> None:
 
 def print_error_informantion_and_exit( func_name: str, error_str: str ):
     """
-    打印错误信息并退出程序
+    功能：
+        打印错误信息并退出程序
+
+    参数：
+        func_name: 函数名
+        error_str: 错误信息
+        
+    返回：
+        None
     """
     print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:{func_name}]{config.COLOR_RESET} {error_str}", file=sys.stderr)
     exit(1)
@@ -280,15 +312,23 @@ def print_error_informantion_and_exit( func_name: str, error_str: str ):
 
 def args_normalize_path(path):
     """
-    纯字符串层面的路径规范化处理（不涉及实际文件系统）
+    功能：
+        纯字符串层面的路径规范化处理（不涉及实际文件系统）
+
     规则：
       - 统一分隔符为 `/`
       - 处理 `.` 和 `..`（仅字符串层面）
       - 不强制添加或删除结尾 `/`
       - 保留原始路径类型（绝对/相对）
       - Windows 盘符转为 `C:/` 格式
-    返回值：处理后的路径字符串
+
+    参数：
+        path: 待处理的路径字符串
+
+    返回：
+        处理后的路径字符串
     """
+
     path = str(path).strip()
 
     # 统一转换分隔符（\ → /）
@@ -313,3 +353,85 @@ def args_normalize_path(path):
 
     return path
 
+# 测试函数执行耗时的装饰器
+def time_decorator(func):
+    """
+    功能：
+        统计函数执行耗时
+    
+    参数：
+        func: 被装饰的函数
+        
+    返回：
+        被装饰函数的返回值
+    """
+    def wrapper(*args, **kwargs):
+        start_time = time.time()
+        result = func(*args, **kwargs)
+        end_time = time.time()
+        func_cost_time = round(end_time -start_time, 3)
+        print(f"{config.COLOR_RED}函数 {func.__name__} 执行耗时: {func_cost_time} 秒{config.COLOR_RESET}")
+        return result
+    return wrapper
+
+
+def time_imports(func):
+    """
+    功能：
+        统计导入模块的耗时
+    
+    参数：
+        func: 被装饰的函数
+
+    返回：
+        被装饰函数的返回值
+    """
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        original_import = __import__
+
+        def timed_import(name, *args, **kwargs):
+            start_time = time.perf_counter()
+            module = original_import(name, *args, **kwargs)
+            end_time = time.perf_counter()
+            print(f"导入模块 {name} 耗时: {end_time - start_time:.6f} 秒")
+            return module
+
+        # 临时替换 __import__ 以计时
+        builtins = __import__("builtins")
+        builtins.__import__ = timed_import
+
+        try:
+            result = func(*args, **kwargs)
+        finally:
+            # 恢复原始 __import__
+            builtins.__import__ = original_import
+
+        return result
+    return wrapper
+
+
+
+
+def func_cost_time(func):
+    """
+    函数装饰器，为函数添加执行前后时间耗时计算，使用datetime获取时间
+    Args:
+        func: 被装饰的函数
+    Returns:
+        wrapper: 包装后的函数
+    """
+    from functools import wraps
+    
+    @wraps(func)
+    def wrapper(*args, **kwargs):
+        start_time = datetime.now()
+        result = func(*args, **kwargs)
+        end_time = datetime.now()
+        # 计算耗时
+        cost_time = end_time - start_time
+        # 转换为毫秒
+        cost_time_ms = cost_time.total_seconds() * 1000
+        print(f"{config.COLOR_GREEN}[DEBUG]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:{func.__name__}]{config.COLOR_RESET} 执行耗时: {cost_time_ms:.2f}ms.")
+        return result
+    return wrapper

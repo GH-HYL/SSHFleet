@@ -295,11 +295,21 @@ def handle_interrupt(signum, frame):
     print(f"\n{config.COLOR_RED}[INFO]{config.COLOR_RESET} 接收到Ctrl+C中断信号，开始退出...")
 
 def arguments_confirm( args, nodes ):
-    """输出显示参数信息并确认执行"""
+    """
+    功能：
+        确认执行参数
+
+    参数：
+        args: 命令行参数
+        nodes: 节点列表
+        
+    返回：
+        None
+    """
 
     if args.c:
         # 检测并移除命令的边界符号
-        remove_symbol, args.c = utils.remove_cmd_fist_last_same_symbol(args.c)
+        remove_symbol, args.c = utils.remove_command_fist_last_same_symbol(args.c)
         
 
     # 未输入并发数，默认使用nodes数量进行并发

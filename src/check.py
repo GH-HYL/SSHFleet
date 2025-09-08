@@ -14,7 +14,6 @@ import src.utils as utils
 import src.dict as dict
 import src.config as config
 
-
 def check_all(args):
 
 
