@@ -8,7 +8,7 @@ DEFAULT_PASSWORD = "RG0zcip5c3k0Zw=="            # CSV文件默认密码（base6
 
 # 执行参数相关
 DEFAULT_SUDO_MODE = "sudo"                       # sudo执行模式，默认值 "direct" or "sudo" （ -c 或 -s 专用，可选填）
-DEFAULT_TIMEOUT_CONNECT = 10                     # 连接超时，连接远程主机的超时，默认值 10秒
+DEFAULT_TIMEOUT_CONNECT = 5                      # 连接超时，连接远程主机的超时，默认值 5秒
 DEFAULT_TIMEOUT_EXCUTE = 60                      # 执行超时，执行命令或脚本的超时，默认值 60秒
 DEFAULT_TIMEOUT_TRANSFER = 300                   # 传输超时，上传或下载文件的超时，默认值 300秒
 

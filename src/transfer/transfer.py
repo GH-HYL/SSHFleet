@@ -21,8 +21,6 @@ import src.transfer.transfer_utils as transfer_utils
 import src.transfer.transfer_check as transfer_check
 import src.utils as utils
 
-# 全局中断标志
-interrupted = False
 # 全局console对象，进度条
 console=Console()
 
@@ -273,7 +271,6 @@ def sftp_download(
         use_sudo: 是否使用sudo
     """
     # 初始化变量
-    global interrupted
     base_name = os.path.basename(remote_path.rstrip('/'))
     renamed_local_path = f"{base_name}_{conn.host}"
     final_local_path = posix_join(local_path, renamed_local_path)
@@ -549,9 +546,6 @@ def execute_transfer(args: Any, nodesinfos: List[Dict[str, Any]]) -> List[Dict[s
         传输结果列表
     """
     logger.info(f"开始传输文件，参数：{args}")
-
-    # 启用中断
-    utils.register_interrupt_handler()
 
     # 初始化参数
     use_sudo = True if args.m == "sudo" else False

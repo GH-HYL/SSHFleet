@@ -87,6 +87,9 @@ def main():
     # “全局”开始时间计时
     global_start_time = datetime.now()
 
+    # 注册全局中断信号处理器
+    utils.register_interrupt_handler()
+
     # 生成日志目录
     try:
         log_dir = utils.create_log_dir(args)

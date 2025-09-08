@@ -24,11 +24,9 @@
 
 # 系统或第三方模块
 import asyncio
-from math import log
 import asyncssh
 import threading
 import queue
-import signal
 from loguru import logger
 from datetime import datetime
 from typing import Dict, List, Optional
@@ -38,7 +36,6 @@ from posixpath import join as posix_join
 import src.config as config
 import src.output as output
 import src.utils as utils
-import src.core as core
 import src.asyncssh.asyncssh_utils as asyncssh_utils
 
 # 全局结果队列，用于生产者-消费者模式
@@ -101,6 +98,11 @@ async def asyncssh_connect_execute_output(
         "exec_timeout": exec_timeout,               # 执行超时时间
         
     }
+    if utils.interrupted:
+        result["result_category"] = "收到中断信号"
+        result_queue.put(result)
+        logger.warning(f"ip: {runner.get('ip')}，收到中断信号")
+        return result
     
     try:
         # 创建异步协程，建立SSH连接 as conn
@@ -110,13 +112,22 @@ async def asyncssh_connect_execute_output(
             username=runner["user"],
             password=runner["password"],
             known_hosts=None,
+            connection_retries=2,  # 总尝试次数=1(首次)+2(重试)
+            retry_delay=1,         # 每次重试间隔(秒)   
             connect_timeout=connect_timeout
         ) as conn:
+
             logger.info(f"ip: {runner.get('ip')}，SSH连接成功，主机：{runner['ip']}，端口：{runner['port']}，用户名：{runner['user']}")
             # 连接成功，记录连接结果
             result["connect_str"] = "连接成功"
             # 连接成功，记录连接状态
             result["connect_bool"] = True
+
+            if utils.interrupted:
+                result["result_category"] = "收到中断信号"
+                result_queue.put(result)
+                logger.warning(f"ip: {runner.get('ip')}，收到中断信号")
+                return result
             
             try:
                 # 如果脚本执行解释器是python
@@ -175,8 +186,15 @@ async def asyncssh_connect_execute_output(
                 # 协程处理执行中的异常的错误分类
                 result["exit_status"] = -999
                 result["result_category"] = str(e)
-       
-            
+    
+    except KeyboardInterrupt:
+        logger.warning(f"ip: {runner.get('ip')}，收到中断信号")
+        result["connect_bool"] = False if not result["connect_bool"] else result["connect_bool"]
+        result["connect_str"] = str(e) if not result["connect_str"] else result["connect_str"]
+        result["exit_bool"] = False
+        result["result_category"] = "收到中断信号" if not result["result_category"] else result["result_category"]
+        raise KeyboardInterrupt
+
     except Exception as e:
         # 协程处理连接中的异常的错误分类
         result["connect_bool"] = False if not result["connect_bool"] else result["connect_bool"]
@@ -317,7 +335,6 @@ async def asyncssh_executor_manager(args, runners: List[Dict[str, str]], log_dir
     # 仅用于后面字典赋值使用，不参与其他逻辑
     command = args.c if args.c else args.s
 
-    
     # 确定要执行的命令
     full_command, interpreter = asyncssh_utils.add_env_sudo_to_commands(args)
     logger.info(f"full_command: {full_command}")
@@ -332,8 +349,8 @@ async def asyncssh_executor_manager(args, runners: List[Dict[str, str]], log_dir
     logger.info(f"输出线程启动成功")
     
     try:
-        # 2. 执行远程命令
-        logger.info(f"远程命令执行开始，共执行 {len(runners)} 个节点")
+        # 2. 创执行远程命令
+        logger.info(f"远程命令建并执行开始，共建并执行 {len(runners)} 个节点")
         final_results = await create_asyncio_task(
             runners=runners,
             command=command,
@@ -346,7 +363,12 @@ async def asyncssh_executor_manager(args, runners: List[Dict[str, str]], log_dir
             interpreter=interpreter,
         )
         logger.info(f"远程命令执行完成，共执行 {len(final_results)} 个节点")
-        
+
+    except KeyboardInterrupt:
+        logger.warning(f"收到中断信号，正在清理资源...")
+        print(f"{config.COLOR_RED}收到中断信号，正在清理资源...{config.COLOR_RESET}")
+        return final_results
+
     except Exception as e:
         logger.error(f"执行过程中出现异常，异常信息：{str(e)}")
         print(f"{config.COLOR_RED}[WARNING]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:asyncssh_executor_manager]{config.COLOR_RESET} 警告：执行过程中出现异常！异常信息：{str(e)}")
@@ -362,6 +384,10 @@ async def asyncssh_executor_manager(args, runners: List[Dict[str, str]], log_dir
         if output_thread.is_alive():
             logger.warning(f"输出线程未在超时时间内完成，已超时10秒")
             print(f"{config.COLOR_RED}[WARNING]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:asyncssh_executor_manager]{config.COLOR_RESET} 警告：消费者线程未在超时时间内完成，已超时10秒！")
+
+        if utils.interrupted:
+            logger.info(f"中断信号已收到，已清理所有资源")
+            print(f"{config.COLOR_RED}中断信号已收到，已清理所有资源{config.COLOR_RESET}")
 
         return final_results
 

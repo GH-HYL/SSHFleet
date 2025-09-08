@@ -353,7 +353,7 @@ def args_normalize_path(path):
 
     return path
 
-
+# 全局中断标志
 interrupted = False 
 
 def handle_interrupt(signum, frame):
@@ -366,7 +366,10 @@ def handle_interrupt(signum, frame):
 
 def register_interrupt_handler():
     """注册中断信号处理器"""
-    signal.signal(signal.SIGINT, handle_interrupt)
+    global interrupted
+    if not interrupted:
+        signal.signal(signal.SIGINT, handle_interrupt)
+        signal.signal(signal.SIGTERM, handle_interrupt)
 
 
 
