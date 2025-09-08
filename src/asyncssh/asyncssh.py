@@ -28,6 +28,7 @@ import asyncssh
 import threading
 import queue
 import signal
+from loguru import logger
 from datetime import datetime
 from typing import Dict, List, Optional
 from posixpath import join as posix_join
@@ -272,17 +273,19 @@ def output_processor(log_dir: str):
     
 
 
-async def asyncssh_executor_manager(args, runners: List[Dict[str, str]], log_dir: str): 
+async def asyncssh_executor_manager(args, runners: List[Dict[str, str]], log_dir: str) -> List[Dict[str, Optional[str]]]: 
     """
-    主执行函数，协调远程命令执行和结果输出
-    
-    Args:
+    功能：
+        异步执行ssh命令
+
+    参数：
         args: 命令行参数对象
         runners: 目标节点信息列表
+        log_dir: 日志目录
+
+    返回：
+        final_results: 所有节点的执行结果列表
     """
-
-    signal.signal(signal.SIGINT, core.handle_interrupt)
-
 
     use_sudo = True if args.m == "sudo" else False
 
@@ -339,5 +342,6 @@ async def asyncssh_executor_manager(args, runners: List[Dict[str, str]], log_dir
 
 def execute_asyncssh(args, nodesinfos, log_dir):
     # 将asyncio模块加载到确认执行后，优化main文件启动速度
-        final_results = asyncio.run(asyncssh_executor_manager(args, nodesinfos, log_dir))
-        return final_results
+    logger.info("开始执行asyncssh")
+    final_results = asyncio.run(asyncssh_executor_manager(args, nodesinfos, log_dir))
+    return final_results

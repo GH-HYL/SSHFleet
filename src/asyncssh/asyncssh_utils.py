@@ -4,6 +4,7 @@
 # 系统或第三方模块
 from datetime import datetime
 import time
+from loguru import logger
 
 # 自定义模块
 
@@ -27,6 +28,7 @@ def add_env_sudo_to_commands(args):
     
     # 检查是否需要sudo
     sudo_prefix = 'sudo' if args.m == "sudo" else ''
+    logger.info(f"sudo_prefix: {sudo_prefix}")
     
     # 构建环境变量部分
     env_prefix = f"{args.e}" if args.e else ''
