@@ -4,22 +4,12 @@
 
 # 系统或第三方模块
 import os
-import signal
 from venv import logger
 from typing import Dict, Any
 
 # 自定义模块
 import src.utils as utils
 
-def handle_interrupt(signum, frame):
-    """全局中断信号处理器"""
-    global interrupted
-    interrupted = True
-
-
-def register_interrupt_handler():
-    """注册中断信号处理器"""
-    signal.signal(signal.SIGINT, handle_interrupt)
 
 def calculate_local_size(path: str) -> int:
     """

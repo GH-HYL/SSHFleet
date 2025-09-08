@@ -551,7 +551,7 @@ def execute_transfer(args: Any, nodesinfos: List[Dict[str, Any]]) -> List[Dict[s
     logger.info(f"开始传输文件，参数：{args}")
 
     # 启用中断
-    transfer_utils.register_interrupt_handler()
+    utils.register_interrupt_handler()
 
     # 初始化参数
     use_sudo = True if args.m == "sudo" else False
