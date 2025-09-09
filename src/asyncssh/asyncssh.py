@@ -1,32 +1,8 @@
 # -*- coding: utf-8 -*-
 # SSHexec 异步执行文件
 
-# [主线程]
-# ├── 事件循环 (协程调度器)
-# │   ├── 协程1：SSH连接执行任务
-# │   ├── 协程2：SSH连接执行任务
-# │   └── ...
-# └── 输出线程 (消费者)
-
-
-# [Main Process]
-# │
-# ├── [Main Thread]
-# │   │
-# │   ├── asyncio Event Loop
-# │   │   ├── Coroutine 1: SSH Task (host1)
-# │   │   ├── Coroutine 2: SSH Task (host2)
-# │   │   └── ... (max_concurrency)
-# │   │
-# │   └── Thread-safe Queue
-# │
-# └── [Output Thread]
-#     └── Result Consumer
-
 # 系统或第三方模块
 import asyncio
-from unittest import result
-from logging import exception
 import asyncssh
 import threading
 import queue

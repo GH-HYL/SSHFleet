@@ -9,6 +9,10 @@ import signal
 # 自定义模块
 import src.config as config
 
+# 全局中断标志
+asyncssh_interrupted = False 
+
+
 def add_env_sudo_to_commands(args):
     """
     根据参数包装命令字符串，添加环境变量和sudo权限
@@ -65,10 +69,6 @@ def add_env_sudo_to_commands(args):
 
     return full_command.strip(), interpreter
 
-
-
-# 全局中断标志
-asyncssh_interrupted = False 
 
 def handle_interrupt(signum, frame):
     """全局中断信号处理器"""
