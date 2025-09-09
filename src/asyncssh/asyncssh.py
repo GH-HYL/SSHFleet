@@ -27,6 +27,7 @@ import asyncio
 import asyncssh
 import threading
 import queue
+import signal
 from loguru import logger
 from datetime import datetime
 from typing import Dict, List, Optional
@@ -98,7 +99,7 @@ async def asyncssh_connect_execute_output(
         "exec_timeout": exec_timeout,               # 执行超时时间
         
     }
-    if utils.interrupted:
+    if asyncssh_utils.asyncssh_interrupted:
         result["result_category"] = "收到中断信号"
         result_queue.put(result)
         logger.warning(f"ip: {runner.get('ip')}，收到中断信号")
@@ -123,7 +124,7 @@ async def asyncssh_connect_execute_output(
             # 连接成功，记录连接状态
             result["connect_bool"] = True
 
-            if utils.interrupted:
+            if asyncssh_utils.asyncssh_interrupted:
                 result["result_category"] = "收到中断信号"
                 result_queue.put(result)
                 logger.warning(f"ip: {runner.get('ip')}，收到中断信号")
@@ -365,9 +366,7 @@ async def asyncssh_executor_manager(args, runners: List[Dict[str, str]], log_dir
         logger.info(f"远程命令执行完成，共执行 {len(final_results)} 个节点")
 
     except KeyboardInterrupt:
-        logger.warning(f"收到中断信号，正在清理资源...")
-        print(f"{config.COLOR_RED}收到中断信号，正在清理资源...{config.COLOR_RESET}")
-        return final_results
+        pass
 
     except Exception as e:
         logger.error(f"执行过程中出现异常，异常信息：{str(e)}")
@@ -385,7 +384,7 @@ async def asyncssh_executor_manager(args, runners: List[Dict[str, str]], log_dir
             logger.warning(f"输出线程未在超时时间内完成，已超时10秒")
             print(f"{config.COLOR_RED}[WARNING]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:asyncssh_executor_manager]{config.COLOR_RESET} 警告：消费者线程未在超时时间内完成，已超时10秒！")
 
-        if utils.interrupted:
+        if asyncssh_utils.asyncssh_interrupted:
             logger.info(f"中断信号已收到，已清理所有资源")
             print(f"{config.COLOR_RED}中断信号已收到，已清理所有资源{config.COLOR_RESET}")
 
@@ -393,6 +392,11 @@ async def asyncssh_executor_manager(args, runners: List[Dict[str, str]], log_dir
 
 def execute_asyncssh(args, nodesinfos, log_dir):
     # 将asyncio模块加载到确认执行后，优化main文件启动速度
+
+    # 注册全局中断信号处理器
+    signal.signal(signal.SIGINT, asyncssh_utils.handle_interrupt)
+    signal.signal(signal.SIGTERM, asyncssh_utils.handle_interrupt)
+    
     logger.info("开始执行asyncssh")
     final_results = asyncio.run(asyncssh_executor_manager(args, nodesinfos, log_dir))
     return final_results

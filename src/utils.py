@@ -5,7 +5,6 @@
 import os
 import re
 import sys
-import signal
 from datetime import datetime
 from posixpath import join as posix_join
 import time
@@ -352,25 +351,6 @@ def args_normalize_path(path):
         path += "/"
 
     return path
-
-# 全局中断标志
-interrupted = False 
-
-def handle_interrupt(signum, frame):
-    """全局中断信号处理器"""
-    global interrupted
-    interrupted = True
-    logger.warning("收到中断信号，正在停止任务...")
-    print(f"{config.COLOR_RED}收到中断信号，正在停止任务...{config.COLOR_RESET}")
-
-
-def register_interrupt_handler():
-    """注册中断信号处理器"""
-    global interrupted
-    if not interrupted:
-        signal.signal(signal.SIGINT, handle_interrupt)
-        signal.signal(signal.SIGTERM, handle_interrupt)
-
 
 
 # 测试函数执行耗时的装饰器

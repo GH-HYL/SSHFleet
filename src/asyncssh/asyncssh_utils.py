@@ -4,9 +4,10 @@
 # 系统或第三方模块
 import time
 from loguru import logger
+import signal
 
 # 自定义模块
-
+import src.config as config
 
 def add_env_sudo_to_commands(args):
     """
@@ -63,3 +64,20 @@ def add_env_sudo_to_commands(args):
         full_command = f"{env_prefix} {sudo_prefix} {full_script_content}"
 
     return full_command.strip(), interpreter
+
+
+
+# 全局中断标志
+asyncssh_interrupted = False 
+
+def handle_interrupt(signum, frame):
+    """全局中断信号处理器"""
+    global asyncssh_interrupted
+    if not asyncssh_interrupted:
+        asyncssh_interrupted = True
+        # 关键一步：立即屏蔽后续所有Ctrl+C
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        logger.warning("收到中断信号，正在停止任务...")
+        print(f"{config.COLOR_RED}收到中断信号，正在停止任务...{config.COLOR_RESET}")
+
+
