@@ -130,7 +130,7 @@ def create_dir(conn, dir, use_sudo):
             logger.info(f'创建目录成功 {dir}')
             return True
     except Exception as e:
-        logger.error(f'创建目录失败 {dir}：{str(e)}')
+        logger.error(f'创建目录失败 {dir}：{e}')
         raise Exception(f"创建目录失败")
         
 

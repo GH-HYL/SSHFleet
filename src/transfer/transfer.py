@@ -327,15 +327,24 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, A
 
     result["thread_start_time"] = datetime.now()
     
+    
+
     try:
         # 创建连接对象并使用with语句管理
         try:
             with transfer_utils.create_ssh_connection(node_info, args) as conn:
-                logger.debug(f"创建连接对象成功")
                 
-                # 连接已通过with语句自动打开
-                result["connect_bool"] = True
-                logger.info(f"建立连接成功")
+                info_progress.update(info_task, status='连接中')
+                try:
+                    conn.open()
+                    result["connect_bool"] = True
+                    logger.info(f"建立连接成功")
+                except Exception as e:
+                    logger.error(f"建立连接失败，异常信息：{e}")
+                    result["connect_bool"] = False
+                    result["exit_bool"] = False
+                    result["result_category"] = utils.error_classify(str(e))
+                    return result
 
                 info_progress.update(info_task, status='检查中')
                 # 检查远程操作系统
@@ -343,7 +352,7 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, A
                     transfer_check.check_unix_os(conn)
                     logger.debug(f"检查远程操作系统成功")
                 except Exception as e:
-                    logger.error(f"检查远程操作系统失败，非Unix系统，检查/bin和/usr目录是否存在，异常信息：{e}")
+                    logger.error(f"检查远程操作系统失败，非Unix系统，异常信息：{e}")
                     result["exit_bool"] = False
                     result["result_category"] = "非Unix系统"
                     return result
@@ -383,7 +392,6 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, A
         # 不再需要手动清理资源，with语句已处理
         result["thread_end_time"] = datetime.now()
         result["thread_cost_time"] = round((result["thread_end_time"] - result["thread_start_time"]).total_seconds(), 3)
-
         return result
 
 
@@ -564,9 +572,10 @@ def execute_transfer(args: Any, nodesinfos: List[Dict[str, Any]]) -> List[Dict[s
                     result.update({
                         "connect_bool": False if result["connect_bool"] is None else result["connect_bool"],
                         "exit_bool": False if result["exit_bool"] is None else result["exit_bool"],
-                        "result_category": "传输被用户Ctrl+C中断" if result["result_category"] is None else result["result_category"]
+                        "result_category": "传输被Ctrl+C中断" if result["result_category"] is None else result["result_category"]
                     })
                     results.append(result)
+                    node_progress.update(node_task, completed=len(nodesinfos))
                     continue
 
                 try:
@@ -594,7 +603,7 @@ def execute_transfer(args: Any, nodesinfos: List[Dict[str, Any]]) -> List[Dict[s
                     result.update({
                         "connect_bool": False if result["connect_bool"] is None else result["connect_bool"],
                         "exit_bool": False if result["exit_bool"] is None else result["exit_bool"],
-                        "result_category": "传输被用户Ctrl+C中断" if result["result_category"] is None else result["result_category"]
+                        "result_category": "传输被Ctrl+C中断" if result["result_category"] is None else f'{result["result_category"]}，传输被用户Ctrl+C中断'
                     })
 
                     results.append(result)
@@ -624,11 +633,11 @@ def execute_transfer(args: Any, nodesinfos: List[Dict[str, Any]]) -> List[Dict[s
             success_counts = exit_counts.get(True, 0)
             fail_counts = exit_counts.get(False, 0)    
             statistics_str = f'[bright_yellow]Success: [bright_black]{success_counts}[bright_yellow] Fail: [bright_black]{fail_counts}'
-            info_progress.update(info_task, ip=f'[bright_yellow]Current: [bright_black]{node_info["ip"]}', status='已完成', statistics=statistics_str)
+            info_progress.update(info_task, ip=f'[bright_yellow]Current: [bright_black]{node_info["ip"]}', status='已结束', statistics=statistics_str)
             logger.info(f"所有节点传输完成，更新进度条progress任务")
 
     except Exception as e:
-        error_msg = f"{type(e).__name__}: {str(e)}"
+        error_msg = f"{type(e).__name__}: {e}"
         logger.error(f"实时更新的控制台界面后出现异常，异常信息：{error_msg}")
         result.update({
             "connect_bool": False if result["connect_bool"] is None else result["connect_bool"],
