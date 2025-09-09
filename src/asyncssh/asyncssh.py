@@ -25,6 +25,8 @@
 
 # 系统或第三方模块
 import asyncio
+from unittest import result
+from logging import exception
 import asyncssh
 import threading
 import queue
@@ -116,12 +118,11 @@ async def asyncssh_connect_execute_output(
             known_hosts=None,
             connect_timeout=connect_timeout
         ) as conn:
-
-            logger.info(f"ip: {runner.get('ip')}，SSH连接成功，主机：{runner['ip']}，端口：{runner['port']}，用户名：{runner['user']}")
             # 连接成功，记录连接结果
             result["connect_str"] = "连接成功"
             # 连接成功，记录连接状态
             result["connect_bool"] = True
+            logger.info(f"ip: {runner.get('ip')}，SSH连接成功，主机：{runner['ip']}，端口：{runner['port']}，用户名：{runner['user']}")
 
             if asyncssh_utils.asyncssh_interrupted:
                 result["result_category"] = "收到中断信号"
@@ -137,11 +138,15 @@ async def asyncssh_connect_execute_output(
                     logger.info(f"ip: {runner.get('ip')}，python3 检查结果，退出状态码：{py_check.exit_status}，标准输出：{py_check.stdout.strip() if py_check.stdout else '无标准输出'}")
                     if py_check.exit_status != 0:
                         result["result_category"] = "未找到可用Python3"
+                        raise Exception("未找到可用Python3")
+
+                # ":" 是 shell 的空操作命令 过滤连接后输出的异常信息
+                await conn.run(":", check=False, timeout=1)
 
                 # 获取shell开始时间
                 date_command = "date +%s%N"
                 # 异步等待指向性，获取目标开始时间
-                date_result = await conn.run(date_command, timeout=3, check=False, stdout=asyncssh.PIPE, stderr=asyncssh.STDOUT)
+                date_result = await conn.run(date_command, timeout=3, check=False, stdout=asyncssh.PIPE, stderr=asyncssh.PIPE)
                 logger.info(f"ip: {runner.get('ip')}，date命令执行结果，退出状态码：{date_result.exit_status}，标准输出：{date_result.stdout.strip() if date_result.stdout else '无标准输出'}")
                 # 在值（已处理\n）不为空的情况下，而且标准输出不为空的情况下（如果是 None 使用.stdout会直接报错），才记录目标开始时间
                 shell_start_time_str_ns = date_result.stdout.strip() if date_result and date_result.stdout else "命令开始时间获取失败，请检查date命令返回结果"
@@ -154,7 +159,7 @@ async def asyncssh_connect_execute_output(
                 logger.info(f"ip: {runner.get('ip')}，命令执行结果，退出状态码：{command_result.exit_status}，标准输出：{command_result.stdout.strip() if command_result.stdout else '无标准输出'}")
 
                 # 获取shell结束时间
-                date_result = await conn.run(date_command, timeout=3, check=False, stdout=asyncssh.PIPE, stderr=asyncssh.STDOUT)
+                date_result = await conn.run(date_command, timeout=3, check=False, stdout=asyncssh.PIPE, stderr=asyncssh.PIPE)
                 logger.info(f"ip: {runner.get('ip')}，date命令执行结果，退出状态码：{date_result.exit_status}，标准输出：{date_result.stdout.strip() if date_result.stdout else '无标准输出'}")
                 shell_end_time_str_ns = date_result.stdout.strip() if date_result and date_result.stdout else "命令结束时间获取失败，请检查date命令返回结果"  
                 # 开始计算纳秒级的目标执行时间，转化成'%Y-%m-%d_%H:%M:%S'
@@ -182,17 +187,17 @@ async def asyncssh_connect_execute_output(
                 logger.info(f"ip: {runner.get('ip')}，运行结果分类，结果为：{result['result_category']}")
 
             except Exception as e:
-                logger.error(f"ip: {runner.get('ip')}，命令执行过程中发生异常，退出状态赋值-999，执行结果分类赋值为str(e)值：{str(e)}")
                 # 协程处理执行中的异常的错误分类
                 result["exit_status"] = -999
                 result["result_category"] = str(e)
+                logger.error(f"ip: {runner.get('ip')}，命令执行过程中发生异常，退出状态赋值-999，执行结果分类赋值为str(e)值：{str(e)}")
     
     except KeyboardInterrupt:
-        logger.warning(f"ip: {runner.get('ip')}，收到中断信号")
         result["connect_bool"] = False if not result["connect_bool"] else result["connect_bool"]
-        result["connect_str"] = str(e) if not result["connect_str"] else result["connect_str"]
+        result["connect_str"] = "收到中断信号" if not result["connect_str"] else result["connect_str"]
         result["exit_bool"] = False
         result["result_category"] = "收到中断信号" if not result["result_category"] else result["result_category"]
+        logger.warning(f"ip: {runner.get('ip')}，收到中断信号")
         raise KeyboardInterrupt
 
     except Exception as e:
@@ -201,7 +206,7 @@ async def asyncssh_connect_execute_output(
         result["connect_str"] = str(e) if not result["connect_str"] else result["connect_str"]
         result["exit_bool"] = False
         result["result_category"] = utils.error_classify(str(e)) if not result["result_category"] else result["result_category"]
-        logger.error(f"ip: {runner.get('ip')}，连接过程中发生异常，连接状态赋值False，连接结果赋值为str(e)值：{str(e)}，执行结果分类赋值为utils.error_classify(str(e))值：{utils.error_classify(str(e))}")
+        logger.error(f"ip: {runner.get('ip')}，连接过程中发生异常，连接状态赋值False，执行结果分类赋值为utils.error_classify(str(e))值：{utils.error_classify(str(e))}，连接结果赋值为str(e)值：{str(e)}")
 
     finally:
         # 记录执行结束时间和耗时
@@ -294,8 +299,7 @@ def output_processor(log_dir: str):
             logger.info(f"日志消息队列大小: {result_queue.qsize()}")
             try:
                 # 从队列中获取结果
-                result = result_queue.get(timeout=1)
-                
+                result = result_queue.get(timeout=3)
                 # 如果收到结束信号，退出循环
                 if result == "DONE":
                     break
