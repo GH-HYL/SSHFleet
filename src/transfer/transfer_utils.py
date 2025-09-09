@@ -4,11 +4,16 @@
 
 # 系统或第三方模块
 import os
+import signal
 from venv import logger
 from typing import Dict, Any
 
 # 自定义模块
+from src import config
 import src.utils as utils
+
+# 全局中断标志
+transfer_interrupted = False 
 
 
 def calculate_local_size(path: str) -> int:
@@ -57,20 +62,31 @@ def chmod_chown_remote_files(conn, dir, user):
 
 def create_dir(conn, dir, use_sudo):
     """
-    创建目录
+    功能：
+        创建目录
+    
+    参数：
+        conn: asyncssh连接对象
+        dir: 目录路径
+        use_sudo: 是否使用sudo权限
+    
+    返回：
+        bool: 创建目录是否成功
     """
 
     mkdir_command = f"mkdir -p {dir}"
     try:
         if use_sudo:
-            conn.sudo(mkdir_command, hide=True)
+            mkdir_result = conn.sudo(mkdir_command, hide=True)
         else:
-            conn.run(mkdir_command, hide=True)
-        logger.info(f'创建目录成功 {dir}')
+            mkdir_result = conn.run(mkdir_command, hide=True)
+        if mkdir_result.ok:
+            logger.info(f'创建目录成功 {dir}')
+            return True
     except Exception as e:
         logger.error(f'创建目录失败 {dir}：{str(e)}')
         raise Exception(f"创建目录失败")
-
+        
 
 
 def initialize_result_dict(node_info: Dict[str, Any], args: Any, upload: bool = False, download: bool = False) -> Dict[str, Any]:
@@ -109,7 +125,15 @@ def initialize_result_dict(node_info: Dict[str, Any], args: Any, upload: bool = 
     return result
 
 
-
+def handle_interrupt(signum, frame):
+    """全局中断信号处理器"""
+    global transfer_interrupted
+    if not transfer_interrupted:
+        transfer_interrupted = True
+        # 关键一步：立即屏蔽后续所有Ctrl+C
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        logger.warning("收到中断信号，正在停止任务...")
+        print(f"{config.COLOR_RED}收到中断信号，正在停止任务...{config.COLOR_RESET}")
 
 
 

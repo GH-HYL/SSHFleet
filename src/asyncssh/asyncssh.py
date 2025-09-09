@@ -400,6 +400,6 @@ def execute_asyncssh(args, nodesinfos, log_dir):
     signal.signal(signal.SIGINT, asyncssh_utils.handle_interrupt)
     signal.signal(signal.SIGTERM, asyncssh_utils.handle_interrupt)
     
-    logger.info("开始执行asyncssh")
+    logger.info(f"开始执行asyncssh，参数：{args}")
     final_results = asyncio.run(asyncssh_executor_manager(args, nodesinfos, log_dir))
     return final_results

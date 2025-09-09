@@ -3,7 +3,7 @@
 
 # 系统或第三方模块
 import os
-from unittest import result
+import signal
 from loguru import logger
 from collections import Counter
 from posixpath import join as posix_join
@@ -14,7 +14,6 @@ from rich.live import Live
 from rich.console import Console
 from rich.table import Table
 from rich.progress import Progress, BarColumn, TextColumn, TimeRemainingColumn, TimeElapsedColumn, TransferSpeedColumn, DownloadColumn, TaskID
-
 
 # 自定义模块
 import src.transfer.transfer_utils as transfer_utils
@@ -71,21 +70,27 @@ def create_ssh_connection(node_info: Dict[str, Any], args: Any) -> Connection:
     return conn
 
 
-def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, remote_path: str, transfer_progress: Progress, task_id: TaskID, use_sudo: bool = False) -> None:
+def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, remote_path: str, transfer_progress: Progress, task_id: TaskID, info_progress: Progress, info_task: TaskID, use_sudo: bool = False) -> None:
     """
-    使用SFTP上传文件的核心函数
-    Args:
+    功能：
+        使用SFTP上传文件的核心函数
+
+    参数：
         conn: 已建立的SSH连接
+        node_info: 节点信息字典，包含ip/port/user/password等
         local_path: 本地路径
         remote_path: 远程路径(必须是绝对路径的目录)
         transfer_progress: 进度条对象
         task_id: 进度条任务ID
-        result: 存储结果的字典
+        info_progress: 进度条对象
+        info_task: 进度条任务ID
         use_sudo: 是否使用sudo
+
+    返回：
+        None
     """
     # 初始化变量
     duplicate_items = []
-
     # 获取node_info['user'] 的家目录 的绝对地址
     try:
         home_dir = conn.run(f"echo ~{node_info['user']}", hide=True).stdout.strip()
@@ -94,6 +99,7 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
         logger.error(f'获取家目录失败：{e}')
         raise Exception(f"获取家目录失败")
 
+    chmod_chown_dir = f'{home_dir}/.sshexec_packages'
     all_bytes_completed = 0
     LARGE_FILE_THRESHOLD = 100 * 1024 * 1024  # 100MB
 
@@ -104,6 +110,7 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
         transfer_progress.update(task_id, completed=current_total)
 
     try:
+        info_progress.update(info_task, status='传输中')
         with conn.sftp() as sftp:
             logger.info(f'打开sftp成功')
             # 检查远程路径是否存在
@@ -195,7 +202,6 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
                         logger.info(f'创建目录成功：{remote_dir}')
 
                 # 上传前，统一修改临时目录的权限和所有者
-                chmod_chown_dir = f'{home_dir}/.sshexec_packages'
                 transfer_utils.chmod_chown_remote_files(conn, chmod_chown_dir, node_info["user"])
 
                 # 上传文件
@@ -345,18 +351,22 @@ def sftp_download(
         raise Exception(f"下载失败: {e}")
 
 
-def upload_file_or_dir(node_info: Dict[str, Any], args: Any, transfer_progress: Progress, task_id: TaskID, use_sudo: bool = False, total_size: int = 0) -> Dict[str, Any]:
+def upload_file_or_dir(node_info: Dict[str, Any], args: Any, transfer_progress: Progress, task_id: TaskID, info_progress: Progress, info_task: TaskID, use_sudo: bool = False, total_size: int = 0) -> Dict[str, Any]:
     """
-    上传文件或目录到远程节点
-    Args:
+    功能：
+        上传文件或目录到远程节点
+
+    参数：
         node_info: 节点信息字典
         args: 命令行参数
-        use_rsync: 是否使用rsync
         transfer_progress: 进度条对象
         task_id: 进度条任务ID
+        info_progress: 进度条对象
+        info_task: 进度条任务ID
         use_sudo: 是否使用sudo
         total_size: 本地文件总大小(字节)
-    Returns:
+
+    返回：
         包含传输结果的字典
     """
 
@@ -386,6 +396,7 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, transfer_progress: 
             result["result_category"] = utils.error_classify(str(e))
             return result
 
+        info_progress.update(info_task, status='检查中')
         # 检查远程操作系统
         try:
             transfer_check.check_unix_os(conn)
@@ -406,7 +417,7 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, transfer_progress: 
             return result
         
         try:
-            sftp_upload(conn, node_info, args.u, args.p, transfer_progress, task_id, use_sudo)
+            sftp_upload(conn, node_info, args.u, args.p, transfer_progress, task_id, info_progress, info_task, use_sudo)
             logger.info(f"单个节点的上传文件或目录任务成功完成")
         except Exception as e:
             logger.error(f"上传文件或目录失败，异常信息：{e}")
@@ -545,7 +556,12 @@ def execute_transfer(args: Any, nodesinfos: List[Dict[str, Any]]) -> List[Dict[s
     Returns:
         传输结果列表
     """
-    logger.info(f"开始传输文件，参数：{args}")
+
+    # 注册全局中断信号处理器
+    signal.signal(signal.SIGINT, transfer_utils.handle_interrupt)
+    signal.signal(signal.SIGTERM, transfer_utils.handle_interrupt)
+
+    logger.info(f"开始执行transfer，参数：{args}")
 
     # 初始化参数
     use_sudo = True if args.m == "sudo" else False
@@ -555,6 +571,7 @@ def execute_transfer(args: Any, nodesinfos: List[Dict[str, Any]]) -> List[Dict[s
     info_progress = Progress(
         TextColumn("       "),
         TextColumn("{task.fields[ip]}", justify="right"),
+        TextColumn("{task.fields[status]}", justify="right"),
         TextColumn("  {task.fields[statistics]}", justify="right"),
     )
     transfer_progress = Progress(
@@ -581,7 +598,7 @@ def execute_transfer(args: Any, nodesinfos: List[Dict[str, Any]]) -> List[Dict[s
     progress_table.add_row(node_progress)
 
     # 添加任务
-    info_task = info_progress.add_task("", ip="", statistics="")
+    info_task = info_progress.add_task("", ip="", status="", statistics="")
     transfer_task = transfer_progress.add_task("", total=0)
     node_task = node_progress.add_task("", total=len(nodesinfos))
     
@@ -593,23 +610,23 @@ def execute_transfer(args: Any, nodesinfos: List[Dict[str, Any]]) -> List[Dict[s
             logger.info(f"开始执行进度条progress任务")
             for i, node_info in enumerate(nodesinfos):
                 logger.info(f"开始处理节点：{node_info['ip']}，i值为：{i}")
-                try:
-                    # 成功/失败统计
-                    exit_counts = Counter(d.get('exit_bool') for d in results)
-                    success_counts = exit_counts.get(True, 0)
-                    fail_counts = exit_counts.get(False, 0)    
-                    statistics_str = f'[bright_yellow]Success: [bright_black]{success_counts}[bright_yellow] Fail: [bright_black]{fail_counts}'
+                # 成功/失败统计
+                exit_counts = Counter(d.get('exit_bool') for d in results)
+                success_counts = exit_counts.get(True, 0)
+                fail_counts = exit_counts.get(False, 0)    
+                statistics_str = f'[bright_yellow]Success: [bright_black]{success_counts}[bright_yellow] Fail: [bright_black]{fail_counts}'
 
-                    # 更新进度条描述
-                    info_progress.update(info_task, ip=f'[bright_yellow]Current: [bright_black]{node_info["ip"]}', statistics=statistics_str)
-                    node_progress.update(node_task, completed=i, total=len(nodesinfos))
-                    logger.debug(f"完成初始更新进度条progress任务")
+                # 更新进度条描述
+                info_progress.update(info_task, ip=f'[bright_yellow]Current: [bright_black]{node_info["ip"]}', status='准备中', statistics=statistics_str)
+                node_progress.update(node_task, completed=i, total=len(nodesinfos))
+                logger.debug(f"完成初始更新进度条progress任务")
                     
+                try:
                     # 执行传输
                     if hasattr(args, 'u') and args.u:
                         transfer_progress.update(transfer_task, completed=0, total=total_size)
                         logger.info(f"开始上传文件或目录")
-                        result = upload_file_or_dir(node_info, args, transfer_progress, transfer_task, use_sudo, total_size)
+                        result = upload_file_or_dir(node_info, args, transfer_progress, transfer_task, info_progress, info_task, use_sudo, total_size)
                     elif hasattr(args, 'd') and args.d:
                         logger.info(f"开始下载文件或目录")
                         result = download_file_or_dir(node_info, args, transfer_progress, transfer_task, use_sudo)
@@ -646,7 +663,7 @@ def execute_transfer(args: Any, nodesinfos: List[Dict[str, Any]]) -> List[Dict[s
             success_counts = exit_counts.get(True, 0)
             fail_counts = exit_counts.get(False, 0)    
             statistics_str = f'[bright_yellow]Success: [bright_black]{success_counts}[bright_yellow] Fail: [bright_black]{fail_counts}'
-            info_progress.update(info_task, ip=f'[bright_yellow]Current: [bright_black]{node_info["ip"]}', statistics=statistics_str)
+            info_progress.update(info_task, ip=f'[bright_yellow]Current: [bright_black]{node_info["ip"]}', status='已完成', statistics=statistics_str)
             logger.info(f"所有节点传输完成，更新进度条progress任务")
             
     except KeyboardInterrupt:
@@ -684,7 +701,7 @@ def execute_transfer(args: Any, nodesinfos: List[Dict[str, Any]]) -> List[Dict[s
         results.append(result)
         logger.error(f"实时更新的控制台界面后出现异常，更新结果字典列表完成")
     finally:
-        logger.info(f"execute_transfer结束，返回结果字典列表")
+        logger.info(f"execute_transfer传输任务结束，返回结果字典列表")
         return results
 
 

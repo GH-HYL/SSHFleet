@@ -3,8 +3,6 @@
 
 # 系统或第三方模块
 import os
-import subprocess
-from unittest import result
 from loguru import logger
 from fabric import Connection
 from typing import Dict, Any
@@ -20,7 +18,7 @@ def check_path_exists(conn: Connection, path: str, use_sudo: bool) -> bool:
         logger.info(f"路径存在，当前路径: {path}")
         return True
     except UnexpectedExit:
-        logger.error(f"路径不存在，当前路径: {path}")
+        logger.warning(f"路径不存在，当前路径: {path}")
         return False
 
 
@@ -103,23 +101,6 @@ def perform_pre_checks(conn: Connection, remote_path: str, total_size: int, use_
     logger.error(f"无法找到可写路径")
     raise Exception("无法找到可写路径")
 
-def check_remote_command(conn: Connection, use_sudo: bool = False) -> bool:
-    """
-    检查远程命令是否可用
-    Args:
-        conn: 已建立的连接
-        use_sudo: 是否使用sudo
-    Returns:
-        bool: 命令是否可用
-    """
-    try:
-        if use_sudo:
-            conn.sudo(f"rsync --version", hide=True)
-        else:
-            conn.run(f"rsync --version", hide=True)
-        return True
-    except UnexpectedExit:
-        return False
 
 def check_unix_os(conn: Connection) -> bool:
     """
@@ -140,11 +121,3 @@ def check_unix_os(conn: Connection) -> bool:
             return True
         except UnexpectedExit:
             return False
-
-def check_rsync_available() -> bool:
-    """检查本地系统是否有rsync工具"""
-    try:
-        subprocess.run(["rsync", "--version"], capture_output=True, check=True)
-        return True
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        return False
