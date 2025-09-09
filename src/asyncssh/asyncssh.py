@@ -8,6 +8,7 @@
 # │   └── ...
 # └── 输出线程 (消费者)
 
+
 # [Main Process]
 # │
 # ├── [Main Thread]
@@ -113,8 +114,6 @@ async def asyncssh_connect_execute_output(
             username=runner["user"],
             password=runner["password"],
             known_hosts=None,
-            connection_retries=2,  # 总尝试次数=1(首次)+2(重试)
-            retry_delay=1,         # 每次重试间隔(秒)   
             connect_timeout=connect_timeout
         ) as conn:
 
@@ -292,7 +291,7 @@ def output_processor(log_dir: str):
     # 打开输出文件
     with open(log_file, 'w', encoding='utf-8') as f:
         while True:
-            logger.info(f"队列大小: {result_queue.qsize()}")
+            logger.info(f"日志消息队列大小: {result_queue.qsize()}")
             try:
                 # 从队列中获取结果
                 result = result_queue.get(timeout=1)
