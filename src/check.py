@@ -71,10 +71,11 @@ def check_arguments(args):
 
     # 检查 -d 参数
     if args.d:
-        if not args.p:
-            utils.print_error_informantion_and_exit("check_arguments", f" -d 参数必须搭配 -p 参数使用")
-        if not args.d.startswith('/'):
-            utils.print_error_informantion_and_exit("check_arguments", f" -d 参数必须是远程绝对路径，当前值：{args.d}")
+        # if not args.p:
+        #     utils.print_error_informantion_and_exit("check_arguments", f" -d 参数必须搭配 -p 参数使用")
+        # if not args.d.startswith('/'):
+        #     utils.print_error_informantion_and_exit("check_arguments", f" -d 参数必须是远程绝对路径，当前值：{args.d}")
+        utils.print_error_informantion_and_exit("check_arguments", f" -d 参数目前不可用，请等待代码更新")
 
     # 检查 -e 参数
     if args.e:

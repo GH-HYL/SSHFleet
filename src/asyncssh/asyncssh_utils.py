@@ -77,7 +77,7 @@ def handle_interrupt(signum, frame):
         asyncssh_interrupted = True
         # 关键一步：立即屏蔽后续所有Ctrl+C
         signal.signal(signal.SIGINT, signal.SIG_IGN)
-        logger.warning("收到中断信号，正在停止任务...")
+        logger.info("收到中断信号，正在停止任务...")
         print(f"{config.COLOR_RED}收到中断信号，正在停止任务...{config.COLOR_RESET}")
 
 

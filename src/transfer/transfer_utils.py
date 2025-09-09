@@ -7,7 +7,7 @@ import os
 import signal
 from venv import logger
 from typing import Dict, Any
-
+from fabric import Connection, Config
 # 自定义模块
 from src import config
 import src.utils as utils
@@ -15,6 +15,52 @@ import src.utils as utils
 # 全局中断标志
 transfer_interrupted = False 
 
+
+def create_ssh_connection(node_info: Dict[str, Any], args: Any) -> Connection:
+    """
+    创建SSH连接对象
+    Args:
+        node_info: 节点信息字典，包含ip/port/user/password等
+        args: 命令行参数对象
+    Returns:
+        fabric.Connection对象
+    """
+    # connect_ssh_config = Config(overrides={'sudo': {}})  # 不提供密码参数
+
+    # 使用目标节点的密码进行sudo交互密码验证，虽然不是最优解，但在目标节点密码已知的情况下，是一个简单的解决方案
+    # 注意：如果目标节点密码为空，或者目标节点密码与当前用户密码不同，那么使用该方法可能失败（sudo不需要密码验证，可无视）
+    # 重要这行是为了在sudo不需要密码的情况下，也能使用conn.sudo来执行命令，可以使代码清晰，且兼顾上面的情况
+    connect_ssh_config = Config(overrides={'sudo': {'password': node_info.get("password")}})
+
+    if args.k:
+        # 秘钥连接
+        conn = Connection(
+            host=node_info["ip"],
+            port=node_info["port"],
+            user=node_info["user"],
+            connect_timeout=getattr(args, 'conntime', 10),  # 默认连接超时10秒
+            connect_kwargs={
+                "key_filename": args.k,  # 最常用：直接指定密钥文件路径
+                "look_for_keys": True,   # 备用：自动查找本地密钥
+                "timeout": 10,  # 默认执行超时10秒
+            },
+            config=connect_ssh_config,
+        )
+
+    else:
+        # 密码连接
+        conn = Connection(
+            host=node_info["ip"],
+            port=node_info["port"],
+            user=node_info["user"],
+            connect_timeout=getattr(args, 'conntime', 10),  # 默认连接超时10秒
+            connect_kwargs={
+                "password": node_info["password"],
+            },
+            config=connect_ssh_config,
+        )
+
+    return conn
 
 def calculate_local_size(path: str) -> int:
     """
@@ -132,10 +178,7 @@ def handle_interrupt(signum, frame):
         transfer_interrupted = True
         # 关键一步：立即屏蔽后续所有Ctrl+C
         signal.signal(signal.SIGINT, signal.SIG_IGN)
-        logger.warning("收到中断信号，正在停止任务...")
+        logger.info("收到中断信号...")
         print(f"{config.COLOR_RED}收到中断信号，正在停止任务...{config.COLOR_RESET}")
-
-
-
 
 
