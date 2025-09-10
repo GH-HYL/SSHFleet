@@ -5,6 +5,7 @@
 ERROR_CATEGORIES = {
     "网络不可达": ["no route to host", "network is unreachable", "host is unreachable", "network unreachable", "目标主机不可达", "无法访问目标主机", "无路由到主机"],
     "端口不可达": ["unable to connect to port", "端口不可达"],
+    "密码过期": ["password expired","change your password now","密码过期"],
     "连接超时": ["timeout", "timed out", "time out", "连接超时", "connect timeout", "connection timeout", "timed out waiting"],
     "连接中断": ["connection lost", "connection closed", "disconnected", "broken pipe", "socket closed", "连接中断", "连接已断开", "管道破裂"],
     "拒绝网络连接": ["connection refused", "connection reset", "refused", "connect refused", "拒绝连接", "连接被拒绝", "拒绝网络连接", "conn refused", "reset by peer"],
@@ -75,6 +76,5 @@ DANGEROUS_PATTERNS = [
     {'name': '修改内存限制', 'example': 'ulimit -v unlimited', 'regex': r'^\bulimit\s+-v\s+unlimited\b', 'risk_level': 'low'},
     {'name': '运行级别切换', 'example': 'init 3', 'regex': r'^\b(?:init|telinit)\s+[1-5]\b', 'risk_level': 'low'},
     {'name': '普通服务重启', 'example': 'systemctl restart nginx', 'regex': r'^\bsystemctl\s+restart\s+\w+\b', 'risk_level': 'low'},
-    {'name': '文件复制移动', 'example': 'cp file1 file2', 'regex': r'^\b(?:cp|mv|scp|rsync)\b', 'risk_level': 'low'},
 ]
 

@@ -116,17 +116,19 @@ async def asyncssh_connect_execute_output(
                         result["result_category"] = "未找到可用Python3"
                         raise Exception("未找到可用Python3")
 
-                # ":" 是 shell 的空操作命令 用于收集连接后输出的欢迎信息和异常信息
-                hallo_result = await conn.run(":", check=False, timeout=3, stdout=asyncssh.PIPE, stderr=asyncssh.STDOUT)
-                logger.info(f"{runner.get('ip')}：欢迎信息输出：{hallo_result.stdout.strip() if hallo_result.stdout else '无欢迎信息输出'}")
+                # # ":" 是 shell 的空操作命令 用于收集连接后输出的欢迎信息和异常信息
+                # hallo_result = await conn.run(":", check=False, timeout=3, stdout=asyncssh.PIPE, stderr=asyncssh.STDOUT)
+                # logger.info(f"{runner.get('ip')}：欢迎信息输出：{hallo_result.stdout.strip() if hallo_result.stdout else '无欢迎信息输出'}")
 
                 # 获取shell开始时间
-                date_command = "date +%s%N"
+                date_command = "date +%s%N 2>/dev/null"
                 # 异步等待指向性，获取目标开始时间
                 date_result = await conn.run(date_command, timeout=3, check=False, stdout=asyncssh.PIPE, stderr=asyncssh.PIPE)
                 logger.info(f"{runner.get('ip')}：date命令执行结果，退出状态码：{date_result.exit_status}，标准输出：{date_result.stdout.strip() if date_result.stdout else '无标准输出'}")
+
+
                 # 在值（已处理\n）不为空的情况下，而且标准输出不为空的情况下（如果是 None 使用.stdout会直接报错），才记录目标开始时间
-                shell_start_time_str_ns = date_result.stdout.strip() if date_result and date_result.stdout else "命令开始时间获取失败，请检查date命令返回结果"
+                shell_start_time_str_ns = date_result.stdout.strip().split("\n")[-1] if date_result and date_result.stdout else "命令开始时间获取失败，请检查date命令返回结果"
                 # 开始计算纳秒级的目标执行时间，转化成'%Y-%m-%d_%H:%M:%S'
                 result["shell_start_time"] = datetime.fromtimestamp(int(shell_start_time_str_ns) / 1_000_000_000).strftime('%Y-%m-%d_%H:%M:%S.%f')[:-3]
                 logger.info(f"{runner.get('ip')}：date命令获取到的shell开始时间（纳秒级）：{shell_start_time_str_ns}，转换为时间：{result['shell_start_time']}")
@@ -165,7 +167,7 @@ async def asyncssh_connect_execute_output(
             except Exception as e:
                 # 协程处理执行中的异常的错误分类
                 result["exit_status"] = -999
-                result["result_category"] = str(e)
+                result["result_category"] = "命令执行过程中发生异常"
                 logger.error(f"{runner.get('ip')}：命令执行过程中发生异常，退出状态赋值-999，执行结果分类赋值为str(e)值：{str(e)}")
     
     except KeyboardInterrupt:
