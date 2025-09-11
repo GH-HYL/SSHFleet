@@ -128,7 +128,7 @@ async def asyncssh_connect_execute_output(
 
 
                 # 在值（已处理\n）不为空的情况下，而且标准输出不为空的情况下（如果是 None 使用.stdout会直接报错），才记录目标开始时间
-                shell_start_time_str_ns = date_result.stdout.strip().split("\n")[-1] if date_result and date_result.stdout else "命令开始时间获取失败，请检查date命令返回结果"
+                shell_start_time_str_ns = date_result.stdout.strip() if date_result and date_result.stdout else "命令开始时间获取失败，请检查date命令返回结果"
                 # 开始计算纳秒级的目标执行时间，转化成'%Y-%m-%d_%H:%M:%S'
                 result["shell_start_time"] = datetime.fromtimestamp(int(shell_start_time_str_ns) / 1_000_000_000).strftime('%Y-%m-%d_%H:%M:%S.%f')[:-3]
                 logger.info(f"{runner.get('ip')}：date命令获取到的shell开始时间（纳秒级）：{shell_start_time_str_ns}，转换为时间：{result['shell_start_time']}")
