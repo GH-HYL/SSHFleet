@@ -113,11 +113,13 @@ def check_unix_os(conn: Connection) -> bool:
     try:
         # 首选检查 uname
         conn.run("uname -s", hide=True)
+        logger.info("通过 uname 检查确认 Unix-like 操作系统")
         return True
     except UnexpectedExit:
         try:
             # 备用检查根目录结构
             conn.run("test -d /bin && test -d /usr", hide=True)
+            logger.info("通过根目录结构检查确认 Unix-like 操作系统")
             return True
         except UnexpectedExit:
             return False
