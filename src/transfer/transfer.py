@@ -330,18 +330,6 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, A
     try:
         # 创建连接对象并使用with语句管理
         with transfer_utils.create_ssh_connection(node_info, args) as conn:
-            
-            # info_progress.update(info_task, status='连接中')
-            # try:
-            #     conn.open()
-            #     result["connect_bool"] = True
-            #     logger.info(f"建立连接成功")
-            # except Exception as e:
-            #     logger.error(f"建立连接失败，异常信息：{e}")
-            #     result["connect_bool"] = False
-            #     result["exit_bool"] = False
-            #     result["result_category"] = utils.error_classify(str(e))
-            #     return result
 
             try:
                 conn_result = conn.run(":", hide=True)
@@ -355,6 +343,7 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, A
                 return result
 
             info_progress.update(info_task, status='检查中')
+
             # 检查远程操作系统
             try:
                 transfer_check.check_unix_os(conn)
@@ -391,6 +380,7 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, A
 
     except Exception as e:
         logger.error(f"上传文件或目录失败，出现未识别的异常信息：{e}")
+        result["result_category"] = "出现未识别异常" if not result["result_category"] else result["result_category"]
             
     finally:
         # 不再需要手动清理资源，with语句已处理
