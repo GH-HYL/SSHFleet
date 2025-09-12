@@ -179,12 +179,15 @@ async def asyncssh_connect_execute_output(
         raise KeyboardInterrupt
 
     except Exception as e:
+        logger.debug(f"\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
+        if type(e) == TimeoutError:
+            e = "连接超时"
         # 协程处理连接中的异常的错误分类
+        logger.error(f"{runner.get('ip')}：连接过程中发生异常，连接状态赋值False，执行结果分类赋值为utils.error_classify(str(e))值：{utils.error_classify(str(e))}，连接结果赋值为str(e)值")
         result["connect_bool"] = False if not result["connect_bool"] else result["connect_bool"]
         result["connect_str"] = str(e) if not result["connect_str"] else result["connect_str"]
         result["exit_bool"] = False
         result["result_category"] = utils.error_classify(str(e)) if not result["result_category"] else result["result_category"]
-        logger.error(f"{runner.get('ip')}：连接过程中发生异常，连接状态赋值False，执行结果分类赋值为utils.error_classify(str(e))值：{utils.error_classify(str(e))}，连接结果赋值为str(e)值：{str(e)}")
 
     finally:
         # 记录执行结束时间和耗时
