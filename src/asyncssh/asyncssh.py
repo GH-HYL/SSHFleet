@@ -62,8 +62,6 @@ async def asyncssh_connect_execute(
 
         "thread_start_time": thread_start_time,     # 线程开始时间 
         "thread_end_time": None,                    # 线程结束时间
-        "shell_start_time": None,                   # shell开始时间
-        "shell_end_time": None,                     # shell结束时间
         "thread_cost_time": 0.0,                    # 执行耗时
         "shell_cost_time": None,                    # shell执行耗时
         
@@ -116,26 +114,13 @@ async def asyncssh_connect_execute(
                         result["result_category"] = "未找到可用Python3"
                         raise Exception("未找到可用Python3")
 
-                # # ":" 是 shell 的空操作命令 用于收集连接后输出的欢迎信息和异常信息
-                # hallo_result = await conn.run(":", check=False, timeout=3, stdout=asyncssh.PIPE, stderr=asyncssh.STDOUT)
-                # logger.info(f"{runner.get('ip')}：欢迎信息输出：{hallo_result.stdout.strip() if hallo_result.stdout else '无欢迎信息输出'}")
-
-                # 获取shell开始时间
-                date_command = "date +%s%N 2>/dev/null"
-                # 异步等待指向性，获取目标开始时间
-                date_result = await conn.run(date_command, timeout=3, check=False, stdout=asyncssh.PIPE, stderr=asyncssh.PIPE)
-                logger.info(f"{runner.get('ip')}：date命令执行结果，退出状态码：{date_result.exit_status}，标准输出：{date_result.stdout.strip() if date_result.stdout else '无标准输出'}")
-
-
-                # 在值（已处理\n）不为空的情况下，而且标准输出不为空的情况下（如果是 None 使用.stdout会直接报错），才记录目标开始时间
-                shell_start_time_str_ns = date_result.stdout.strip() if date_result and date_result.stdout else "命令开始时间获取失败，请检查date命令返回结果"
-                # 开始计算纳秒级的目标执行时间，转化成'%Y-%m-%d_%H:%M:%S'
-                result["shell_start_time"] = datetime.fromtimestamp(int(shell_start_time_str_ns) / 1_000_000_000).strftime('%Y-%m-%d_%H:%M:%S.%f')[:-3]
-                logger.info(f"{runner.get('ip')}：date命令获取到的shell开始时间（纳秒级）：{shell_start_time_str_ns}，转换为时间：{result['shell_start_time']}")
-
                 # 执行命令
                 command_result = await conn.run(full_command, timeout=exec_timeout, check=False, stdout=asyncssh.PIPE, stderr=asyncssh.STDOUT)
                 logger.info(f"{runner.get('ip')}：命令执行结果，退出状态码：{command_result.exit_status}，标准输出：{command_result.stdout.strip() if command_result.stdout else '无标准输出'}")
+                command_stdout = command_result.stdout.strip() if command_result.stdout else ""
+                command_cost_time = command_stdout.splitlines()[-1]
+                result["shell_cost_time"] = int(command_cost_time.split("：")[-1] if command_cost_time else "")
+                
                 # 记录执行结果
                 result["stdout"] = command_result.stdout.strip() if command_result.stdout else ""
                 result["exit_status"] = command_result.exit_status
@@ -146,23 +131,6 @@ async def asyncssh_connect_execute(
                 else:
                     result["result_category"] = f'返回值：{result["exit_status"]}'
                 logger.info(f"{runner.get('ip')}：运行结果分类，结果为：{result['result_category']}")
-
-                # 获取shell结束时间
-                date_result = await conn.run(date_command, timeout=3, check=False, stdout=asyncssh.PIPE, stderr=asyncssh.PIPE)
-                logger.info(f"{runner.get('ip')}：date命令执行结果，退出状态码：{date_result.exit_status}，标准输出：{date_result.stdout.strip() if date_result.stdout else '无标准输出'}")
-                shell_end_time_str_ns = date_result.stdout.strip() if date_result and date_result.stdout else "命令结束时间获取失败，请检查date命令返回结果"  
-                # 开始计算纳秒级的目标执行时间，转化成'%Y-%m-%d_%H:%M:%S'
-                result["shell_end_time"] = datetime.fromtimestamp(int(shell_end_time_str_ns) / 1_000_000_000).strftime('%Y-%m-%d_%H:%M:%S.%f')[:-3]
-                logger.info(f"{runner.get('ip')}：date命令获取到的shell结束时间（纳秒级）：{shell_end_time_str_ns}，转换为时间：{result['shell_end_time']}")
-
-                # 开始计算纳秒级的目标执行时间
-                shell_cost_time_ns = int(shell_end_time_str_ns) - int(shell_start_time_str_ns)
-                # 转换为秒级
-                shell_cost_time = shell_cost_time_ns / 1_000_000_000
-                # 记录目标执行时间 单位：秒 保留小数点后3位，并转为字符串
-                result["shell_cost_time"] = f"{round(shell_cost_time, 3)}"
-                logger.info(f"{runner.get('ip')}：shell执行耗时（秒）：{result['shell_cost_time']}")
-
                 
             except Exception as e:
                 # 协程处理执行中的异常的错误分类
@@ -233,10 +201,9 @@ async def create_asyncio_task(
         List[Dict[str, Optional[str]]]: 所有节点的执行结果列表
     """
 
-    # 使用信号量控制并发
+    # 使用信号量控制任务并发数
     semaphore = asyncio.Semaphore(max_concurrency)
 
-    
     async def _run_with_semaphore(runner):
         # 尝试获取信号量：成功获取（计数器>0）：立即执行execute_remote_command失败获取（计数器=0）：挂起当前协程，进入等待队列
         async with semaphore:

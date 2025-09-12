@@ -48,7 +48,7 @@ def add_env_sudo_to_commands(args):
         logger.info(f"safe_command: {safe_command}")
         
         # 组合完整命令
-        full_command = f"{env_prefix} {sudo_prefix} bash -c {safe_command}"
+        full_command = f"TIMEFORMAT='执行耗时：%R'; {env_prefix} ; {sudo_prefix} time bash -c {safe_command}"
 
     else:
         logger.info(f"args.s: {args.s}")
