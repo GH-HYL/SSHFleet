@@ -110,16 +110,18 @@ def check_unix_os(conn: Connection) -> bool:
     Returns:
         bool: 是否为Unix-like操作系统
     """
+    # 首选检查 uname
     try:
-        # 首选检查 uname
-        conn.run("uname -s", hide=True)
-        logger.info("通过 uname 检查确认 Unix-like 操作系统")
-        return True
-    except UnexpectedExit:
-        try:
-            # 备用检查根目录结构
-            conn.run("test -d /bin && test -d /usr", hide=True)
-            logger.info("通过根目录结构检查确认 Unix-like 操作系统")
+        os_result = conn.run("uname -s", hide=True)
+        os_result_str = os_result.stdout.strip().lower() if os_result.stdout else ""
+        logger.info(f"uname -s 返回信息：{os_result_str}")
+        if 'linux' in os_result_str or 'bsd' in os_result_str:
+            logger.info("Unix操作系统检查通过")
             return True
-        except UnexpectedExit:
-            return False
+        else:
+            logger.warning("Unix操作系统检查未通过，停止本次传输任务")
+            raise Exception("非Unix系统")
+    except UnexpectedExit as e:
+        logger.info(f"uname -s 返回信息：{e}")
+        logger.error("uname -s 命令执行异常")
+        raise Exception(str(e))

@@ -84,7 +84,6 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
                     logger.info(f'获取remote_path远程路径下所有文件成功')
                     remote_files = set(ls_result.stdout.strip().split('\n')) if ls_result.ok else set()
                     logger.info(f'获取remote_path远程路径下所有文件成功，共{len(remote_files)}个文件')
-                    logger.debug(f'文件名：{remote_files}')
 
                 except Exception as e:
                     logger.error(f'获取remote_path远程路径下所有文件失败：{e}')
@@ -305,7 +304,6 @@ def sftp_download(
         raise Exception(f"下载失败: {e}")
 
 
-
 def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, Any], transfer_progress: Progress, task_id: TaskID, info_progress: Progress, info_task: TaskID, use_sudo: bool = False, total_size: int = 0) -> Dict[str, Any]:
     """
     功能：
@@ -326,71 +324,78 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, A
         包含传输结果的字典
     """
 
-    # 结果字典初始化
-
     result["thread_start_time"] = datetime.now()
     
+    
     try:
-        # 创建连接对象
-        try:
-            conn = transfer_utils.create_ssh_connection(node_info, args)
-            logger.debug(f"创建连接对象成功")
-        except Exception as e:
-            logger.error(f"创建连接对象失败，异常信息：{e}")
-            utils.print_error_informantion_and_exit('create_ssh_connection',f'创建连接对象失败：{e}')
-        
-        # 建立连接
-        try:
-            conn.open()
-            result["connect_bool"] = True
-            logger.info(f"建立连接成功")
-        except Exception as e:
-            logger.error(f"建立连接失败，异常信息：{e}")
-            result["connect_bool"] = False
-            result["exit_bool"] = False
-            result["result_category"] = utils.error_classify(str(e))
-            return result
+        # 创建连接对象并使用with语句管理
+        with transfer_utils.create_ssh_connection(node_info, args) as conn:
+            
+            # info_progress.update(info_task, status='连接中')
+            # try:
+            #     conn.open()
+            #     result["connect_bool"] = True
+            #     logger.info(f"建立连接成功")
+            # except Exception as e:
+            #     logger.error(f"建立连接失败，异常信息：{e}")
+            #     result["connect_bool"] = False
+            #     result["exit_bool"] = False
+            #     result["result_category"] = utils.error_classify(str(e))
+            #     return result
 
-        info_progress.update(info_task, status='检查中')
-        # 检查远程操作系统
-        try:
-            transfer_check.check_unix_os(conn)
-            logger.debug(f"检查远程操作系统成功")
-        except Exception as e:
-            logger.error(f"检查远程操作系统失败，非Unix系统，检查/bin和/usr目录是否存在，异常信息：{e}")
-            result["exit_bool"] = False
-            result["result_category"] = "非Unix系统"
-            return result
-        
-        # 预检查执行
-        try:
-            transfer_check.perform_pre_checks(conn, args.p, total_size, use_sudo, result)
-            logger.info(f"预检查执行成功")
-        except Exception as e:
-            result["exit_bool"] = False
-            result["result_category"] = str(e)
-            return result
-        
-        try:
-            sftp_upload(conn, node_info, args.u, args.p, transfer_progress, task_id, info_progress, info_task, use_sudo)
-            logger.info(f"单个节点的上传文件或目录任务成功完成")
-        except Exception as e:
-            logger.error(f"上传文件或目录失败，异常信息：{e}")
-            result["exit_bool"] = False
-            result["result_category"] = str(e)
-            return result
-        
-        # 传输后空间检查
-        result["disk_free2"] = transfer_check.check_disk_space(conn, args.p, total_size, use_sudo)
-        logger.info(f"上传后可用磁盘空间: {result['disk_free2']} KB")
-        result["exit_bool"] = True
-        result["result_category"] = "传输成功"
-        
+            try:
+                conn_result = conn.run(":", hide=True)
+                logger.info(f"建立连接成功")
+                logger.info(f"检查连接返回信息：{conn_result}")
+            except Exception as e:
+                logger.error(f"建立连接失败，异常信息：{e}")
+                result["connect_bool"] = False
+                result["exit_bool"] = False
+                result["result_category"] = utils.error_classify(str(e))
+                return result
+
+            info_progress.update(info_task, status='检查中')
+            # 检查远程操作系统
+            try:
+                transfer_check.check_unix_os(conn)
+            except Exception as e:
+                logger.error(f"检查远程操作系统异常，异常信息：{e}")
+                result["exit_bool"] = False
+                result["result_category"] = str(e)
+                return result
+            
+            # 预检查执行
+            try:
+                transfer_check.perform_pre_checks(conn, args.p, total_size, use_sudo, result)
+                logger.info(f"预检查执行成功")
+            except Exception as e:
+                result["exit_bool"] = False
+                result["result_category"] = str(e)
+                return result
+            
+            # 开始上传
+            try:
+                sftp_upload(conn, node_info, args.u, args.p, transfer_progress, task_id, info_progress, info_task, use_sudo)
+                logger.info(f"单个节点的上传文件或目录任务成功完成")
+            except Exception as e:
+                logger.error(f"上传文件或目录失败，异常信息：{e}")
+                result["exit_bool"] = False
+                result["result_category"] = str(e)
+                return result
+            
+            # 传输后空间检查
+            result["disk_free2"] = transfer_check.check_disk_space(conn, args.p, total_size, use_sudo)
+            logger.info(f"上传后可用磁盘空间: {result['disk_free2']} KB")
+            result["exit_bool"] = True
+            result["result_category"] = "传输成功"
+
+    except Exception as e:
+        logger.error(f"上传文件或目录失败，出现未识别的异常信息：{e}")
+            
     finally:
-        transfer_utils.cleanup_resources(conn)
+        # 不再需要手动清理资源，with语句已处理
         result["thread_end_time"] = datetime.now()
         result["thread_cost_time"] = round((result["thread_end_time"] - result["thread_start_time"]).total_seconds(), 3)
-
         return result
 
 def download_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, Any], transfer_progress: Progress, task_id: TaskID, use_sudo: bool = False) -> Dict[str, Any]:
