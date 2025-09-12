@@ -21,7 +21,7 @@ import src.asyncssh.asyncssh_utils as asyncssh_utils
 # 全局结果队列，用于生产者-消费者模式
 result_queue = queue.Queue()
 
-async def asyncssh_connect_execute_output(
+async def asyncssh_connect_execute(
     runner: Dict[str, str], 
     command: str, 
     full_command: str,
@@ -180,10 +180,11 @@ async def asyncssh_connect_execute_output(
 
     except Exception as e:
         logger.debug(f"\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
-        if type(e) == TimeoutError:
+        # if type(e) == TimeoutError:
+        if "timeouterror" in str(type(e)).lower():
             e = "连接超时"
         # 协程处理连接中的异常的错误分类
-        logger.error(f"{runner.get('ip')}：连接过程中发生异常，连接状态赋值False，执行结果分类赋值为utils.error_classify(str(e))值：{utils.error_classify(str(e))}，连接结果赋值为str(e)值")
+        logger.error(f"{runner.get('ip')}：连接过程中发生异常")
         result["connect_bool"] = False if not result["connect_bool"] else result["connect_bool"]
         result["connect_str"] = str(e) if not result["connect_str"] else result["connect_str"]
         result["exit_bool"] = False
@@ -240,7 +241,7 @@ async def create_asyncio_task(
         # 尝试获取信号量：成功获取（计数器>0）：立即执行execute_remote_command失败获取（计数器=0）：挂起当前协程，进入等待队列
         async with semaphore:
             # 执行远程命令
-            return await asyncssh_connect_execute_output(
+            return await asyncssh_connect_execute(
                 runner, command, full_command, connect_timeout, exec_timeout, interpreter, env, use_sudo
             )
     
@@ -323,7 +324,7 @@ async def asyncssh_executor_manager(args, runners: List[Dict[str, str]], log_dir
     # 确定要执行的命令
     full_command, interpreter = asyncssh_utils.add_env_sudo_to_commands(args)
     logger.info(f"full_command: {full_command}")
-    logger.info(f"interpreter: {interpreter}")
+    logger.info(f"interpreter 脚本解释器: {interpreter}")
                     
     # 1. 启动输出线程（非守护线程）
     output_thread = threading.Thread(target=output_processor, args=(log_dir,))

@@ -49,7 +49,6 @@ def add_env_sudo_to_commands(args):
         
         # 组合完整命令
         full_command = f"{env_prefix} {sudo_prefix} bash -c {safe_command}"
-        logger.info(f"full_command: {full_command}")
 
     else:
         logger.info(f"args.s: {args.s}")
