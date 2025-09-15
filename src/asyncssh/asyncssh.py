@@ -110,14 +110,14 @@ async def asyncssh_connect_execute(
                 if interpreter and interpreter == "python":
                     # 检查python环境
                     py_check = await conn.run("command -v python3", check=False)
-                    logger.info(f"{runner.get('ip')}：python3 检查结果，退出状态码：{py_check.exit_status}，标准输出：{py_check.stdout.strip() if py_check.stdout else '无标准输出'}")
+                    logger.info(f"{runner.get('ip')}：python3 检查结果，退出状态码：{py_check.exit_status}，标准输出：\n{py_check.stdout.strip() if py_check.stdout else '无标准输出'}")
                     if py_check.exit_status != 0:
                         result["result_category"] = "未找到可用Python3"
                         raise Exception("未找到可用Python3")
 
                 # 执行命令
                 command_result = await conn.run(full_command, timeout=exec_timeout, check=False, stdout=asyncssh.PIPE, stderr=asyncssh.STDOUT)
-                logger.info(f"{runner.get('ip')}：命令执行结果，退出状态码：{command_result.exit_status}，标准输出：{command_result.stdout.strip() if command_result.stdout else '无标准输出'}")
+                logger.info(f"{runner.get('ip')}：命令执行结果，退出状态码：{command_result.exit_status}，标准输出：\n{command_result.stdout.strip() if command_result.stdout else '无标准输出'}")
 
                 # 处理标准输出
                 command_stdout = command_result.stdout
@@ -148,8 +148,10 @@ async def asyncssh_connect_execute(
                 else:
                     clean_stdout = ""
 
-                # 处理移除clean_stdout中的颜色转义内容
-                clean_stdout = re.sub(r'\x1b\[[0-9;]*[a-zA-Z]', '', clean_stdout)
+                # 处理移除clean_stdout中的颜色转义内容 例如：^[[0;33;40m3.09^[[0m 等
+                # clean_stdout = re.sub(r'\x1b\[[0-9;]*[a-zA-Z]', '', clean_stdout)
+                clean_stdout = re.compile(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])').sub('', clean_stdout)
+
 
                 # 记录执行结果
                 try:
@@ -171,26 +173,25 @@ async def asyncssh_connect_execute(
                 logger.info(f"{runner.get('ip')}：运行结果分类，结果为：{result['result_category']}")
                 
             except Exception as e:
+                logger.error(f"{runner.get('ip')}：命令执行过程中发生异常，退出状态赋值-999，执行结果分类赋值为str(e)值：{str(e)}")
                 # 协程处理执行中的异常的错误分类
                 result["exit_status"] = -999
                 result["result_category"] = "命令执行过程中发生异常"
-                logger.error(f"{runner.get('ip')}：命令执行过程中发生异常，退出状态赋值-999，执行结果分类赋值为str(e)值：{str(e)}")
     
     except KeyboardInterrupt:
+        logger.warning(f"{runner.get('ip')}：收到中断信号")
         result["connect_bool"] = False if not result["connect_bool"] else result["connect_bool"]
         result["connect_str"] = "收到中断信号" if not result["connect_str"] else result["connect_str"]
         result["exit_bool"] = False
         result["result_category"] = "收到中断信号" if not result["result_category"] else f'{result["result_category"]}，收到中断信号'
-        logger.warning(f"{runner.get('ip')}：收到中断信号")
         raise KeyboardInterrupt
 
     except Exception as e:
-        logger.debug(f"\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
+        logger.error(f"{runner.get('ip')}：连接过程中发生异常\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         # if type(e) == TimeoutError:
         if "timeouterror" in str(type(e)).lower():
             e = "连接超时"
         # 协程处理连接中的异常的错误分类
-        logger.error(f"{runner.get('ip')}：连接过程中发生异常")
         result["connect_bool"] = False if not result["connect_bool"] else result["connect_bool"]
         result["connect_str"] = str(e) if not result["connect_str"] else result["connect_str"]
         result["exit_bool"] = False

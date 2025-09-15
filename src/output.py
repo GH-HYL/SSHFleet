@@ -330,7 +330,7 @@ def format_statistic_results_to_terminal(results_statistic: dict) -> None:
     print(f"  {config.COLOR_GREEN}成功:{config.COLOR_RESET} {results_statistic['success_counts']}   {config.COLOR_RED}失败:{config.COLOR_RESET} {results_statistic['fail_counts']}")
     
     if results_statistic['sorted_fail_categories']:
-        print(f'  {config.COLOR_RED}失败分类统计{config.COLOR_RESET} -→  {"  ".join(f"{config.COLOR_YELLOW}{k}：{config.COLOR_RESET}{v}" for k, v in results_statistic["sorted_fail_categories"])}')
+        print(f'  {config.COLOR_RED}失败分类统计{config.COLOR_RESET} >>>  {"  ".join(f"{config.COLOR_YELLOW}{k}：{config.COLOR_RESET}{v}" for k, v in results_statistic["sorted_fail_categories"])}')
     print('═' * 48)
     
     return
