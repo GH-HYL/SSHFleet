@@ -120,6 +120,7 @@ def format_output_to_xlsx(log_dir: str) -> None:
     try:
         with open(output_file, 'r', encoding='utf-8') as f:
             log_content = f.read()
+            
     except Exception as e:
         print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:format_output_to_xlsx]{config.COLOR_RESET}读取日志文件失败: {e}", file=sys.stderr)
         return

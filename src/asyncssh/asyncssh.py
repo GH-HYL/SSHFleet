@@ -3,6 +3,7 @@
 
 # 系统或第三方模块
 import asyncio
+import re
 import asyncssh
 import threading
 import queue
@@ -117,14 +118,51 @@ async def asyncssh_connect_execute(
                 # 执行命令
                 command_result = await conn.run(full_command, timeout=exec_timeout, check=False, stdout=asyncssh.PIPE, stderr=asyncssh.STDOUT)
                 logger.info(f"{runner.get('ip')}：命令执行结果，退出状态码：{command_result.exit_status}，标准输出：{command_result.stdout.strip() if command_result.stdout else '无标准输出'}")
-                command_stdout = command_result.stdout.strip() if command_result.stdout else ""
-                command_cost_time = command_stdout.splitlines()[-1]
-                result["shell_cost_time"] = int(command_cost_time.split("：")[-1] if command_cost_time else "")
-                
+
+                # 处理标准输出
+                command_stdout = command_result.stdout
+                if command_stdout is None:
+                    command_stdout = ""
+                elif isinstance(command_stdout, bytes):
+                    command_stdout = command_stdout.decode('utf-8').strip()
+                else:
+                    command_stdout = command_stdout.strip()
+
+                # 处理标准输出，按照\n \r 等拆分成单行
+                output_lines = command_stdout.splitlines()
+
+                # 提取执行耗时（最后一行）
+                shell_cost_time = ""
+                if output_lines:
+                    last_line = output_lines[-1]
+                    if last_line.startswith("执行耗时："):
+                        try:
+                            shell_cost_time = last_line.split("：")[-1].strip()
+                            # 移除时间行后的标准输出
+                            clean_stdout = "\n".join(output_lines[:-1]).strip()
+                        except (IndexError, ValueError):
+                            shell_cost_time = ""
+                            clean_stdout = command_stdout
+                    else:
+                        clean_stdout = command_stdout
+                else:
+                    clean_stdout = ""
+
+                # 处理移除clean_stdout中的颜色转义内容
+                clean_stdout = re.sub(r'\x1b\[[0-9;]*[a-zA-Z]', '', clean_stdout)
+
                 # 记录执行结果
-                result["stdout"] = command_result.stdout.strip() if command_result.stdout else ""
+                try:
+                    logger.info(f"{runner.get('ip')}：命令执行耗时：{shell_cost_time}")
+                    result["shell_cost_time"] = float(shell_cost_time) if shell_cost_time else -1 
+                except (ValueError, TypeError) as e:
+                    logger.info(f"{runner.get('ip')}：转换耗时失败，异常信息为{e}")
+                    result["shell_cost_time"] = -1
+
+                result["stdout"] = clean_stdout
                 result["exit_status"] = command_result.exit_status
                 result["exit_bool"] = command_result.exit_status == 0
+
                 # 执行结果分类
                 if result["exit_status"] == 0:
                     result["result_category"] = "执行成功"
