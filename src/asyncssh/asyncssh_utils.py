@@ -46,7 +46,7 @@ async def connect_with_retry(runner, connect_timeout, max_retries=3):
                 connect_timeout=connect_timeout
             )
 
-        except (TimeoutError, asyncssh.Error) as e:
+        except (TimeoutError, asyncio.exceptions.TimeoutError) as e:
             logger.error(f"{runner.get('ip')}：连接超时，当前连接尝试次数 {attempt + 1}，将在 {2 ** attempt} 秒后重试")
             last_exception = e
             if attempt < max_retries - 1:
@@ -56,14 +56,14 @@ async def connect_with_retry(runner, connect_timeout, max_retries=3):
             # 其他错误，不是连接超时，退出重试
             logger.error(f"{runner.get('ip')}： 连接错误: {e}")
             last_exception = e
-            break
+            raise last_exception
     
     # 确保 last_exception 不是 None
     if last_exception is None:
         raise RuntimeError("Unexpected error: No exception was captured")
     
     logger.error(f"所有重试都失败")
-    raise last_exception  # 现在可以安全地 raise，因为 last_exception 不会是 None
+    raise last_exception  
 
 
 def add_env_sudo_to_commands(args):
