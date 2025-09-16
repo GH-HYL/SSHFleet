@@ -339,7 +339,7 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, A
                 logger.error(f"建立连接失败，异常信息：{e}")
                 result["connect_bool"] = False
                 result["exit_bool"] = False
-                result["result_category"] = utils.error_classify(str(e))
+                result["result_category"] = utils.error_classify(node_info.get('ip', '未知IP'), str(e))
                 return result
 
             info_progress.update(info_task, status='检查中')
@@ -423,7 +423,7 @@ def download_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str,
             logger.error(f"建立连接失败，异常信息：{e}")
             result["connect_bool"] = False
             result["exit_bool"] = False
-            result["result_category"] = utils.error_classify(str(e))
+            result["result_category"] = utils.error_classify(node_info.get('ip', '未知IP'), str(e))
             return result
 
         # 检查远程操作系统

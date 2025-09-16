@@ -2,15 +2,68 @@
 # SSHexec asyncssh工具文件
 
 # 系统或第三方模块
+from math import log
 import time
 from loguru import logger
 import signal
+import asyncssh
+import asyncio
 
 # 自定义模块
 import src.config as config
 
 # 全局中断标志
 asyncssh_interrupted = False 
+
+async def connect_with_retry(runner, connect_timeout, max_retries=3):
+    """
+    功能：
+        异步连接SSH服务器，支持重试机制
+
+    参数：
+        runner: 包含SSH连接信息的字典，必须包含'ip', 'port', 'user', 'password'
+        connect_timeout: 连接超时时间，单位秒
+        max_retries: 最大重试次数，默认3次
+
+    返回：
+        asyncssh.Connection: 成功连接后的SSH连接对象
+
+    异常：
+        ConnectionError: 所有重试都失败时抛出
+    """
+    if max_retries < 1:
+        raise ValueError("max_retries must be at least 1")
+
+    last_exception = None
+    for attempt in range(max_retries):
+        try:
+            return await asyncssh.connect(
+                host=runner["ip"],
+                port=runner["port"],
+                username=runner["user"],
+                password=runner["password"],
+                known_hosts=None,
+                connect_timeout=connect_timeout
+            )
+
+        except (TimeoutError, asyncssh.Error) as e:
+            logger.error(f"{runner.get('ip')}：连接超时，当前连接尝试次数 {attempt + 1}，将在 {2 ** attempt} 秒后重试")
+            last_exception = e
+            if attempt < max_retries - 1:
+                await asyncio.sleep(2 ** attempt)  # 指数退避
+        
+        except Exception as e:
+            # 其他错误，不是连接超时，退出重试
+            logger.error(f"{runner.get('ip')}： 连接错误: {e}")
+            last_exception = e
+            break
+    
+    # 确保 last_exception 不是 None
+    if last_exception is None:
+        raise RuntimeError("Unexpected error: No exception was captured")
+    
+    logger.error(f"所有重试都失败")
+    raise last_exception  # 现在可以安全地 raise，因为 last_exception 不会是 None
 
 
 def add_env_sudo_to_commands(args):

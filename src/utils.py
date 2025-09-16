@@ -203,12 +203,13 @@ def create_latest_log_symlink():
 
 
 
-def error_classify(error_text: str) -> str:
+def error_classify(ip: str, error_text: str) -> str:
     """
     功能：
         根据错误文本内容进行分类
 
     参数：
+        ip: 设备IP
         error_text: 错误文本内容
         
     返回：
@@ -218,7 +219,7 @@ def error_classify(error_text: str) -> str:
     
     # 转换为小写进行匹配
     error_lower = error_text.lower()
-    logger.info(f"错误类型原始文本: {error_text}")
+    logger.info(f"{ip}：错误类型原始文本: {error_text}")
     # 注意：这里的关键词是英文，字典关键词全为小写
     for category, keywords in dict.ERROR_CATEGORIES.items():
         # 获取单个中文的多个关键词
@@ -227,7 +228,7 @@ def error_classify(error_text: str) -> str:
             if keyword in error_lower:
                 return category
                 
-    logger.error(f"未匹配到错误类型")
+    logger.error(f"{ip}：未匹配到错误类型")
     return "错误未分类"
 
 

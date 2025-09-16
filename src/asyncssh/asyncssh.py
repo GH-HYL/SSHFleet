@@ -85,14 +85,7 @@ async def asyncssh_connect_execute(
     
     try:
         # 创建异步协程，建立SSH连接 as conn
-        async with asyncssh.connect(
-            host=runner["ip"],
-            port=runner["port"],
-            username=runner["user"],
-            password=runner["password"],
-            known_hosts=None,
-            connect_timeout=connect_timeout
-        ) as conn:
+        async with await asyncssh_utils.connect_with_retry(runner, connect_timeout) as conn:
             # 连接成功，记录连接结果
             result["connect_str"] = "连接成功"
             # 连接成功，记录连接状态
@@ -148,8 +141,8 @@ async def asyncssh_connect_execute(
                 else:
                     clean_stdout = ""
 
-                # 处理移除clean_stdout中的颜色转义内容 例如：^[[0;33;40m3.09^[[0m 等
                 # clean_stdout = re.sub(r'\x1b\[[0-9;]*[a-zA-Z]', '', clean_stdout)
+                # 处理移除clean_stdout中的颜色转义内容 例如：^[[0;33;40m3.09^[[0m 等
                 clean_stdout = re.compile(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])').sub('', clean_stdout)
 
 
@@ -195,7 +188,7 @@ async def asyncssh_connect_execute(
         result["connect_bool"] = False if not result["connect_bool"] else result["connect_bool"]
         result["connect_str"] = str(e) if not result["connect_str"] else result["connect_str"]
         result["exit_bool"] = False
-        result["result_category"] = utils.error_classify(str(e)) if not result["result_category"] else result["result_category"]
+        result["result_category"] = utils.error_classify(runner.get('ip', '未知IP'), str(e)) if not result["result_category"] else result["result_category"]
 
     finally:
         # 记录执行结束时间和耗时
