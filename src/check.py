@@ -335,20 +335,23 @@ def check_files_exist() -> None:
     current_dir = os.getcwd()
 
     # 检查所有代码文件是否存在
+    # code_files = [
+    #     "sshexec.py",
+    #     "src/asyncssh/asyncssh.py",
+    #     "src/transfer/transfer.py",
+    #     "src/transfer/transfer_check.py",
+    #     "src/transfer/transfer_utils.py",
+    #     "src/check.py",
+    #     "src/config.py",
+    #     "src/core.py",
+    #     "src/dict.py",
+    #     "src/output.py",
+    #     "src/utils.py",
+    # ]
     code_files = [
-        "sshexec.py",
-        "src/asyncssh/asyncssh.py",
-        "src/transfer/transfer.py",
-        "src/transfer/transfer_check.py",
-        "src/transfer/transfer_utils.py",
-        "src/check.py",
         "src/config.py",
-        "src/core.py",
         "src/dict.py",
-        "src/output.py",
-        "src/utils.py",
     ]
-
     # 循环检查文件，然后把所有缺失文件打印出来
     missing_files = []
     for code_file in code_files:
@@ -366,11 +369,11 @@ def check_dependencies():
     if sys.version_info < min_version:
         utils.print_error_informantion_and_exit("check_dependencies", f" Python 版本过低 (需要 >= {'.'.join(map(str, min_version))})，当前版本: {'.'.join(map(str, sys.version_info[:3]))}")
 
-    required_versions = {'paramiko': '2.7.1'}
-    for package, min_version in required_versions.items():
-        installed_version = version(package)
-        if tuple(map(int, installed_version.split('.'))) < tuple(map(int, min_version.split('.'))):
-            utils.print_error_informantion_and_exit("check_dependencies", f" {package} 版本过低 (需要 >= {min_version})，当前版本: {installed_version}")
+    # required_versions = {'paramiko': '2.7.1'}
+    # for package, min_version in required_versions.items():
+    #     installed_version = version(package)
+    #     if tuple(map(int, installed_version.split('.'))) < tuple(map(int, min_version.split('.'))):
+    #         utils.print_error_informantion_and_exit("check_dependencies", f" {package} 版本过低 (需要 >= {min_version})，当前版本: {installed_version}")
 
 
 def check_dangerous_dict(DANGEROUS_PATTERNS, validation_code=None):
