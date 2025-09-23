@@ -56,13 +56,13 @@ def zip_latest_history(args):
     if not os.path.isdir(history_dir):
         print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:package_latest_history]{config.COLOR_RESET} 历史记录目录 '{history_dir}' 不存在", file=sys.stderr)
         print("提示: 请先至少一次执行任务以生成历史记录")
-        exit(1)
+        sys.exit(1)
 
     log_dirs = [d for d in os.listdir(history_dir) if os.path.isdir(posix_join(history_dir, d))]
     if not log_dirs:
         print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:package_latest_history]{config.COLOR_RESET} 历史记录目录 '{history_dir}' 中没有日志文件夹", file=sys.stderr)
         print("提示: 请先至少一次执行任务以生成历史记录")
-        exit(1)
+        sys.exit(1)
 
     # 按目录名排序，假设目录名格式为 log-YYYYMMDD_HHMMSS
     log_dirs.sort(reverse=True, key=lambda x: x.replace('_', '')) 
@@ -307,7 +307,7 @@ def print_error_informantion_and_exit( func_name: str, error_str: str ):
         None
     """
     print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:{func_name}]{config.COLOR_RESET} {error_str}", file=sys.stderr)
-    exit(1)
+    sys.exit(1)
 
 
 def args_normalize_path(path):

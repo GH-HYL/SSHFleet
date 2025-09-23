@@ -142,7 +142,7 @@ def read_nodes_infos(csv_path: str) -> List[Dict[str, str]]:
                 csv_infos.append(row)
     except Exception as e:
         print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:read_nodes_infos]{config.COLOR_RESET} 读取文件时发生错误: {e}")
-        exit(1)
+        sys.exit(1)
     
     # 检查表头
     if csv_infos and any(
@@ -211,7 +211,7 @@ def read_nodes_infos(csv_path: str) -> List[Dict[str, str]]:
                         print("端口必须是1-65535之间的整数")
                 except KeyboardInterrupt:
                     print("\n用户取消输入")
-                    exit(1)
+                    sys.exit(1)
         
         # 处理用户名 - 按照优先级：CSV > config > 用户之前输入的值 > 用户输入新值
         user = user.strip() if user else ''
@@ -237,7 +237,7 @@ def read_nodes_infos(csv_path: str) -> List[Dict[str, str]]:
                         print("用户名不能为空")
                 except KeyboardInterrupt:
                     print("\n用户取消输入")
-                    exit(1)
+                    sys.exit(1)
         
         # 处理密码 - 按照优先级：CSV > config > 用户之前输入的值 > 用户输入新值
         password = password.strip() if password else ''
@@ -266,7 +266,7 @@ def read_nodes_infos(csv_path: str) -> List[Dict[str, str]]:
                         print("密码不能为空，请重新输入")
                 except KeyboardInterrupt:
                     print("\n用户取消输入")
-                    exit(1)
+                    sys.exit(1)
         
         # 如果有错误，添加到错误列表
         if errors:
@@ -286,7 +286,7 @@ def read_nodes_infos(csv_path: str) -> List[Dict[str, str]]:
         print("发现以下错误:")
         for error in csv_errors:
             print(error)
-        exit(1)
+        sys.exit(1)
     
     return node_infos
 
