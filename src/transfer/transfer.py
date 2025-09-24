@@ -124,8 +124,8 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
                                 local_files.add(rel_path)
 
                 # 调试信息
-                logger.debug(f'本地文件: {sorted(local_files)}')
-                logger.debug(f'远程文件: {sorted(remote_files)}')
+                # logger.debug(f'本地文件: {sorted(local_files)}')
+                # logger.debug(f'远程文件: {sorted(remote_files)}')
                 
                 duplicate_items = local_files & remote_files
 
