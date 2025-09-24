@@ -2,13 +2,16 @@
 # SSHexec 传输文件
 
 # 系统或第三方模块
+from optparse import Option
 import os
 import signal
+import tarfile
+import tempfile
 from loguru import logger
 from collections import Counter
 from posixpath import join as posix_join
 from datetime import datetime
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Tuple, Optional
 from fabric import Connection
 from rich.live import Live
 from rich.console import Console
@@ -24,7 +27,7 @@ import src.utils as utils
 console=Console()
 
 
-def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, remote_path: str, transfer_progress: Progress, task_id: TaskID, info_progress: Progress, info_task: TaskID, use_sudo: bool = False) -> None:
+def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, remote_path: str, transfer_progress: Progress, task_id: TaskID, info_progress: Progress, info_task: TaskID, callable_tar_result: Tuple[int, int, Optional[str]], use_sudo: bool) -> None:
     """
     功能：
         使用SFTP上传文件的核心函数
@@ -45,6 +48,7 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
     """
     # 初始化变量
     duplicate_items = []
+
     # 获取node_info['user'] 的家目录 的绝对地址
     try:
         home_dir = conn.run(f"echo ~{node_info['user']}", hide=True).stdout.strip()
@@ -54,14 +58,12 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
         raise Exception(f"获取家目录失败")
 
     chmod_chown_dir = f'{home_dir}/.sshexec_packages'
-    all_bytes_completed = 0
     LARGE_FILE_THRESHOLD = 100 * 1024 * 1024  # 100MB
 
     def progress_callback(bytes_sent, _):
         """回调函数：基于累计字节数更新进度"""
-        nonlocal all_bytes_completed
-        current_total = all_bytes_completed + bytes_sent
-        transfer_progress.update(task_id, completed=current_total)
+        transfer_progress.update(task_id, completed=bytes_sent)
+
 
     try:
         info_progress.update(info_task, status='传输中')
@@ -94,11 +96,17 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
                 if os.path.isfile(local_path):
                     local_files.add(os.path.basename(local_path))
                 else:
-                    for root, _, files in os.walk(local_path):
+                    for root, dirs, files in os.walk(local_path):
+                        # 检查符号链接
+                        for name in list(dirs):
+                            full_path = os.path.join(root, name)
+                            if os.path.islink(full_path):
+                                dirs.remove(name)  # 避免遍历符号链接目录
                         for file in files:
-                            # 计算相对于local_path的相对路径
-                            rel_path = os.path.relpath(os.path.join(root, file), local_path)
-                            local_files.add(rel_path)
+                            file_path = os.path.join(root, file)
+                            if not os.path.islink(file_path):  # 跳过符号链接文件
+                                rel_path = os.path.relpath(file_path, local_path)
+                                local_files.add(rel_path)
                             
                 duplicate_items = []
                 duplicate_items = local_files & remote_files
@@ -126,77 +134,63 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
             if os.path.isfile(local_path):
                 logger.info(f'上传内容为单个文件：{local_path}')
                 remote_file = f"{tmp_dir}/{os.path.basename(local_path)}"
-                # 文件传输（保持你原来的逻辑）
-                if os.path.getsize(local_path) > LARGE_FILE_THRESHOLD:
+                # 文件传输
+                if callable_tar_result[0] > LARGE_FILE_THRESHOLD:
                     logger.info(f'上传文件为大文件，超过设定的值：{LARGE_FILE_THRESHOLD}，采用流式传输')
                     with open(local_path, 'rb') as f:
                         sftp.putfo(f, remote_file, callback=progress_callback)
                 else:
                     sftp.put(local_path, remote_file, callback=progress_callback)
                 logger.info(f'上传文件成功 {remote_file}')
-                all_bytes_completed += os.path.getsize(local_path)
             else:
                 logger.info(f'上传内容为目录：{local_path}')
-                # 预创建所有需要的目录结构（提高效率）
-                dirs_to_create = set()
-                for root, dirs, files in os.walk(local_path):
-                    dirs[:] = [d for d in dirs if not os.path.islink(posix_join(root, d))]
-                    for dir_name in dirs:
-                        local_dir = posix_join(root, dir_name).replace('\\', '/')
-                        relative_path = os.path.relpath(local_dir, local_path).replace('\\', '/')
-                        remote_dir = posix_join(tmp_dir, relative_path).replace('\\', '/')
-                        dirs_to_create.add(remote_dir)
-                        logger.debug(f'需要创建的目录：{remote_dir}')
+                try:
+                    if callable_tar_result[2] is None:
+                        logger.error(f'上传tar包失败，上传任务中，本地为目录，但未正确生成压缩文件路径{callable_tar_result[2]}')
+                        raise Exception(f"压缩文件未正常生成")
+                    # 上传tar包
+                    remote_tar_path = f"{tmp_dir}/{os.path.basename(callable_tar_result[2])}"
+                    if callable_tar_result[1] > LARGE_FILE_THRESHOLD:
+                        logger.info(f'上传tar包为大文件，超过设定的值：{LARGE_FILE_THRESHOLD}，采用流式传输')
+                        with open(callable_tar_result[2], 'rb') as f:  # ✅ 使用本地tar文件路径
+                            sftp.putfo(f, remote_tar_path, callback=progress_callback)  # ✅ remote_tar_path 是远程路径
+                    else:
+                        sftp.put(callable_tar_result[2], remote_tar_path, callback=progress_callback)
+                    logger.info(f'上传tar包成功 {remote_tar_path}')
+                except Exception as e:
+                    logger.error(f'上传tar包失败，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}')
+                    raise Exception(f"上传tar包失败: {e}")
                 
-                # 批量创建可能存在递归目录
-                if dirs_to_create:
-                    for remote_dir in sorted(dirs_to_create):
-                        transfer_utils.create_dir(conn, remote_dir, use_sudo=False)
-                        logger.info(f'创建目录成功：{remote_dir}')
-
-                # 上传前，统一修改临时目录的权限和所有者
-                transfer_utils.chmod_chown_remote_files(conn, chmod_chown_dir, node_info["user"])
-
-                # 上传文件
-                for root, _, files in os.walk(local_path):
-                    files = [f for f in files if not os.path.islink(posix_join(root, f))]
-                    for file in files:
-                        local_file = posix_join(root, file)
-                        remote_file = posix_join(tmp_dir, os.path.relpath(local_file, local_path).replace('\\', '/'))
-                        
-                        # 大文件流式传输
-                        if os.path.getsize(local_file) > LARGE_FILE_THRESHOLD:
-                            logger.info(f'上传文件为大文件，超过设定的值：{LARGE_FILE_THRESHOLD}，采用流式传输')
-                            with open(local_file, 'rb') as f:
-                                sftp.putfo(f, remote_file, callback=progress_callback)
-                        else:
-                            sftp.put(local_file, remote_file, callback=progress_callback)
-                        logger.info(f'上传文件成功 {remote_file}')
-                        all_bytes_completed += os.path.getsize(local_file)
-                
-            # 上传完，再统一修改临时目录的权限和所有者
+            # 上传完，统一修改临时目录的权限和所有者
             transfer_utils.chmod_chown_remote_files(conn, chmod_chown_dir, node_info["user"])
 
-
-        # 确保 remote_path 存在
+        # 创建 remote_path 确保路径存在
         transfer_utils.create_dir(conn, remote_path, use_sudo)
 
-        # 移动文件到最终位置
+        # 移动/解压文件到最终位置
         try:
-            # 使用 find + mv 避免参数过长
-            mv_cmd = f"find {tmp_dir} -mindepth 1 -maxdepth 1 -exec \\mv -n {{}} {remote_path}/ \\;"
-            if use_sudo:
-                conn.sudo(mv_cmd, hide=True, warn=True)
+            if os.path.isfile(local_path):
+                # 单个文件使用mv命令
+                    mv_cmd = f"find {tmp_dir} -mindepth 1 -maxdepth 1 -exec \\mv -n {{}} {remote_path}/ 2>&1 \\;"
             else:
-                conn.run(mv_cmd, hide=True, warn=True)
-            logger.info(f'移动文件成功')
+                # 目录使用tar解压命令
+                mv_cmd = f"find {tmp_dir} -name '*.tar.gz' -exec tar -xzf {{}} -C {remote_path} 2>&1 \\;"
+            
+            if use_sudo:
+                mv_tar_result = conn.sudo(mv_cmd, hide=True, warn=True)
+            else:
+                mv_tar_result = conn.run(mv_cmd, hide=True, warn=True)
+            if mv_tar_result.exit_code == 0:
+                logger.info(f'移动/解压文件成功')
+            else:
+                logger.error(f'移动/解压文件失败，输出内容为：{mv_tar_result.stdout}')
         except Exception as e:
-            logger.error(f'移动文件失败：{e}')
-            raise Exception(f"移动文件失败: {e}")
-
+            logger.error(f'移动/解压文件失败，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}')
+            raise Exception(f"移动/解压文件失败: {e}")
 
     finally:
-        # 清理临时目录
+
+        # 清理目标临时目录
         try:
             clear_dir = f"{home_dir}/.sshexec_packages"
             cleanup_cmd = f"rm -rf {clear_dir}"
@@ -204,9 +198,10 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
                 conn.sudo(cleanup_cmd, hide=True, warn=True)
             else:
                 conn.run(cleanup_cmd, hide=True, warn=True)
-            logger.info(f'删除临时目录成功 {clear_dir}')
+            logger.info(f'删除目标临时目录成功 {clear_dir}')
+            
         except Exception as e:
-            logger.error(f'删除临时目录失败 {clear_dir}：{e}')
+            logger.error(f'删除目标临时目录失败 {clear_dir}，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}')
 
 
 def sftp_download(
@@ -304,7 +299,8 @@ def sftp_download(
         raise Exception(f"下载失败: {e}")
 
 
-def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, Any], transfer_progress: Progress, task_id: TaskID, info_progress: Progress, info_task: TaskID, use_sudo: bool = False, total_size: int = 0) -> Dict[str, Any]:
+def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, Any], transfer_progress: Progress, task_id: TaskID, 
+                        info_progress: Progress, info_task: TaskID, callable_tar_result: Tuple[int, int, Optional[str]], use_sudo: bool) -> Dict[str, Any]:
     """
     功能：
         上传文件或目录到远程节点
@@ -317,15 +313,14 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, A
         task_id: 进度条任务ID
         info_progress: 进度条对象
         info_task: 进度条任务ID
+        callable_tar_result: 传输文件的原始大小, 压缩后大小, 临时压缩文件路径
         use_sudo: 是否使用sudo
-        total_size: 本地文件总大小(字节)
 
     返回：
         包含传输结果的字典
     """
 
     result["thread_start_time"] = datetime.now()
-    
     
     try:
         # 创建连接对象并使用with语句管理
@@ -354,7 +349,7 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, A
             
             # 预检查执行
             try:
-                transfer_check.perform_pre_checks(conn, args.p, total_size, use_sudo, result)
+                transfer_check.perform_pre_checks(conn, args.p, callable_tar_result[0], use_sudo, result)
                 logger.info(f"预检查执行成功")
             except Exception as e:
                 logger.error(f"预检查执行异常，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
@@ -364,7 +359,7 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, A
             
             # 开始上传
             try:
-                sftp_upload(conn, node_info, args.u, args.p, transfer_progress, task_id, info_progress, info_task, use_sudo)
+                sftp_upload(conn, node_info, args.u, args.p, transfer_progress, task_id, info_progress, info_task, callable_tar_result, use_sudo)
                 logger.info(f"单个节点的上传文件或目录任务成功完成")
             except Exception as e:
                 logger.error(f"上传文件或目录失败，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
@@ -373,8 +368,6 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, A
                 return result
             
             # 传输后空间检查
-            result["disk_free2"] = transfer_check.check_disk_space(conn, args.p, total_size, use_sudo)
-            logger.info(f"上传后可用磁盘空间: {result['disk_free2']} KB")
             result["exit_bool"] = True
             result["result_category"] = "传输成功"
 
@@ -388,7 +381,7 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, A
         result["thread_cost_time"] = round((result["thread_end_time"] - result["thread_start_time"]).total_seconds(), 3)
         return result
 
-def download_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, Any], transfer_progress: Progress, task_id: TaskID, use_sudo: bool = False) -> Dict[str, Any]:
+def download_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, Any], transfer_progress: Progress, task_id: TaskID, use_sudo: bool) -> Dict[str, Any]:
     """
     从远程节点下载文件或目录
     Args:
@@ -484,12 +477,14 @@ def download_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str,
 
 def execute_transfer(args: Any, nodesinfos: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """
-    主执行函数
-    Args:
-        nodesinfos: 节点信息列表
+    功能：
+        执行文件或目录的传输任务
+    参数：
         args: 命令行参数
-    Returns:
-        传输结果列表
+        nodesinfos: 节点信息列表
+
+    返回：
+        包含传输结果的字典列表
     """
 
     # 注册全局中断信号处理器
@@ -500,7 +495,10 @@ def execute_transfer(args: Any, nodesinfos: List[Dict[str, Any]]) -> List[Dict[s
 
     # 初始化参数
     use_sudo = True if args.m == "sudo" else False
-    total_size = transfer_utils.calculate_local_size(args.u) if hasattr(args, 'u') else 0
+    callable_tar_result = transfer_utils.calculate_tar_files(args.u) if hasattr(args, 'u') else (0, 0, None)
+    if callable_tar_result[2] is None and os.path.isdir(args.u):
+        logger.error(f'上传tar包失败，本地为目录{args.u}，但未正确生成压缩文件路径{callable_tar_result[2]}')
+        utils.print_error_informantion_and_exit('calculate_files_size',f'上传tar包失败，上传任务中，本地为目录{args.u}，但未正确生成压缩文件路径{callable_tar_result[2]}')
 
     # 创建进度条progress
     info_progress = Progress(
@@ -549,7 +547,8 @@ def execute_transfer(args: Any, nodesinfos: List[Dict[str, Any]]) -> List[Dict[s
                 result = transfer_utils.initialize_result_dict(node_info, args, upload=True)
                 
                 logger.info(f"开始处理节点：ip {node_info['ip']} 端口 {node_info['port']} 账号 {node_info['user']}，当前执行顺序i值为：{i}")
-                # 成功/失败统计
+                
+                # 进度条的成功/失败统计
                 exit_counts = Counter(d.get('exit_bool') for d in results)
                 success_counts = exit_counts.get(True, 0)
                 fail_counts = exit_counts.get(False, 0)    
@@ -574,9 +573,9 @@ def execute_transfer(args: Any, nodesinfos: List[Dict[str, Any]]) -> List[Dict[s
                 try:
                     # 执行传输
                     if hasattr(args, 'u') and args.u:
-                        transfer_progress.update(transfer_task, completed=0, total=total_size)
+                        transfer_progress.update(transfer_task, completed=0, total=callable_tar_result[1])
                         logger.info(f"开始上传文件或目录")
-                        result = upload_file_or_dir(node_info, args, result, transfer_progress, transfer_task, info_progress, info_task, use_sudo, total_size)
+                        result = upload_file_or_dir(node_info, args, result, transfer_progress, transfer_task, info_progress, info_task, callable_tar_result, use_sudo)
                     elif hasattr(args, 'd') and args.d:
                         logger.info(f"开始下载文件或目录")
                         result = download_file_or_dir(node_info, args, result, transfer_progress, transfer_task, use_sudo)
@@ -641,6 +640,14 @@ def execute_transfer(args: Any, nodesinfos: List[Dict[str, Any]]) -> List[Dict[s
         logger.error(f"实时更新的控制台界面后出现异常，更新结果字典列表完成")
         
     finally:
+        # 清理本地临时压缩包
+        if callable_tar_result[2] and os.path.exists(callable_tar_result[2]):
+            try:
+                os.remove(callable_tar_result[2])
+                logger.info(f'删除本地临时压缩包成功 {callable_tar_result[2]}')
+            except Exception as e:
+                logger.warning(f'删除本地临时压缩包失败，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}')
+                
         logger.info(f"execute_transfer传输任务结束，返回结果字典列表")
         return results
 

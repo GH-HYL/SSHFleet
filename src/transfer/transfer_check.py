@@ -22,7 +22,7 @@ def check_path_exists(conn: Connection, path: str, use_sudo: bool) -> bool:
         return False
 
 
-def check_disk_space(conn: Connection, current_path: str, total_size: int, use_sudo: bool) -> int:
+def check_disk_space(conn: Connection, current_path: str, original_size: int, use_sudo: bool) -> int:
     """
     检查远程路径所在磁盘的剩余空间(KB)
     """
@@ -37,7 +37,7 @@ def check_disk_space(conn: Connection, current_path: str, total_size: int, use_s
     
     disk_free = int(disk_free.stdout.strip())
 
-    if disk_free < total_size / 1024:  # 转换为KB比较
+    if disk_free < original_size / 1024:  # 转换为KB比较
         logger.error(f"远程路径磁盘空间不足,当前路径: {current_path}")
         raise Exception("远程路径磁盘空间不足")
 
@@ -79,7 +79,7 @@ def check_single_path_writable(conn: Connection, current_path: str, use_sudo: bo
             raise Exception(f"清理测试文件失败")
 
 
-def perform_pre_checks(conn: Connection, remote_path: str, total_size: int, use_sudo: bool, result: Dict[str, Any]) -> None:
+def perform_pre_checks(conn: Connection, remote_path: str, original_size: int, use_sudo: bool, result: Dict[str, Any]) -> None:
     """执行所有预检查"""
 
     current_path = remote_path.rstrip('/')
@@ -90,8 +90,8 @@ def perform_pre_checks(conn: Connection, remote_path: str, total_size: int, use_
         if check_path_exists(conn, current_path, use_sudo):
             logger.debug(f"当前路径存在")
             # 检查远程路径磁盘空间
-            result["disk_free1"] = check_disk_space(conn, current_path, total_size, use_sudo)
-            logger.info(f"可用磁盘空间: {result['disk_free1']} KB")
+            result["disk_free"] = check_disk_space(conn, current_path, original_size, use_sudo)
+            logger.info(f"可用磁盘空间: {result['disk_free']} KB")
             # 检查远程路径磁盘可写性
             check_single_path_writable(conn, current_path, use_sudo)
             logger.info(f"当前路径磁盘可写")

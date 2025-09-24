@@ -66,8 +66,14 @@ def check_arguments(args):
     if args.u:
         if not args.p:
             utils.print_error_informantion_and_exit("check_arguments", f" -u 参数必须搭配 -p 参数使用")
-        if not os.path.exists(args.u) :
+        if not os.path.exists(args.u):
             utils.print_error_informantion_and_exit("check_arguments", f" -u 参数指定的上传文件或目录不存在：{args.u}")
+        if os.path.exists(args.u):
+            # 目录下没有非符号链接的文件
+            if not any(os.path.isfile(os.path.join(args.u, f)) for f in os.listdir(args.u) if not os.path.islink(os.path.join(args.u, f))):
+                utils.print_error_informantion_and_exit("check_arguments", f" -u 参数指定的上传目录下没有非符号链接的文件，不能上传：{args.u}")
+        if os.path.islink(args.u):
+            utils.print_error_informantion_and_exit("check_arguments", f" -u 参数指定的上传文件或目录是符号链接，不能上传：{args.u}")
 
     # 检查 -d 参数
     if args.d:
