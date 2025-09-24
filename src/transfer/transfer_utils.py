@@ -18,18 +18,18 @@ transfer_interrupted = False
 
 
 
-def cleanup_resources(conn: Connection) -> None:
-    """清理资源并计算耗时"""
-    if conn:
-        try:
-            # 确保 sftp 是属性而不是方法
-            if hasattr(conn, 'sftp') and conn.sftp is not None and not callable(conn.sftp):
-                conn.sftp.close()
-            if hasattr(conn, 'is_connected') and conn.is_connected:
-                conn.close()
-            logger.info(f'关闭ssh连接成功')
-        except Exception as e:
-            logger.error(f'关闭ssh连接失败：\n{e}')
+# def cleanup_resources(conn: Connection) -> None:
+#     """清理资源并计算耗时"""
+#     if conn:
+#         try:
+#             # 确保 sftp 是属性而不是方法
+#             if hasattr(conn, 'sftp') and conn.sftp is not None and not callable(conn.sftp):
+#                 conn.sftp.close()
+#             if hasattr(conn, 'is_connected') and conn.is_connected:
+#                 conn.close()
+#             logger.info(f'关闭ssh连接成功')
+#         except Exception as e:
+#             logger.error(f'关闭ssh连接失败：\n{e}')
 
 
 def create_ssh_connection(node_info: Dict[str, Any], args: Any) -> Connection:

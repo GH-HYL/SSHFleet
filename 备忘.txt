@@ -1,146 +1,20 @@
-1.有个c命令 边界移除的功能，这个怎么传给 asyncssh，需要重新可考虑
-2.asyncssh对脚本内容的支持，需要梳理怎么传给脚本内容
-3.check 参数  的所有逻辑需要重构
-4.上传下载 能生效sudo吗
-5.ssh支持秘钥连接
-6.args u  p 如果有数值要处理这个\
-7进度条字节没有自适应
 
-
-async def asyncssh_connect_execute_output(
-    runner: Dict[str, str], 
-    command: str, 
-    full_command: str,
-    connect_timeout: int, 
-    exec_timeout: int, 
-    env: Dict[str, str] = {},
-    use_sudo: bool = False,
-    interpreter: Optional[str] = None  # 新增参数：None/bash/python
-    ) -> Dict[str, Optional[str]]:
-    """
-    执行远程命令的异步函数
-    
-    Args:
-        interpreter: 解释器类型 (None/bash/python)
-        ...其他原有参数...
-    """
-    # ... 原有代码保持不变 ...
-
-    try:
-        async with asyncssh.connect(...) as conn:
-            # ... 原有连接代码 ...
-
-            try:
-                # 获取shell开始时间（保持不变）
-                
-                # 修改执行逻辑
-                if interpreter is None:
-                    # 普通命令执行
-                    cmd_result = await conn.run(full_command, timeout=exec_timeout, check=False)
-                else:
-                    # 脚本执行
-                    if interpreter == "python":
-                        # 检查python环境
-                        py_check = await conn.run("command -v python3 || command -v python", check=False)
-                        if py_check.exit_status != 0:
-                            raise RuntimeError("Python interpreter not found")
-                    
-                    # 使用heredoc传递脚本内容
-                    heredoc_tag = f"EOS_{datetime.now().strftime('%s')}"  # 唯一标识符
-                    cmd = f"{interpreter} <<'{heredoc_tag}'\n{command}\n{heredoc_tag}"
-                    
-                    if use_sudo:
-                        cmd = f"sudo {cmd}"
-                    
-                    cmd_result = await conn.run(cmd, timeout=exec_timeout, check=False)
-
-                # ... 获取shell结束时间和原有处理逻辑 ...
+1.update的时候 如果不是文件 而是目录的时候 
+使用tarfile模块 打包文件后 再上传到临时目录，注意，原来的遍历文件名 找重名不能修改
+只修改上传部分
+然后再改 # 移动文件到最终位置 mv的部分
+但不是mv了 而是tar解压，这样压缩后成一个单文件效率更好，本地压缩 上传单文件 mv的时候使用tar解压 能提升效率
+注意 那个采用流式传输 不能变  可以简化一下代码，反正都是上传一个文件了  是不是单个文件 只影响重名的判断逻辑 上传逻辑统一一下
 
 
 
 
-async def create_asyncio_task(
-    runners: List[Dict[str, str]], 
-    env: Dict[str, str], 
-    use_sudo: bool,
-    command: str, 
-    full_command: str,
-    connect_timeout: int, 
-    exec_timeout: int, 
-    max_concurrency: int,
-    interpreter: Optional[str] = None  # 新增参数
-    ) -> List[Dict[str, Optional[str]]]:
-    """
-    并发执行远程命令
-    
-    Args:
-        interpreter: 解释器类型 (None/bash/python)
-        ...其他原有参数...
-    """
-    # ... 原有信号量代码 ...
-
-    async def run_with_semaphore(runner):
-        async with semaphore:
-            return await asyncssh_connect_execute_output(
-                runner, command, full_command, connect_timeout, 
-                exec_timeout, env, use_sudo, interpreter  # 新增参数
-            )
-    
-    # ... 其余原有代码 ...
 
 
 
 
-async def asyncssh_executor_manager(args, runners: List[Dict[str, str]], log_dir: str): 
-    """
-    主执行函数
-    """
-    # ... 原有信号处理代码 ...
-
-    # 新增解释器判断逻辑
-    interpreter = None
-    if args.c:
-        command = args.c
-        full_command = utils.add_env_sudo_to_commands(args)
-    else:
-        # 脚本文件处理
-        with open(args.s, 'r', encoding='utf-8') as f:
-            command = f.read()
-        
-        # 判断解释器类型
-        if args.s.endswith('.py'):
-            interpreter = "python"
-        elif args.s.endswith('.sh') or '#!/bin/bash' in command[:100]:
-            interpreter = "bash"
-        else:
-            # 尝试自动检测
-            first_line = command.split('\n')[0]
-            if first_line.startswith('#!'):
-                interpreter = "bash" if 'bash' in first_line else "python" if 'python' in first_line else None
-    
-    # ... 原有输出线程代码 ...
-
-    try:
-        final_results = await create_asyncio_task(
-            runners=runners,
-            command=command,
-            full_command=full_command if interpreter is None else command,  # 脚本模式直接传内容
-            env=args.e,
-            use_sudo=use_sudo,
-            connect_timeout=connect_timeout,
-            exec_timeout=exec_timeout,
-            max_concurrency=args.n,
-            interpreter=interpreter  # 新增参数
-        )
-        # ... 其余原有代码 ...
 
 
-def execute_asyncssh(args, nodesinfos, log_dir):
-    """
-    执行入口函数
-    """
-    # 添加解释器类型到args
-    if hasattr(args, 'interpreter'):
-        args.interpreter = None  # 默认值
-    
-    return asyncio.run(asyncssh_executor_manager(args, nodesinfos, log_dir))
+
+
+

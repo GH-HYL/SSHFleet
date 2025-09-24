@@ -330,7 +330,6 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, A
     try:
         # 创建连接对象并使用with语句管理
         with transfer_utils.create_ssh_connection(node_info, args) as conn:
-
             try:
                 conn_result = conn.run(":", hide=True)
                 logger.info(f"建立连接成功")
