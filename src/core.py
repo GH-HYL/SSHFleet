@@ -117,7 +117,7 @@ def read_nodes_infos(csv_path: str) -> List[Dict[str, str]]:
     """
 
     # debug开启，将不再检查重复ip
-    debug = True
+    debug = False
 
     # 初始化存储字典
     csv_infos = []  # 存储从CSV读取的原始内容

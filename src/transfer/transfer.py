@@ -69,31 +69,40 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
         info_progress.update(info_task, status='传输中')
         with conn.sftp() as sftp:
             logger.info(f'打开sftp成功')
+            
+            # 改进的重名检测逻辑
+            remote_files = set()
+            local_files = set()
+            
             # 检查远程路径是否存在
             test_command = f"test -e '{remote_path}'"
             if use_sudo:
                 test_result = conn.sudo(test_command, hide=True, warn=True)
             else:
                 test_result = conn.run(test_command, hide=True, warn=True)
+                
             if test_result.ok:
                 logger.info(f'remote_path远程路径存在')
+                
+                # 获取远程文件列表（改进版本）
                 try:
-                    # 获取远程文件列表（递归）
                     if use_sudo:
-                        ls_result = conn.sudo(f"find '{remote_path}' -type f -printf '%P\\n'", hide=True, warn=True)
+                        # 使用更可靠的命令获取相对路径
+                        ls_result = conn.sudo(f"find {remote_path} -type f -printf '%P\\n'", hide=True, warn=True)
                     else:
-                        ls_result = conn.run(f"find '{remote_path}' -type f -printf '%P\\n'", hide=True, warn=True)
-                    logger.info(f'获取remote_path远程路径下所有文件成功')
-                    remote_files = set(ls_result.stdout.strip().split('\n')) if ls_result.ok else set()
+                        ls_result = conn.run(f"find {remote_path} -type f -printf '%P\\n'", hide=True, warn=True)
+                    
+                    # 过滤空字符串并规范化路径
+                    remote_files = {path.strip() for path in ls_result.stdout.split('\n') if path.strip()}
                     logger.info(f'获取remote_path远程路径下所有文件成功，共{len(remote_files)}个文件')
 
                 except Exception as e:
                     logger.error(f'获取remote_path远程路径下所有文件失败：{e}')
                     raise Exception(f"获取远程文件名失败")
 
-                # 获取本地文件列表（递归）
-                local_files = set()
+                # 获取本地文件列表（改进版本）
                 if os.path.isfile(local_path):
+                    # 单个文件，直接使用相对于local_path的文件名（空字符串）
                     local_files.add(os.path.basename(local_path))
                 else:
                     for root, dirs, files in os.walk(local_path):
@@ -101,20 +110,29 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
                         for name in list(dirs):
                             full_path = os.path.join(root, name)
                             if os.path.islink(full_path):
-                                dirs.remove(name)  # 避免遍历符号链接目录
+                                dirs.remove(name)
                         for file in files:
                             file_path = os.path.join(root, file)
-                            if not os.path.islink(file_path):  # 跳过符号链接文件
+                            if not os.path.islink(file_path):
+                                # 计算相对于local_path的相对路径，并规范化
                                 rel_path = os.path.relpath(file_path, local_path)
+                                # 统一使用Unix风格路径分隔符
+                                rel_path = rel_path.replace('\\', '/')
+                                # 确保路径不以./开头
+                                if rel_path.startswith('./'):
+                                    rel_path = rel_path[2:]
                                 local_files.add(rel_path)
-                            
-                duplicate_items = []
-                duplicate_items = local_files & remote_files
+
+                # 调试信息
+                logger.debug(f'本地文件: {sorted(local_files)}')
+                logger.debug(f'远程文件: {sorted(remote_files)}')
                 
+                duplicate_items = local_files & remote_files
+
                 if duplicate_items:
                     logger.info(f'发现 {len(duplicate_items)} 个重名文件')
-                    logger.debug(f'重名文件：{duplicate_items}')
-                    raise Exception("存在重名")
+                    logger.info(f'重名文件示例: {list(duplicate_items)[:5]}')  # 只显示前5个
+                    raise Exception(f"存在重名文件")
                 else:
                     logger.info(f'无重名文件，可安全上传')
             else:
@@ -166,27 +184,52 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
 
         # 创建 remote_path 确保路径存在
         transfer_utils.create_dir(conn, remote_path, use_sudo)
-
         # 移动/解压文件到最终位置
         try:
             if os.path.isfile(local_path):
-                # 单个文件使用mv命令
-                    mv_cmd = f"find {tmp_dir} -mindepth 1 -maxdepth 1 -exec \\mv -n {{}} {remote_path}/ 2>&1 \\;"
+                # 单个文件：从临时目录移动到目标目录
+                filename = os.path.basename(local_path)
+                source_file = f"{tmp_dir}/{filename}"  # 文件在临时目录
+                mv_cmd = f"mv -n '{source_file}' '{remote_path}/' 2>&1"
+                logger.info(f"移动文件命令: {mv_cmd}")
             else:
-                # 目录使用tar解压命令
-                mv_cmd = f"find {tmp_dir} -name '*.tar.gz' -exec tar -xzf {{}} -C {remote_path} 2>&1 \\;"
-            
+                # 目录：从临时目录解压tar包到目标目录
+                if not callable_tar_result[2]:
+                    raise Exception("tar文件路径为空，无法解压")
+                
+                tar_filename = os.path.basename(callable_tar_result[2])
+                source_tar = f"{tmp_dir}/{tar_filename}"  # tar包在临时目录
+                mv_cmd = f"tar -xzf '{source_tar}' -C '{remote_path}' --strip-components=1 2>&1"
+                logger.info(f"解压tar包命令: {mv_cmd}")
+
             if use_sudo:
-                mv_tar_result = conn.sudo(mv_cmd, hide=True, warn=True)
+                mv_result = conn.sudo(mv_cmd, hide=True, warn=True)
             else:
-                mv_tar_result = conn.run(mv_cmd, hide=True, warn=True)
-            if mv_tar_result.exit_code == 0:
+                mv_result = conn.run(mv_cmd, hide=True, warn=True)
+                
+            if mv_result.exited == 0:
                 logger.info(f'移动/解压文件成功')
             else:
-                logger.error(f'移动/解压文件失败，输出内容为：{mv_tar_result.stdout}')
+                logger.error(f'移动/解压文件失败，输出内容为：{mv_result.stdout}')
+                logger.error(f'错误信息：{mv_result.stderr}')
+                raise Exception(f"移动/解压文件失败: {mv_result.stderr}")
+                
         except Exception as e:
-            logger.error(f'移动/解压文件失败，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}')
+            logger.error(f'移动/解压文件失败，异常信息：{e}')
             raise Exception(f"移动/解压文件失败: {e}")
+
+        finally:
+            # 清理目标临时目录（保持不变）
+            try:
+                clear_dir = f"{home_dir}/.sshexec_packages"
+                cleanup_cmd = f"rm -rf {clear_dir}"
+                if use_sudo:
+                    conn.sudo(cleanup_cmd, hide=True, warn=True)
+                else:
+                    conn.run(cleanup_cmd, hide=True, warn=True)
+                logger.info(f'删除目标临时目录成功 {clear_dir}')
+            except Exception as e:
+                logger.error(f'删除目标临时目录失败 {clear_dir}，异常信息：{e}')
 
     finally:
 

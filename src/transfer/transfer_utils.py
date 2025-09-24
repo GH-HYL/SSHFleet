@@ -104,7 +104,6 @@ def calculate_tar_files(path: str) -> Tuple[int, int, Optional[str]]:
     返回：
         一个元组，包含原始大小（单位：字节）、压缩后大小（单位：字节）、临时压缩包路径（如果有）
     """
-
     try:
         path = os.path.abspath(os.path.normpath(path))
         if os.path.isfile(path):
@@ -128,10 +127,10 @@ def calculate_tar_files(path: str) -> Tuple[int, int, Optional[str]]:
             temp_tar_path = None
             compressed_size = original_total  # 默认使用原始大小
             
-            # 不跟踪符号链接的压缩
             try:
                 temp_tar_path = os.path.join(tempfile.gettempdir(), f"size_estimate_{os.urandom(4).hex()}.tar.gz")
                 with tarfile.open(temp_tar_path, "w:gz") as tar:
+                    # 修改：保留完整的目录结构，包括顶层目录
                     tar.add(path, arcname=os.path.basename(path), filter=lambda info: None if os.path.islink(info.name) else info)
                 compressed_size = os.path.getsize(temp_tar_path)
                 # 计算压缩率
@@ -150,8 +149,7 @@ def calculate_tar_files(path: str) -> Tuple[int, int, Optional[str]]:
     
     logger.error(f'计算大小执行未正常结束，返回全0和None')
     return (0, 0, None)
-
-
+    
 def chmod_chown_remote_files(conn, dir, user):
     """
     统一修改权限和所有者
