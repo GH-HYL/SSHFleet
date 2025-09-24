@@ -5,9 +5,10 @@
 # 系统或第三方模块
 import os
 import signal
-from venv import logger
+from loguru import logger
 from typing import Dict, Any
 from fabric import Connection, Config
+
 # 自定义模块
 from src import config
 import src.utils as utils
@@ -44,8 +45,8 @@ def create_ssh_connection(node_info: Dict[str, Any], args: Any) -> Connection:
     connect_kwargs = {
         "timeout": getattr(args, 'conntime', 5),  # TCP连接超时
         "auth_timeout": getattr(args, 'conntime', 5),  # SSH认证超时
-        "banner_timeout": 10,  # SSH banner接收超时
-        "channel_timeout": getattr(args, 'execute_timeout', 5),  # 通道操作超时（适合文件传输）
+        "banner_timeout": 5,  # SSH banner接收超时
+        # "channel_timeout": getattr(args, 't', 5),  # 通道操作超时（适合文件传输）
     }
 
     # 添加认证信息
@@ -68,7 +69,7 @@ def create_ssh_connection(node_info: Dict[str, Any], args: Any) -> Connection:
     # config_obj = Config(load_ssh_configs=False)
     
     # 或者使用自定义SSH配置
-    config_obj = Config(ssh_config=None)
+    # config_obj = Config(ssh_config=None)
 
     # 创建连接对象
     try:
@@ -77,12 +78,13 @@ def create_ssh_connection(node_info: Dict[str, Any], args: Any) -> Connection:
             port=node_info["port"],
             user=node_info["user"],
             connect_kwargs=connect_kwargs,
-            config=config_obj  # 添加配置对象
+            # config=config_obj  # 添加配置对象
         )
-        logger.info(f"创建SSH连接成功: {node_info['ip']}:{node_info['port']} 账号 {node_info['user']}")
+
+        logger.info(f"创建SSH连接成功: {node_info['ip']}:{node_info['port']} 账号：{node_info['user']}")
         return conn
     except Exception as e:
-        logger.error(f"创建SSH连接失败 {node_info['ip']}:{node_info['port']} 账号 {node_info['user']} 错误信息：{str(e)}")
+        logger.error(f"创建SSH连接失败 {node_info['ip']}:{node_info['port']} 账号：{node_info['user']} 异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         raise
 
 

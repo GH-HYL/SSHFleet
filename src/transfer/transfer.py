@@ -334,9 +334,9 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, A
             try:
                 conn_result = conn.run(":", hide=True)
                 logger.info(f"建立连接成功")
-                logger.info(f"检查连接返回信息：{conn_result}")
+                logger.info(f"检查连接返回信息：{conn_result.stdout.strip()}")
             except Exception as e:
-                logger.error(f"建立连接失败，异常信息：{e}")
+                logger.error(f"建立连接失败，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
                 result["connect_bool"] = False
                 result["exit_bool"] = False
                 result["result_category"] = utils.error_classify(node_info.get('ip', '未知IP'), str(e))
@@ -348,7 +348,7 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, A
             try:
                 transfer_check.check_unix_os(conn)
             except Exception as e:
-                logger.error(f"检查远程操作系统异常，异常信息：{e}")
+                logger.error(f"检查远程操作系统异常，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
                 result["exit_bool"] = False
                 result["result_category"] = str(e)
                 return result
@@ -358,6 +358,7 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, A
                 transfer_check.perform_pre_checks(conn, args.p, total_size, use_sudo, result)
                 logger.info(f"预检查执行成功")
             except Exception as e:
+                logger.error(f"预检查执行异常，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
                 result["exit_bool"] = False
                 result["result_category"] = str(e)
                 return result
@@ -367,7 +368,7 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, A
                 sftp_upload(conn, node_info, args.u, args.p, transfer_progress, task_id, info_progress, info_task, use_sudo)
                 logger.info(f"单个节点的上传文件或目录任务成功完成")
             except Exception as e:
-                logger.error(f"上传文件或目录失败，异常信息：{e}")
+                logger.error(f"上传文件或目录失败，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
                 result["exit_bool"] = False
                 result["result_category"] = str(e)
                 return result
@@ -379,7 +380,7 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, A
             result["result_category"] = "传输成功"
 
     except Exception as e:
-        logger.error(f"上传文件或目录失败，出现未识别的异常信息：{e}")
+        logger.error(f"上传文件或目录失败，出现未识别的异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         result["result_category"] = "出现未识别异常" if not result["result_category"] else result["result_category"]
             
     finally:
