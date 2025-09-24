@@ -548,7 +548,7 @@ def execute_transfer(args: Any, nodesinfos: List[Dict[str, Any]]) -> List[Dict[s
                 # 结果字典初始化
                 result = transfer_utils.initialize_result_dict(node_info, args, upload=True)
                 
-                logger.info(f"开始处理节点：{node_info['ip']}，i值为：{i}")
+                logger.info(f"开始处理节点：ip {node_info['ip']} 端口 {node_info['port']} 账号 {node_info['user']}，当前执行顺序i值为：{i}")
                 # 成功/失败统计
                 exit_counts = Counter(d.get('exit_bool') for d in results)
                 success_counts = exit_counts.get(True, 0)
