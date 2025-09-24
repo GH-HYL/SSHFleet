@@ -9,6 +9,8 @@ from typing import Dict, Any
 from posixpath import join as posix_join
 from invoke.exceptions import UnexpectedExit
 
+# 自定义模块
+import src.transfer.transfer_utils as transfer_utils
 
 def check_path_exists(conn: Connection, path: str, use_sudo: bool) -> bool:
     """检查路径是否存在"""
