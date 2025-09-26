@@ -326,7 +326,10 @@ def format_statistic_results_to_terminal(results_statistic: dict) -> None:
     print(f'\n')
     print('═' * 48)
     print(f"  执行耗时： {results_statistic['global_cost_time']}  秒")
-    print(f"  {config.COLOR_CYAN}节点总数:{config.COLOR_RESET} {results_statistic['nodeinofs_total']}  {config.COLOR_CYAN}完成总数：{config.COLOR_RESET}{results_statistic['results_total']}  {config.COLOR_CYAN}总数校验：{config.COLOR_RESET}{results_statistic['verify_color']}{results_statistic['verify']}{config.COLOR_RESET}")
+    if results_statistic['verify'] == '通过':
+        print(f"  {config.COLOR_CYAN}节点总数:{config.COLOR_RESET} {results_statistic['nodeinofs_total']}  {config.COLOR_CYAN}完成总数：{config.COLOR_RESET}{results_statistic['results_total']}")
+    else:
+        print(f"  {config.COLOR_CYAN}节点总数:{config.COLOR_RESET} {results_statistic['nodeinofs_total']}  {config.COLOR_CYAN}完成总数：{config.COLOR_RESET}{results_statistic['results_total']}  {config.COLOR_CYAN}总数校验：{config.COLOR_RESET}{results_statistic['verify_color']}{results_statistic['verify']}{config.COLOR_RESET}")
     print(f"  {config.COLOR_GREEN}成功:{config.COLOR_RESET} {results_statistic['success_counts']}   {config.COLOR_RED}失败:{config.COLOR_RESET} {results_statistic['fail_counts']}")
     
     if results_statistic['sorted_fail_categories']:
@@ -384,8 +387,8 @@ def format_statistic_results_to_report(results_statistic: dict, log_dir: str, ar
         f.write(f'  节点数量： {results_statistic["nodeinofs_total"]}\n')
         if args.c or args.s:
             f.write(f'  并发数值： {args.n}\n')
-        if args.conntime:
-            f.write(f'  连接超时： {args.conntime}s\n')
+        if args.ct:
+            f.write(f'  连接超时： {args.ct}s\n')
         if args.t:
             if args.c or args.s:
                 f.write(f'  执行超时： {args.t}s\n')

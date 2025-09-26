@@ -35,7 +35,7 @@ def create_ssh_connection(node_info: Dict[str, Any], args: Any) -> Connection:
 
     # 准备连接参数 - 只保留必要的参数
     connect_kwargs = {
-        "timeout": getattr(args, 'conntime', 5),  # TCP连接超时
+        "timeout": getattr(args, 'ct', 5),  # TCP连接超时
         "auth_timeout": 5,  # SSH认证超时
         "banner_timeout": 5,  # SSH banner接收超时
     }
@@ -108,7 +108,7 @@ def calculate_tar_files(path: str) -> Tuple[int, int, Optional[str]]:
         path = os.path.abspath(os.path.normpath(path))
         if os.path.isfile(path):
             original_size = os.path.getsize(path)
-            logger.info(f"返回文件计算大小数值: {path} 原始大小: {original_size}，单个文件未压缩")
+            logger.info(f"返回文件计算大小数值: {path} 原始大小: {format_size(original_size)}，单个文件未压缩")
             return (original_size, original_size, None)
         elif os.path.isdir(path):
             # 计算原始大小
@@ -135,13 +135,12 @@ def calculate_tar_files(path: str) -> Tuple[int, int, Optional[str]]:
                 compressed_size = os.path.getsize(temp_tar_path)
                 # 计算压缩率
                 compression_ratio = compressed_size / original_total if original_total > 0 else 0
-                logger.info(f'压缩成功，压缩前大小: {format_size(original_total)}，压缩后大小：{format_size(compressed_size)}，压缩率：{compression_ratio:.2%}')
 
             except Exception as e:
                 logger.warning(f'压缩失败，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}')
                 raise Exception(f"压缩失败")
 
-            logger.info(f'返回文件计算大小数值，原始：{original_total}, 压缩：{compressed_size}, 临时压缩路径：{temp_tar_path}')
+            logger.info(f'返回文件计算大小数值，原始：{format_size(original_total)}, 压缩：{format_size(compressed_size)}，压缩率：{compression_ratio:.2%}， 临时压缩路径：{temp_tar_path}')
             return (original_total, compressed_size, temp_tar_path)
     except Exception as e:
         logger.error(f'计算大小失败返回全0和None, 异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}')
@@ -216,7 +215,7 @@ def initialize_result_dict(node_info: Dict[str, Any], args: Any, upload: bool = 
         "port": node_info.get("port"),
         "user": node_info.get("user"),
         "password": node_info.get("password"),
-        "connect_timeout": args.conntime,
+        "connect_timeout": args.ct,
         "transfer_timeout": args.t,
     }
     if upload:

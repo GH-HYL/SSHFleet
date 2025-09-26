@@ -24,10 +24,10 @@ def parse_args():
     '''参数解析函数'''
     
     parser = argparse.ArgumentParser(
-        description=f"\n基于Python3 AsyncSSH 的 批量执行和传输工具\n"
+        description=f"\n基于Python3库工具 AsyncSSH 和 Paramiko 的批量执行和传输工具\n"
                     "\n功能说明:\n"
-                    "  执行模式: 命令、脚本、上传、下载、打包\n"
-                    "  模式说明：以上模式分别用于执行命令、执行脚本、上传本地文件或目录到远程主机、下载远程文件或目录到本地主机，打包最新日志到当前路径\n"
+                    "  执行模式: c、s、u、p、z\n"
+                    "  模式说明：执行命令、执行脚本、上传文件、下载文件、打包最新日志\n"
                     "\n示例：\n"
                     "  命令模式: python3 sshexec.py -c \"ls -l\" -f nodes.csv\n"
                     "  脚本模式: python3 sshexec.py -s script.sh -f nodes.csv\n"
@@ -38,20 +38,20 @@ def parse_args():
         usage=f"\npython3 sshexec.py  ( -c | -s | -u | -d | -z )  ( -f ) ( -p ) [其他可选参数]\n"
     )
     try:
-        parser.add_argument('-c', metavar='command', help='（命令模式）          远程执行命令')
-        parser.add_argument('-s', metavar='script', help='（脚本模式）          远程执行脚本')
-        parser.add_argument('-u', metavar='upload', help=' （上传模式）          本地上传文件或目录路径')
-        parser.add_argument('-d', metavar='download', help=' （下载模式）          远程下载文件或目录路径（绝对路径）')
-        parser.add_argument('-z', action='store_true', help='            （打包模式）           打包最新日志到当前路径，注意：打包前会删除当前旧打包文件')
-        parser.add_argument('-f', metavar='csv_file', help='                      节点信息的 CSV 文件 （ -c 或 -s 或 -u 或 -d 时必填）')
-        parser.add_argument('-p', metavar='path', help='                          上传文件或目录的路径、下载文件存放的目录路径（ -u 或 -d 时必填）')
-        parser.add_argument('-m', metavar='mode', choices=['direct', 'sudo'],default=config.DEFAULT_SUDO_MODE,  help=f'     [默认值: {config.DEFAULT_SUDO_MODE if config.DEFAULT_SUDO_MODE else "direct"}]       执行命令或脚本的权限模式 ，“direct” 为普通执行，“sudo” 为以 sudo 权限执行 （ -c 或 -s 专用，可选填）')
-        parser.add_argument('-t', metavar='execute_timeout',type=int, help=f'     [默认值: 命令模式默认{config.DEFAULT_TIMEOUT_EXCUTE if config.DEFAULT_TIMEOUT_EXCUTE else "60"}秒；传输传输模式默认{config.DEFAULT_TIMEOUT_TRANSFER if config.DEFAULT_TIMEOUT_TRANSFER else "300"}秒]   设置超时时间（秒）')
-        parser.add_argument('-n', metavar='number', type=int, default=0, help='                 工作线程数，默认使用最大并发线程数执行，其他值为指定并发线程数 （ -c 或 -s 专用，可选填）') 
-        parser.add_argument('-e', metavar='env', default='', type=str, help=f'             环境变量，默认为空，可在配置文件进行配置 （ -c 或 -s 专用，可选填）') 
-        parser.add_argument('-k', metavar='key',type=str, nargs='?', const='no_value', default='', help=f'     [默认值:家目录私钥]  秘钥登陆：使用秘钥登录，将应用到所有节点链接（优先使用秘钥），可指定秘钥文件路径')
-        parser.add_argument('--conntime', metavar='connect_timeout',type=int, default=config.DEFAULT_TIMEOUT_CONNECT, help=f'     [默认值: {config.DEFAULT_TIMEOUT_CONNECT if config.DEFAULT_TIMEOUT_CONNECT else "10"}]秒   设置超时时间（秒）')
-        parser.add_argument('--disinteractive', action='store_true', help='                                取消高危命令告警和配置信息的交互确认，直接执行，默认需要交互确认')
+        parser.add_argument('-c', metavar='command', help='     （命令模式）          远程执行命令')
+        parser.add_argument('-s', metavar='script', help='     （脚本模式）          远程执行脚本')
+        parser.add_argument('-u', metavar='upload', help='     （上传模式）          本地上传文件或目录路径')
+        parser.add_argument('-d', metavar='download', help='     （下载模式）          远程下载文件或目录路径（绝对路径）')
+        parser.add_argument('-z', action='store_true', help='     （打包模式）          打包最新日志到当前路径，注意：打包前会删除当前旧打包文件')
+        parser.add_argument('-f', metavar='csv_file', help='                           节点信息的 CSV 文件 （ -c 或 -s 或 -u 或 -d 时必填）')
+        parser.add_argument('-p', metavar='path', help='                           上传文件或目录的路径、下载文件存放的目录路径（ -u 或 -d 时必填）')
+        parser.add_argument('-m', metavar='mode', choices=['direct', 'sudo'],default=config.DEFAULT_SUDO_MODE,  help=f'     [默认: {config.DEFAULT_SUDO_MODE if config.DEFAULT_SUDO_MODE else "direct"}]          c、s模式的执行权限 ：“direct” 用户权限执行；“sudo” root 权限执行')
+        parser.add_argument('-t', metavar='execute_timeout',type=int, help=f'     [默认: {config.DEFAULT_TIMEOUT_EXCUTE if config.DEFAULT_TIMEOUT_EXCUTE else "60"} 或 {config.DEFAULT_TIMEOUT_TRANSFER if config.DEFAULT_TIMEOUT_TRANSFER else "300"} ]    执行超时时间（秒）：c、s模式默认{config.DEFAULT_TIMEOUT_EXCUTE if config.DEFAULT_TIMEOUT_EXCUTE else "60"}；u、p模式{config.DEFAULT_TIMEOUT_TRANSFER if config.DEFAULT_TIMEOUT_TRANSFER else "300"}')
+        parser.add_argument('-n', metavar='number', type=int, default=0, help='     [默认：最大]          c、s模式并发执行数，默认使用节点数，可指定并发梳理') 
+        parser.add_argument('-e', metavar='env', default='', type=str, help=f'                           环境变量，默认为空，可在配置文件进行配置 （ -c 或 -s 专用，可选填）') 
+        parser.add_argument('-k', metavar='key',type=str, nargs='?', const='no_value', default='', help=f'     [默认:不使用]         使用秘钥登陆：-k 指定私钥路径（不指定路径默认家目录私钥）')
+        parser.add_argument('-ct', metavar='connect_timeout',type=int, default=config.DEFAULT_TIMEOUT_CONNECT, help=f'     [默认值: {config.DEFAULT_TIMEOUT_CONNECT if config.DEFAULT_TIMEOUT_CONNECT else "10"}]           连接超时时间（秒）')
+        parser.add_argument('--disinteractive', action='store_true', help='                           取消高危命令告警和配置信息的交互确认，直接执行，默认需要交互确认')
     except Exception as e:
         print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:parse_args]{config.COLOR_RESET} 参数初始化失败: {str(e)}", file=sys.stderr)
         sys.exit(1)
@@ -364,8 +364,8 @@ def arguments_confirm( args, nodes ):
         info_table.append(("", ""))
 
     # 3. 超时设置
-    if args.conntime:
-        info_table.append(("连接超时", f"{args.conntime}s"))
+    if args.ct:
+        info_table.append(("连接超时", f"{args.ct}s"))
     if args.t:
         if args.c or args.s:
             info_table.append(("执行超时", f"{args.t}s"))

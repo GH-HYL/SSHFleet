@@ -157,7 +157,7 @@ def check_arguments(args):
 
     # if args.connect_timeout:
     #     if not args.connect_timeout.isdigit():
-    #         utils.print_error_informantion_and_exit("check_arguments", f" --conntimeout 参数格式错误，连接超时时间必须是正整数，当前值：{args.connect_timeout}")
+    #         utils.print_error_informantion_and_exit("check_arguments", f" --ctout 参数格式错误，连接超时时间必须是正整数，当前值：{args.connect_timeout}")
 
 
 def check_script_file(script_path):

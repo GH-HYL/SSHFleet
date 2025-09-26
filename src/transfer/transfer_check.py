@@ -23,32 +23,70 @@ def check_path_exists(conn: Connection, path: str, use_sudo: bool) -> bool:
         logger.warning(f"路径不存在，当前路径: {path}")
         return False
 
-
 def check_disk_space(conn: Connection, current_path: str, original_size: int, use_sudo: bool) -> int:
     """
-    检查远程路径所在磁盘的剩余空间(KB)
+    功能：
+        检查远程路径所在磁盘的剩余空间是否充足
+    
+    参数：
+        conn: Connection对象 - SSH连接对象
+        current_path: str - 要检查的路径
+        original_size: int - 原始文件大小（字节）
+        use_sudo: bool - 是否使用sudo权限执行命令
+    
+    返回：
+        int - 剩余磁盘空间（KB）
+    
+    异常：
+        抛出Exception当无法获取磁盘空间或空间不足时
     """
-
-    df_command = f"df -k --output=avail {current_path} | tail -n 1"
+    # 构造命令获取指定路径的剩余空间(KB)
+    df_command = f"df -Pk {current_path} | tail -n 1 | awk '{{print $4}}'"
+    
     try:
-        disk_free = conn.sudo(df_command, hide=True) if use_sudo else conn.run(df_command, hide=True)
-        logger.info(f"路径 {current_path} 磁盘空间充足")
-    except UnexpectedExit:
-        logger.error(f"无法获取路径 {current_path} 的磁盘空间信息")
+        # 根据权限选择执行方式
+        cmd_exec = conn.sudo if use_sudo else conn.run
+        disk_free_result = cmd_exec(df_command, hide=True)
+        logger.info(f"命令获取路径 {current_path} 的磁盘空间信息成功，命令返回结果: {disk_free_result.stdout.strip()}")
+
+    except UnexpectedExit as e:
+        logger.error(f"无法获取路径 {current_path} 的磁盘空间信息: {str(e)}")
         raise Exception(f"无法获取磁盘空间信息")
     
-    disk_free = int(disk_free.stdout.strip())
-
-    if disk_free < original_size / 1024:  # 转换为KB比较
-        logger.error(f"远程路径磁盘空间不足,当前路径: {current_path}")
-        raise Exception("远程路径磁盘空间不足")
-
+    try:
+        disk_free = int(disk_free_result.stdout.strip())
+    except ValueError as e:
+        logger.error(f"磁盘空间信息转换失败: {disk_free_result.stdout.strip()}")
+        
+    # 计算所需最小空间(原始大小的2倍，转换为KB)
+    required_space = original_size / 512  # 等价于 original_size*2/1024
+    
+    # 检查磁盘空间是否充足
+    if disk_free != '':
+        if disk_free < required_space:
+            error_msg = f"路径 {current_path} 磁盘空间不足, 需要 {required_space}KB, 剩余 {disk_free}KB"
+            logger.error(error_msg)
+            raise Exception(error_msg)
+        else:
+            logger.info(f"路径 {current_path} 磁盘空间充足, 剩余空间: {transfer_utils.format_size(disk_free*1000)}")
+    else:
+        logger.warning(f"无法获取路径 {current_path} 的磁盘空间信息，跳过磁盘空间检查限制")
+    
     return disk_free
 
 
 def check_single_path_writable(conn: Connection, current_path: str, use_sudo: bool) -> None:
     """
-    检查单个路径的可写性
+    功能：
+        检查单个路径是否可写
+    
+    参数：
+        conn: Connection对象 - SSH连接对象
+        current_path: str - 要检查的路径
+        use_sudo: bool - 是否使用sudo权限执行命令
+
+    返回：
+        None
     """
     
     # 检查可写性（创建测试文件）
@@ -82,7 +120,20 @@ def check_single_path_writable(conn: Connection, current_path: str, use_sudo: bo
 
 
 def perform_pre_checks(conn: Connection, remote_path: str, original_size: int, use_sudo: bool, result: Dict[str, Any]) -> None:
-    """执行所有预检查"""
+    """
+    功能：
+        执行所有预检查，包括路径是否存在、磁盘空间是否充足、路径是否可写
+    
+    参数：
+        conn: Connection对象 - SSH连接对象
+        remote_path: str - 要检查的远程路径
+        original_size: int - 原始文件大小（字节）
+        use_sudo: bool - 是否使用sudo权限执行命令
+        result: Dict[str, Any] - 存储检查结果的字典
+    
+    返回：
+        None
+    """
 
     current_path = remote_path.rstrip('/')
     
@@ -93,7 +144,6 @@ def perform_pre_checks(conn: Connection, remote_path: str, original_size: int, u
             logger.debug(f"当前路径存在")
             # 检查远程路径磁盘空间
             result["disk_free"] = check_disk_space(conn, current_path, original_size, use_sudo)
-            logger.info(f"可用磁盘空间: {result['disk_free']} KB")
             # 检查远程路径磁盘可写性
             check_single_path_writable(conn, current_path, use_sudo)
             logger.info(f"当前路径磁盘可写")

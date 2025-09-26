@@ -342,7 +342,7 @@ async def asyncssh_executor_manager(args, runners: List[Dict[str, str]], log_dir
             full_command=full_command,
             env=args.e,
             use_sudo=use_sudo,
-            connect_timeout=args.conntime,
+            connect_timeout=args.ct,
             exec_timeout=args.t,
             max_concurrency=args.n,
             interpreter=interpreter,
