@@ -23,6 +23,8 @@
 import sys
 from datetime import datetime
 
+from rich.repr import T
+
 # 自定义模块
 import src.utils as utils
 import src.check as check
@@ -45,7 +47,10 @@ def main():
         utils.print_error_informantion_and_exit("check.check_configs", f"配置文件检查失败: {str(e)}")
 
     # 检查代码文件是否都存在
-    check.check_files_exist()
+    try:
+        check.check_files_exist()
+    except Exception as e:
+        utils.print_error_informantion_and_exit("check.check_files_exist", f"检查代码文件是否都存在失败: {str(e)}")
 
     # 参数解析
     try:
@@ -62,9 +67,9 @@ def main():
     # 执行打包历史记录
     if args.z:
         try:
-            utils.zip_latest_history(args)
+            core.zip_latest_history(args)
         except Exception as e:
-            utils.print_error_informantion_and_exit("utils.zip_latest_history", f"打包历史记录失败: {str(e)}")
+            utils.print_error_informantion_and_exit("core.zip_latest_history", f"打包历史记录失败: {str(e)}")
             
     # 执行全量检查函数（n个）
     try:

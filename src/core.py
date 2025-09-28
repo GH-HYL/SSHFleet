@@ -51,6 +51,7 @@ def parse_args():
         parser.add_argument('-e', metavar='env', default='', type=str, help=f'                           环境变量，默认为空，可在配置文件进行配置 （ -c 或 -s 专用，可选填）') 
         parser.add_argument('-k', metavar='key',type=str, nargs='?', const='no_value', default='', help=f'     [默认:不使用]         使用秘钥登陆：-k 指定私钥路径（不指定路径默认家目录私钥）')
         parser.add_argument('-ct', metavar='connect_timeout',type=int, default=config.DEFAULT_TIMEOUT_CONNECT, help=f'     [默认值: {config.DEFAULT_TIMEOUT_CONNECT if config.DEFAULT_TIMEOUT_CONNECT else "10"}]           连接超时时间（秒）')
+        parser.add_argument('-r', metavar='remark', default='', type=str, help=f'                           备注信息，默认空，用于生成历史记录文件名后缀') 
         parser.add_argument('--disinteractive', action='store_true', help='                           取消高危命令告警和配置信息的交互确认，直接执行，默认需要交互确认')
     except Exception as e:
         print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:parse_args]{config.COLOR_RESET} 参数初始化失败: {str(e)}", file=sys.stderr)
@@ -371,6 +372,11 @@ def arguments_confirm( args, nodes ):
             info_table.append(("执行超时", f"{args.t}s"))
         if args.u or args.d:
             info_table.append(("传输超时", f"{args.t}s"))
+
+    # 备注信息
+    if args.r:
+        info_table.append(("备注信息", args.r.strip()))
+
     # 打印信息表格
     max_label_len = max(len(label) for label, _ in info_table if label)  # 基础字符长度
 
@@ -544,6 +550,87 @@ def calculate_results_statistics(results: list, node_infos: list, args: argparse
 
 
 
+def zip_latest_history(args):
+    '''打包最新的历史记录日志文件为 ZIP 或 TAR 格式'''
+
+    history_dir = config.DEFAULT_DIR_HISTORYS
+
+    # -z 参数需要单独使用，与所有其他参数互斥
+    if args.z:
+        if len(sys.argv) > 2:
+            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -z 模式不能与其他参数一起使用", file=sys.stderr)
+            sys.exit(1)
+
+    if not os.path.isdir(history_dir):
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:package_latest_history]{config.COLOR_RESET} 历史记录目录 '{history_dir}' 不存在", file=sys.stderr)
+        print("提示: 请先至少一次执行任务以生成历史记录")
+        sys.exit(1)
+
+    log_dirs = [d for d in os.listdir(history_dir) if os.path.isdir(posix_join(history_dir, d))]
+    if not log_dirs:
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:package_latest_history]{config.COLOR_RESET} 历史记录目录 '{history_dir}' 中没有日志文件夹", file=sys.stderr)
+        print("提示: 请先至少一次执行任务以生成历史记录")
+        sys.exit(1)
+
+    # 按目录名排序，假设目录名格式为 log-YYYYMMDD_HHMMSS
+    log_dirs.sort(reverse=True, key=lambda x: x.replace('_', '')) 
+    latest_log_dir = log_dirs[0]
+
+    # 拼接压缩包名称
+    working_dir = os.getcwd()
+    package_name = f"log-{latest_log_dir}"
+    zip_path = posix_join(working_dir, f"{package_name}.zip")
+    tar_path = posix_join(working_dir, f"{package_name}.tar")
+
+
+    # 筛选已存在的 ZIP 文件并删除
+    zip_pattern = re.compile(r'log-\d{8}_\d{6}\.zip') 
+    existing_zip_files = [f for f in os.listdir(working_dir) if zip_pattern.match(f)]
+    for f in existing_zip_files:
+        file_path = posix_join(working_dir, f)
+        os.remove(file_path)
+        print(f"已删除旧打包文件 {f}")
+
+    # 筛选已存在的 TAR 文件并删除
+    tar_pattern = re.compile(r'log-\d{8}_\d{6}\.tar') 
+    existing_tar_files = [f for f in os.listdir(working_dir) if tar_pattern.match(f)] 
+    for f in existing_tar_files:
+        file_path = posix_join(working_dir, f)
+        os.remove(file_path)
+        print(f"已清理当前路径下旧打包文件 {f}")
+
+    success = False
+    # 尝试使用 ZIP 打包
+    if not success:
+        try:
+            import zipfile
+            with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_STORED) as zipf:
+                source_dir = posix_join(history_dir, latest_log_dir)
+                for root, _, files in os.walk(source_dir):
+                    for file in files:
+                        file_path = posix_join(root, file)
+                        arcname = os.path.relpath(file_path, source_dir)
+                        zipf.write(file_path, arcname)
+            print(f"ZIP打包成功: {os.path.basename(zip_path)}")
+            success = True
+        except Exception as e:
+            print(f"ZIP打包失败: {str(e)}", file=sys.stderr)
+
+    # 如果 ZIP 打包失败，尝试使用 TAR 打包
+    if not success:
+        try:
+            import tarfile
+            source_dir = posix_join(history_dir, latest_log_dir)
+            with tarfile.open(tar_path, "w") as tar:
+                tar.add(source_dir, arcname=os.path.basename(source_dir))
+            print(f"TAR打包成功: {os.path.basename(tar_path)}")
+            success = True
+        except Exception as e:
+            print(f"TAR打包失败: {str(e)}", file=sys.stderr)
+
+    if not success:
+        print("未找到可用的打包工具 (zipfile 或 tarfile)", file=sys.stderr)
+     
 
 
 

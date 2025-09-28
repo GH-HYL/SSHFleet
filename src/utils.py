@@ -42,87 +42,6 @@ def get_user_confirmation(prompt, yorn=False):
         sys.exit(1)
 
 
-def zip_latest_history(args):
-    '''打包最新的历史记录日志文件为 ZIP 或 TAR 格式'''
-
-    history_dir = config.DEFAULT_DIR_HISTORYS
-
-    # -z 参数需要单独使用，与所有其他参数互斥
-    if args.z:
-        if len(sys.argv) > 2:
-            print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:check_arguments]{config.COLOR_RESET} -z 模式不能与其他参数一起使用", file=sys.stderr)
-            sys.exit(1)
-
-    if not os.path.isdir(history_dir):
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:package_latest_history]{config.COLOR_RESET} 历史记录目录 '{history_dir}' 不存在", file=sys.stderr)
-        print("提示: 请先至少一次执行任务以生成历史记录")
-        sys.exit(1)
-
-    log_dirs = [d for d in os.listdir(history_dir) if os.path.isdir(posix_join(history_dir, d))]
-    if not log_dirs:
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:package_latest_history]{config.COLOR_RESET} 历史记录目录 '{history_dir}' 中没有日志文件夹", file=sys.stderr)
-        print("提示: 请先至少一次执行任务以生成历史记录")
-        sys.exit(1)
-
-    # 按目录名排序，假设目录名格式为 log-YYYYMMDD_HHMMSS
-    log_dirs.sort(reverse=True, key=lambda x: x.replace('_', '')) 
-    latest_log_dir = log_dirs[0]
-
-    # 拼接压缩包名称
-    working_dir = os.getcwd()
-    package_name = f"log-{latest_log_dir}"
-    zip_path = posix_join(working_dir, f"{package_name}.zip")
-    tar_path = posix_join(working_dir, f"{package_name}.tar")
-
-
-    # 筛选已存在的 ZIP 文件并删除
-    zip_pattern = re.compile(r'log-\d{8}_\d{6}\.zip') 
-    existing_zip_files = [f for f in os.listdir(working_dir) if zip_pattern.match(f)]
-    for f in existing_zip_files:
-        file_path = posix_join(working_dir, f)
-        os.remove(file_path)
-        print(f"已删除旧打包文件 {f}")
-
-    # 筛选已存在的 TAR 文件并删除
-    tar_pattern = re.compile(r'log-\d{8}_\d{6}\.tar') 
-    existing_tar_files = [f for f in os.listdir(working_dir) if tar_pattern.match(f)] 
-    for f in existing_tar_files:
-        file_path = posix_join(working_dir, f)
-        os.remove(file_path)
-        print(f"已清理当前路径下旧打包文件 {f}")
-
-    success = False
-    # 尝试使用 ZIP 打包
-    if not success:
-        try:
-            import zipfile
-            with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_STORED) as zipf:
-                source_dir = posix_join(history_dir, latest_log_dir)
-                for root, _, files in os.walk(source_dir):
-                    for file in files:
-                        file_path = posix_join(root, file)
-                        arcname = os.path.relpath(file_path, source_dir)
-                        zipf.write(file_path, arcname)
-            print(f"ZIP打包成功: {os.path.basename(zip_path)}")
-            success = True
-        except Exception as e:
-            print(f"ZIP打包失败: {str(e)}", file=sys.stderr)
-
-    # 如果 ZIP 打包失败，尝试使用 TAR 打包
-    if not success:
-        try:
-            import tarfile
-            source_dir = posix_join(history_dir, latest_log_dir)
-            with tarfile.open(tar_path, "w") as tar:
-                tar.add(source_dir, arcname=os.path.basename(source_dir))
-            print(f"TAR打包成功: {os.path.basename(tar_path)}")
-            success = True
-        except Exception as e:
-            print(f"TAR打包失败: {str(e)}", file=sys.stderr)
-
-    if not success:
-        print("未找到可用的打包工具 (zipfile 或 tarfile)", file=sys.stderr)
-     
 def remove_command_fist_last_same_symbol(cmd_str):
     """
     功能：
@@ -261,6 +180,9 @@ def create_log_dir(args) -> str:
     # 最后拼接成的大概路径样子是 history/2025-08-20_12-12-12_command/
     log_dir = posix_join(config.DEFAULT_DIR_HISTORYS, f"{timestamp}_{file_name}")
     
+    if args.r:
+        log_dir = posix_join(config.DEFAULT_DIR_HISTORYS, f"{log_dir}_{args.r.strip()}")
+
     # 生成日志目录（创建完整路径）
     os.makedirs(log_dir, exist_ok=True)
 
