@@ -181,7 +181,7 @@ def create_log_dir(args) -> str:
     log_dir = posix_join(config.DEFAULT_DIR_HISTORYS, f"{timestamp}_{file_name}")
     
     if args.r:
-        log_dir = posix_join(config.DEFAULT_DIR_HISTORYS, f"{log_dir}_{args.r.strip()}")
+        log_dir = log_dir + f"_{args.r.strip()}"
 
     # 生成日志目录（创建完整路径）
     os.makedirs(log_dir, exist_ok=True)

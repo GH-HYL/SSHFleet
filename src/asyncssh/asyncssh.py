@@ -277,11 +277,11 @@ def output_processor(log_dir: str):
     # 打开输出文件
     with open(log_file, 'w', encoding='utf-8') as f:
         while True:
-            logger.info(f"日志消息队列大小: {result_queue.qsize()}")
+            logger.info(f"日志消息队列等待处理数量: {result_queue.qsize()}")
             try:
                 # 从队列中获取结果
                 result = result_queue.get(timeout=3)
-                # 如果收到结束信号，退出循环
+                # 如果收到结束信号，且队列为空，退出循环
                 if result == "DONE":
                     break
                 
