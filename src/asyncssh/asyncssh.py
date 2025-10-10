@@ -133,13 +133,16 @@ async def asyncssh_connect_execute(
                             shell_cost_time = last_line.split("：")[-1].strip()
                             # 移除时间行后的标准输出
                             clean_stdout = "\n".join(output_lines[:-1]).strip()
-                        except (IndexError, ValueError):
+                        except (IndexError, ValueError) as e:
+                            logger.error(f"{runner.get('ip')}：提取执行耗时失败，异常信息为：{e}")
                             shell_cost_time = ""
                             clean_stdout = command_stdout
                     else:
                         clean_stdout = command_stdout
+                        logger.info(f"{runner.get('ip')}：命令执行标准输出，但无执行时间信息")
                 else:
                     clean_stdout = ""
+                    logger.info(f"{runner.get('ip')}：命令执行无标准输出，无执行时间信息")
 
                 # clean_stdout = re.sub(r'\x1b\[[0-9;]*[a-zA-Z]', '', clean_stdout)
                 # 处理移除clean_stdout中的颜色转义内容 例如：^[[0;33;40m3.09^[[0m 等

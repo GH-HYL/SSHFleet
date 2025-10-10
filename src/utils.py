@@ -207,7 +207,7 @@ def loguru_logger_config(log_dir: str) -> None:
     
     logger.remove()  # 移除默认的终端输出处理器
     logger.add(
-        log_file_path,  # 替换为你想要的文件路径
+        log_file_path,  # 文件路径
         level="DEBUG",  # 记录DEBUG及以上级别的日志
         enqueue=True,  # 多进程安全
         encoding="utf-8",  # 使用UTF-8编码

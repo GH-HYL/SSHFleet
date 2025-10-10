@@ -2,7 +2,6 @@
 # SSHexec asyncssh工具文件
 
 # 系统或第三方模块
-from math import log
 import time
 from loguru import logger
 import signal

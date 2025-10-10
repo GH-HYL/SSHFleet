@@ -23,8 +23,6 @@
 import sys
 from datetime import datetime
 
-from rich.repr import T
-
 # 自定义模块
 import src.utils as utils
 import src.check as check
