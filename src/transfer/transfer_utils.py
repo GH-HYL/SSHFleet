@@ -8,7 +8,7 @@ import signal
 import tempfile
 import tarfile
 from typing import Tuple, Optional
-from loguru import logger
+from src.utils import tlog, elog
 from typing import Dict, Any
 from fabric import Connection, Config
 
@@ -65,10 +65,10 @@ def create_ssh_connection(node_info: Dict[str, Any], args: Any) -> Connection:
             connect_kwargs=connect_kwargs,
         )
 
-        logger.info(f"创建SSH连接成功: {node_info['ip']}:{node_info['port']} 账号：{node_info['user']}")
+        elog.info(f"创建SSH连接成功: {node_info['ip']}:{node_info['port']} 账号：{node_info['user']}")
         return conn
     except Exception as e:
-        logger.error(f"创建SSH连接失败 {node_info['ip']}:{node_info['port']} 账号：{node_info['user']} 异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
+        elog.error(f"创建SSH连接失败 {node_info['ip']}:{node_info['port']} 账号：{node_info['user']} 异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         raise
 
 def format_size(size_bytes: int) -> str:
@@ -108,7 +108,7 @@ def calculate_tar_files(path: str) -> Tuple[int, int, Optional[str]]:
         path = os.path.abspath(os.path.normpath(path))
         if os.path.isfile(path):
             original_size = os.path.getsize(path)
-            logger.info(f"返回文件计算大小数值: {path} 原始大小: {format_size(original_size)}，单个文件未压缩")
+            elog.info(f"返回文件计算大小数值: {path} 原始大小: {format_size(original_size)}，单个文件未压缩")
             return (original_size, original_size, None)
         elif os.path.isdir(path):
             # 计算原始大小
@@ -120,7 +120,7 @@ def calculate_tar_files(path: str) -> Tuple[int, int, Optional[str]]:
                         if not os.path.islink(file_path):  # 跳过符号链接
                             original_total += os.path.getsize(file_path)
                     except OSError:
-                        logger.warning(f'计算文件大小时，跳过无权限文件: {file_path}')
+                        elog.warning(f'计算文件大小时，跳过无权限文件: {file_path}')
                         continue
             
             # 创建临时压缩文件估算压缩后大小
@@ -137,16 +137,16 @@ def calculate_tar_files(path: str) -> Tuple[int, int, Optional[str]]:
                 compression_ratio = compressed_size / original_total if original_total > 0 else 0
 
             except Exception as e:
-                logger.warning(f'压缩失败，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}')
+                elog.warning(f'压缩失败，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}')
                 raise Exception(f"压缩失败")
 
-            logger.info(f'返回文件计算大小数值，原始：{format_size(original_total)}, 压缩：{format_size(compressed_size)}，压缩率：{compression_ratio:.2%}， 临时压缩路径：{temp_tar_path}')
+            elog.info(f'返回文件计算大小数值，原始：{format_size(original_total)}, 压缩：{format_size(compressed_size)}，压缩率：{compression_ratio:.2%}， 临时压缩路径：{temp_tar_path}')
             return (original_total, compressed_size, temp_tar_path)
     except Exception as e:
-        logger.error(f'计算大小失败返回全0和None, 异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}')
+        elog.error(f'计算大小失败返回全0和None, 异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}')
         return (0, 0, None)
     
-    logger.error(f'计算大小执行未正常结束，返回全0和None')
+    elog.error(f'计算大小执行未正常结束，返回全0和None')
     return (0, 0, None)
     
 def chmod_chown_remote_files(conn, dir, user):
@@ -156,15 +156,15 @@ def chmod_chown_remote_files(conn, dir, user):
 
     chmod_command = f'chmod -R 755 {dir}'
     if conn.run(chmod_command, hide=True).ok:
-        logger.info(f'修改权限成功 {dir}')
+        elog.info(f'修改权限成功 {dir}')
     else:
-        logger.error(f'修改权限失败 {dir}')
+        elog.error(f'修改权限失败 {dir}')
 
     chown_command = f'chown -R {user} {dir}'
     if conn.run(chown_command, hide=True).ok:
-        logger.info(f'修改所有者成功 {dir}')
+        elog.info(f'修改所有者成功 {dir}')
     else:
-        logger.error(f'修改所有者失败 {dir}')
+        elog.error(f'修改所有者失败 {dir}')
 
     return
 
@@ -189,10 +189,10 @@ def create_dir(conn, dir, use_sudo):
         else:
             mkdir_result = conn.run(mkdir_command, hide=True)
         if mkdir_result.ok:
-            logger.info(f'创建目录成功 {dir}')
+            elog.info(f'创建目录成功 {dir}')
             return True
     except Exception as e:
-        logger.error(f'创建目录失败 {dir}，异常信息：：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}')
+        elog.error(f'创建目录失败 {dir}，异常信息：：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}')
         raise Exception(f"创建目录失败")
         
 
@@ -238,7 +238,7 @@ def handle_interrupt(signum, frame):
         transfer_interrupted = True
         # 关键一步：立即屏蔽后续所有Ctrl+C
         signal.signal(signal.SIGINT, signal.SIG_IGN)
-        logger.info("收到中断信号...")
+        elog.info("收到中断信号...")
         print(f"{config.COLOR_RED}收到中断信号，正在停止任务...{config.COLOR_RESET}")
 
 

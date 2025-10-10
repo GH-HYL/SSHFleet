@@ -138,7 +138,7 @@ def error_classify(ip: str, error_text: str) -> str:
     
     # 转换为小写进行匹配
     error_lower = error_text.lower()
-    logger.info(f"{ip}：错误类型原始文本: {error_text}")
+    elog.info(f"{ip}：错误类型原始文本: {error_text}")
     # 注意：这里的关键词是英文，字典关键词全为小写
     for category, keywords in dict.ERROR_CATEGORIES.items():
         # 获取单个中文的多个关键词
@@ -147,7 +147,7 @@ def error_classify(ip: str, error_text: str) -> str:
             if keyword in error_lower:
                 return category
                 
-    logger.error(f"{ip}：未匹配到错误类型")
+    elog.error(f"{ip}：未匹配到错误类型")
     return "错误未分类"
 
 
@@ -189,32 +189,60 @@ def create_log_dir(args) -> str:
     return log_dir
 
 
-def loguru_logger_config(log_dir: str) -> None:
+def init_tool_logger(log_dir: str):
     """
     功能：
-        配置loguru日志记录器
+        初始化准备日志记录器
 
     参数：
         log_dir: 日志目录路径
         
     返回：
-        None
+        工具日志记录器
     """
 
     # 配置日志 - 只写入文件，不在终端显示
     os.makedirs(log_dir, exist_ok=True)
-    log_file_path = posix_join(log_dir, config.DEFAULT_FILE_LOG)
+    tool_log_file_path = posix_join(log_dir, config.DEFAULT_TOOL_LOG)
     
     logger.remove()  # 移除默认的终端输出处理器
     logger.add(
-        log_file_path,  # 文件路径
+        tool_log_file_path,  # 文件路径
+        filter=lambda r: r["extra"].get("log_type") == "tool_logger",  # 过滤工具日志
+        rotation="50 MB", # 50M 日志文件分割
+        level="DEBUG",  # 记录DEBUG及以上级别的日志
+        encoding="utf-8",  # 使用UTF-8编码
+        format="{time:YYYY-MM-DD HH:mm:ss.SSS} - [{level}] - {message}"  # 自定义格式
+    )
+    global tlog
+    tlog = logger.bind(log_type="tool_logger")
+
+def init_exection_logger(log_dir: str):
+    """
+    功能：
+        初始化执行日志记录器
+
+    参数：
+        log_dir: 日志目录路径
+        
+    返回：
+        执行日志记录器
+    """
+
+    # 配置日志 - 只写入文件，不在终端显示
+    os.makedirs(log_dir, exist_ok=True)
+    exection_log_file_path = posix_join(log_dir, config.DEFAULT_EXEC_LOG)
+    
+    logger.add(
+        exection_log_file_path,  # 文件路径
+        filter=lambda r: r["extra"].get("log_type") == "exec_logger",  # 过滤执行日志
         level="DEBUG",  # 记录DEBUG及以上级别的日志
         enqueue=True,  # 多进程安全
         encoding="utf-8",  # 使用UTF-8编码
-        # format="{time:YYYY-MM-DD HH:mm:ss.SSS} - {function}({line}) [{level}] - {message}"  # 自定义格式
         format="{time:YYYY-MM-DD HH:mm:ss.SSS} - [{level}] - {message}"  # 自定义格式
     )
-
+    global elog
+    elog = logger.bind(log_type="exec_logger")
 
 def print_error_informantion_and_exit( func_name: str, error_str: str ):
     """

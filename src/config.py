@@ -17,8 +17,9 @@ DEFAULT_DIR_HISTORYS = "./historys"              # 历史记录存放目录
 DEFAULT_DIR_PACK_LATEST_LOG = "./"               # 打包最新日志文件目录
 DEFAULT_FILE_OUTPUT = "output.txt"               # 终端输出文件名（txt版）
 DEFAULT_FILE_OUTPUT_XLSX = "output.xlsx"         # 终端输出文件名（xlsx版）
-DEFAULT_FILE_RESULTS = "results.xlsx"            # 结果字典列表文件名
-DEFAULT_FILE_LOG = "msg.log"                     # 日志文件名
+DEFAULT_FILE_RESULTS = "results_dict.xlsx"       # 结果字典列表文件名
+DEFAULT_TOOL_LOG = "sshexec.log"                 # 本工具日志文件名
+DEFAULT_EXEC_LOG = "exection.log"                # 执行日志文件名
 DEFAULT_FILE_REPORT = "report.txt"               # 统计报告文件名
 
 

@@ -263,7 +263,7 @@ def check_configs() -> None:
         'DEFAULT_FILE_OUTPUT': str,
         'DEFAULT_FILE_OUTPUT_XLSX': str,
         'DEFAULT_FILE_RESULTS': str,
-        'DEFAULT_FILE_LOG': str,
+        'DEFAULT_EXEC_LOG': str,
         'DEFAULT_FILE_REPORT': str,
         'DEFAULT_TIMEOUT_CONNECT': int,
         'DEFAULT_TIMEOUT_EXCUTE': int,
@@ -315,7 +315,7 @@ def check_configs() -> None:
         'DEFAULT_FILE_OUTPUT': '终端输出文件名（txt版）',
         'DEFAULT_FILE_OUTPUT_XLSX': '终端输出文件名（xlsx版）',
         'DEFAULT_FILE_RESULTS': '结果字典列表文件名',
-        'DEFAULT_FILE_LOG': '日志文件名',
+        'DEFAULT_EXEC_LOG': '日志文件名',
         'DEFAULT_FILE_REPORT': '统计报告文件名'
     }
 

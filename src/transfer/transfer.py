@@ -7,7 +7,7 @@ import os
 import signal
 import tarfile
 import tempfile
-from loguru import logger
+from src.utils import tlog, elog
 from collections import Counter
 from posixpath import join as posix_join
 from datetime import datetime
@@ -52,9 +52,9 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
     # 获取node_info['user'] 的家目录 的绝对地址
     try:
         home_dir = conn.run(f"echo ~{node_info['user']}", hide=True).stdout.strip()
-        logger.info(f'获取家目录成功：{home_dir}')
+        elog.info(f'获取家目录成功：{home_dir}')
     except Exception as e:
-        logger.error(f'获取家目录失败：{e}')
+        elog.error(f'获取家目录失败：{e}')
         raise Exception(f"获取家目录失败")
 
     chmod_chown_dir = f'{home_dir}/.sshexec_packages'
@@ -68,7 +68,7 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
     try:
         info_progress.update(info_task, status='传输中')
         with conn.sftp() as sftp:
-            logger.info(f'打开sftp成功')
+            elog.info(f'打开sftp成功')
             
             # 改进的重名检测逻辑
             remote_files = set()
@@ -82,7 +82,7 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
                 test_result = conn.run(test_command, hide=True, warn=True)
                 
             if test_result.ok:
-                logger.info(f'remote_path远程路径存在')
+                elog.info(f'remote_path远程路径存在')
                 
                 # 获取远程文件列表（改进版本）
                 try:
@@ -94,10 +94,10 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
                     
                     # 过滤空字符串并规范化路径
                     remote_files = {path.strip() for path in ls_result.stdout.split('\n') if path.strip()}
-                    logger.info(f'获取remote_path远程路径下所有文件成功，共{len(remote_files)}个文件')
+                    elog.info(f'获取remote_path远程路径下所有文件成功，共{len(remote_files)}个文件')
 
                 except Exception as e:
-                    logger.error(f'获取remote_path远程路径下所有文件失败：{e}')
+                    elog.error(f'获取remote_path远程路径下所有文件失败：{e}')
                     raise Exception(f"获取远程文件名失败")
 
                 # 获取本地文件列表（改进版本）
@@ -124,59 +124,59 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
                                 local_files.add(rel_path)
 
                 # 调试信息
-                # logger.debug(f'本地文件: {sorted(local_files)}')
-                # logger.debug(f'远程文件: {sorted(remote_files)}')
+                # elog.debug(f'本地文件: {sorted(local_files)}')
+                # elog.debug(f'远程文件: {sorted(remote_files)}')
                 
                 duplicate_items = local_files & remote_files
 
                 if duplicate_items:
-                    logger.info(f'发现 {len(duplicate_items)} 个重名文件')
-                    logger.info(f'重名文件示例: {list(duplicate_items)[:5]}')  # 只显示前5个
+                    elog.info(f'发现 {len(duplicate_items)} 个重名文件')
+                    elog.info(f'重名文件示例: {list(duplicate_items)[:5]}')  # 只显示前5个
                     raise Exception(f"存在重名文件")
                 else:
-                    logger.info(f'无重名文件，可安全上传')
+                    elog.info(f'无重名文件，可安全上传')
             else:
-                logger.info(f'remote_path远程路径不存在，可安全上传')
+                elog.info(f'remote_path远程路径不存在，可安全上传')
 
             # 创建临时目录（确保父目录存在）
             # 拼接临时目录绝对路径
             tmp_dir = f"{home_dir}/.sshexec_packages/upload_tmp/{os.urandom(4).hex()}"
             
             if transfer_utils.create_dir(conn, tmp_dir, use_sudo=False):
-                logger.info(f'创建临时目录成功：{tmp_dir}')
+                elog.info(f'创建临时目录成功：{tmp_dir}')
             else:
-                logger.error(f'创建临时目录失败：{tmp_dir}')
+                elog.error(f'创建临时目录失败：{tmp_dir}')
                 raise Exception(f"创建临时目录失败")
 
             # 文件/目录上传到临时目录
             if os.path.isfile(local_path):
-                logger.info(f'上传内容为单个文件：{local_path}')
+                elog.info(f'上传内容为单个文件：{local_path}')
                 remote_file = f"{tmp_dir}/{os.path.basename(local_path)}"
                 # 文件传输
                 if callable_tar_result[0] > LARGE_FILE_THRESHOLD:
-                    logger.info(f'上传文件为大文件，超过设定的值：{LARGE_FILE_THRESHOLD}，采用流式传输')
+                    elog.info(f'上传文件为大文件，超过设定的值：{LARGE_FILE_THRESHOLD}，采用流式传输')
                     with open(local_path, 'rb') as f:
                         sftp.putfo(f, remote_file, callback=progress_callback)
                 else:
                     sftp.put(local_path, remote_file, callback=progress_callback)
-                logger.info(f'上传文件成功 {remote_file}')
+                elog.info(f'上传文件成功 {remote_file}')
             else:
-                logger.info(f'上传内容为目录：{local_path}')
+                elog.info(f'上传内容为目录：{local_path}')
                 try:
                     if callable_tar_result[2] is None:
-                        logger.error(f'上传tar包失败，上传任务中，本地为目录，但未正确生成压缩文件路径{callable_tar_result[2]}')
+                        elog.error(f'上传tar包失败，上传任务中，本地为目录，但未正确生成压缩文件路径{callable_tar_result[2]}')
                         raise Exception(f"压缩文件未正常生成")
                     # 上传tar包
                     remote_tar_path = f"{tmp_dir}/{os.path.basename(callable_tar_result[2])}"
                     if callable_tar_result[1] > LARGE_FILE_THRESHOLD:
-                        logger.info(f'上传tar包为大文件，超过设定的值：{LARGE_FILE_THRESHOLD}，采用流式传输')
+                        elog.info(f'上传tar包为大文件，超过设定的值：{LARGE_FILE_THRESHOLD}，采用流式传输')
                         with open(callable_tar_result[2], 'rb') as f:  # ✅ 使用本地tar文件路径
                             sftp.putfo(f, remote_tar_path, callback=progress_callback)  # ✅ remote_tar_path 是远程路径
                     else:
                         sftp.put(callable_tar_result[2], remote_tar_path, callback=progress_callback)
-                    logger.info(f'上传tar包成功 {remote_tar_path}')
+                    elog.info(f'上传tar包成功 {remote_tar_path}')
                 except Exception as e:
-                    logger.error(f'上传tar包失败，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}')
+                    elog.error(f'上传tar包失败，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}')
                     raise Exception(f"上传tar包失败: {e}")
                 
             # 上传完，统一修改临时目录的权限和所有者
@@ -191,7 +191,7 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
                 filename = os.path.basename(local_path)
                 source_file = f"{tmp_dir}/{filename}"  # 文件在临时目录
                 mv_cmd = f"mv -n '{source_file}' '{remote_path}/' 2>&1"
-                logger.info(f"移动文件命令: {mv_cmd}")
+                elog.info(f"移动文件命令: {mv_cmd}")
             else:
                 # 目录：从临时目录解压tar包到目标目录
                 if not callable_tar_result[2]:
@@ -200,7 +200,7 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
                 tar_filename = os.path.basename(callable_tar_result[2])
                 source_tar = f"{tmp_dir}/{tar_filename}"  # tar包在临时目录
                 mv_cmd = f"tar -xzf '{source_tar}' -C '{remote_path}' --strip-components=1 2>&1"
-                logger.info(f"解压tar包命令: {mv_cmd}")
+                elog.info(f"解压tar包命令: {mv_cmd}")
 
             if use_sudo:
                 mv_result = conn.sudo(mv_cmd, hide=True, warn=True)
@@ -208,14 +208,14 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
                 mv_result = conn.run(mv_cmd, hide=True, warn=True)
                 
             if mv_result.exited == 0:
-                logger.info(f'移动/解压文件成功')
+                elog.info(f'移动/解压文件成功')
             else:
-                logger.error(f'移动/解压文件失败，输出内容为：{mv_result.stdout}')
-                logger.error(f'错误信息：{mv_result.stderr}')
+                elog.error(f'移动/解压文件失败，输出内容为：{mv_result.stdout}')
+                elog.error(f'错误信息：{mv_result.stderr}')
                 raise Exception(f"移动/解压文件失败: {mv_result.stderr}")
                 
         except Exception as e:
-            logger.error(f'移动/解压文件失败，异常信息：{e}')
+            elog.error(f'移动/解压文件失败，异常信息：{e}')
             raise Exception(f"移动/解压文件失败: {e}")
 
         finally:
@@ -227,9 +227,9 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
                     conn.sudo(cleanup_cmd, hide=True, warn=True)
                 else:
                     conn.run(cleanup_cmd, hide=True, warn=True)
-                logger.info(f'删除目标临时目录成功 {clear_dir}')
+                elog.info(f'删除目标临时目录成功 {clear_dir}')
             except Exception as e:
-                logger.error(f'删除目标临时目录失败 {clear_dir}，异常信息：{e}')
+                elog.error(f'删除目标临时目录失败 {clear_dir}，异常信息：{e}')
 
     finally:
 
@@ -241,10 +241,10 @@ def sftp_upload(conn: Connection, node_info: Dict[str, Any], local_path: str, re
                 conn.sudo(cleanup_cmd, hide=True, warn=True)
             else:
                 conn.run(cleanup_cmd, hide=True, warn=True)
-            logger.info(f'删除目标临时目录成功 {clear_dir}')
+            elog.info(f'删除目标临时目录成功 {clear_dir}')
             
         except Exception as e:
-            logger.error(f'删除目标临时目录失败 {clear_dir}，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}')
+            elog.error(f'删除目标临时目录失败 {clear_dir}，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}')
 
 
 def sftp_download(
@@ -274,7 +274,7 @@ def sftp_download(
     
     try:
         with conn.sftp() as sftp:
-            logger.info(f'打开sftp成功')
+            elog.info(f'打开sftp成功')
             
             # 检查远程路径是否存在
             test_command = f"test -e '{remote_path}'"
@@ -284,14 +284,14 @@ def sftp_download(
                 test_result = conn.run(test_command, hide=True, warn=True)
                 
             if not test_result.ok:
-                logger.error(f'远程路径不存在：{remote_path}')
+                elog.error(f'远程路径不存在：{remote_path}')
                 raise Exception(f"远程路径不存在")
                 
-            logger.info(f'远程路径存在：{remote_path}')
+            elog.info(f'远程路径存在：{remote_path}')
             
             # 创建本地目录（如果不存在）
             os.makedirs(local_path, exist_ok=True)
-            logger.info(f'创建本地目录成功：{local_path}')
+            elog.info(f'创建本地目录成功：{local_path}')
 
             # def process_item(remote_item: str, local_item: str) -> None:
             #     """递归处理远程项目(文件/目录)"""
@@ -307,13 +307,13 @@ def sftp_download(
             #         if not link_target.startswith(('..', '/')):
             #             os.symlink(link_target, local_item)
             #         transfer_progress.update(task_id, advance=1)
-            #         logger.debug(f'处理符号链接成功：{remote_item} -> {local_item}')
+            #         elog.debug(f'处理符号链接成功：{remote_item} -> {local_item}')
             #         return
                 
             #     # 处理目录
             #     if attrs.st_mode & 0o40000:
             #         os.makedirs(local_item, exist_ok=True)
-            #         logger.debug(f'创建本地目录：{local_item}')
+            #         elog.debug(f'创建本地目录：{local_item}')
             #         for item in sftp.listdir(remote_item):
             #             process_item(
             #                 posix_join(remote_item, item),
@@ -332,13 +332,13 @@ def sftp_download(
             #                         break
             #                     local_f.write(data)
             #                     transfer_progress.update(task_id, advance=len(data))
-            #         logger.info(f'下载文件成功：{remote_item} -> {local_item}')
+            #         elog.info(f'下载文件成功：{remote_item} -> {local_item}')
             
             # process_item(remote_path, final_local_path)
-            # logger.info(f'下载完成：{remote_path} -> {final_local_path}')
+            # elog.info(f'下载完成：{remote_path} -> {final_local_path}')
 
     except Exception as e:
-        logger.error(f'下载过程中出现异常：{e}')
+        elog.error(f'下载过程中出现异常：{e}')
         raise Exception(f"下载失败: {e}")
 
 
@@ -370,10 +370,10 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, A
         with transfer_utils.create_ssh_connection(node_info, args) as conn:
             try:
                 conn_result = conn.run(":", hide=True)
-                logger.info(f"建立连接成功")
-                logger.info(f"检查连接返回信息：{conn_result.stdout.strip()}")
+                elog.info(f"建立连接成功")
+                elog.info(f"检查连接返回信息：{conn_result.stdout.strip()}")
             except Exception as e:
-                logger.error(f"建立连接失败，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
+                elog.error(f"建立连接失败，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
                 result["connect_bool"] = False
                 result["exit_bool"] = False
                 result["result_category"] = utils.error_classify(node_info.get('ip', '未知IP'), str(e))
@@ -385,7 +385,7 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, A
             try:
                 transfer_check.check_unix_os(conn)
             except Exception as e:
-                logger.error(f"检查远程操作系统异常，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
+                elog.error(f"检查远程操作系统异常，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
                 result["exit_bool"] = False
                 result["result_category"] = str(e)
                 return result
@@ -393,9 +393,9 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, A
             # 预检查执行
             try:
                 transfer_check.perform_pre_checks(conn, args.p, callable_tar_result[0], use_sudo, result)
-                logger.info(f"预检查执行成功")
+                elog.info(f"预检查执行成功")
             except Exception as e:
-                logger.error(f"预检查执行异常，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
+                elog.error(f"预检查执行异常，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
                 result["exit_bool"] = False
                 result["result_category"] = str(e)
                 return result
@@ -403,9 +403,9 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, A
             # 开始上传
             try:
                 sftp_upload(conn, node_info, args.u, args.p, transfer_progress, task_id, info_progress, info_task, callable_tar_result, use_sudo)
-                logger.info(f"单个节点的上传文件或目录任务成功完成")
+                elog.info(f"单个节点的上传文件或目录任务成功完成")
             except Exception as e:
-                logger.error(f"上传文件或目录失败，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
+                elog.error(f"上传文件或目录失败，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
                 result["exit_bool"] = False
                 result["result_category"] = str(e)
                 return result
@@ -415,7 +415,7 @@ def upload_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str, A
             result["result_category"] = "传输成功"
 
     except Exception as e:
-        logger.error(f"上传文件或目录失败，出现未识别的异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
+        elog.error(f"上传文件或目录失败，出现未识别的异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         result["result_category"] = "出现未识别异常" if not result["result_category"] else result["result_category"]
             
     finally:
@@ -445,18 +445,18 @@ def download_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str,
         # 创建连接对象
         try:
             conn = transfer_utils.create_ssh_connection(node_info, args)
-            logger.debug(f"创建连接对象成功")
+            elog.debug(f"创建连接对象成功")
         except Exception as e:
-            logger.error(f"创建连接对象失败，异常信息：{e}")
+            elog.error(f"创建连接对象失败，异常信息：{e}")
             utils.print_error_informantion_and_exit('create_ssh_connection',f'创建连接对象失败：{e}')
         
         # 建立连接
         try:
             conn.open()
             result["connect_bool"] = True
-            logger.info(f"建立连接成功")
+            elog.info(f"建立连接成功")
         except Exception as e:
-            logger.error(f"建立连接失败，异常信息：{e}")
+            elog.error(f"建立连接失败，异常信息：{e}")
             result["connect_bool"] = False
             result["exit_bool"] = False
             result["result_category"] = utils.error_classify(node_info.get('ip', '未知IP'), str(e))
@@ -465,9 +465,9 @@ def download_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str,
         # 检查远程操作系统
         try:
             transfer_check.check_unix_os(conn)
-            logger.debug(f"检查远程操作系统成功")
+            elog.debug(f"检查远程操作系统成功")
         except Exception as e:
-            logger.error(f"检查远程操作系统失败，非Unix系统，检查/bin和/usr目录是否存在，异常信息：{e}")
+            elog.error(f"检查远程操作系统失败，非Unix系统，检查/bin和/usr目录是否存在，异常信息：{e}")
             result["exit_bool"] = False
             result["result_category"] = "非Unix系统"
             return result
@@ -475,9 +475,9 @@ def download_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str,
         # 检查下载路径是否存在
         try:
             transfer_check.check_path_exists(conn, args.d, use_sudo)
-            logger.info(f"下载路径存在")
+            elog.info(f"下载路径存在")
         except Exception as e:
-            logger.error(f"下载路径不存在，异常信息：{e}")
+            elog.error(f"下载路径不存在，异常信息：{e}")
             result["exit_bool"] = False
             result["result_category"] = "下载路径不存在"
             return result
@@ -487,9 +487,9 @@ def download_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str,
             size_cmd = f"sudo du -sb {args.d} | cut -f1" if use_sudo else f"du -sb {args.d} | cut -f1"
             size_result = conn.run(size_cmd, hide=True)
             total_size = int(size_result.stdout.strip())
-            logger.info(f'估算远程文件大小成功：{total_size}字节')
+            elog.info(f'估算远程文件大小成功：{total_size}字节')
         except Exception as e:
-            logger.error(f'估算远程文件大小失败，异常信息：{e}')
+            elog.error(f'估算远程文件大小失败，异常信息：{e}')
             result["exit_bool"] = False
             result["result_category"] = "估算文件大小失败"
             return result
@@ -500,12 +500,12 @@ def download_file_or_dir(node_info: Dict[str, Any], args: Any, result: Dict[str,
         # 执行下载
         try:
             sftp_download(conn, node_info, args.d, args.p, transfer_progress, task_id, use_sudo)
-            logger.info(f"单个节点的下载文件或目录任务成功完成")
+            elog.info(f"单个节点的下载文件或目录任务成功完成")
             result["exit_bool"] = True
             result["result_category"] = "传输成功"
             
         except Exception as e:
-            logger.error(f"下载文件或目录失败，异常信息：{e}")
+            elog.error(f"下载文件或目录失败，异常信息：{e}")
             result["exit_bool"] = False
             result["result_category"] = str(e)
             return result
@@ -534,13 +534,13 @@ def execute_transfer(args: Any, nodesinfos: List[Dict[str, Any]]) -> List[Dict[s
     signal.signal(signal.SIGINT, transfer_utils.handle_interrupt)
     signal.signal(signal.SIGTERM, transfer_utils.handle_interrupt)
 
-    logger.info(f"开始执行transfer，参数：{args}")
+    elog.info(f"开始执行transfer，参数：{args}")
 
     # 初始化参数
     use_sudo = True if args.m == "sudo" else False
     callable_tar_result = transfer_utils.calculate_tar_files(args.u) if hasattr(args, 'u') else (0, 0, None)
     if callable_tar_result[2] is None and os.path.isdir(args.u):
-        logger.error(f'上传tar包失败，本地为目录{args.u}，但未正确生成压缩文件路径{callable_tar_result[2]}')
+        elog.error(f'上传tar包失败，本地为目录{args.u}，但未正确生成压缩文件路径{callable_tar_result[2]}')
         utils.print_error_informantion_and_exit('calculate_files_size',f'上传tar包失败，上传任务中，本地为目录{args.u}，但未正确生成压缩文件路径{callable_tar_result[2]}')
 
     # 创建进度条progress
@@ -583,13 +583,13 @@ def execute_transfer(args: Any, nodesinfos: List[Dict[str, Any]]) -> List[Dict[s
     try:
         # 使用 Rich 库的语法，用于创建一个实时更新的控制台界面
         with Live(progress_table, console=console, refresh_per_second=10):
-            logger.info(f"开始执行进度条progress任务")
+            elog.info(f"开始执行进度条progress任务")
             for i, node_info in enumerate(nodesinfos):
                 
                 # 结果字典初始化
                 result = transfer_utils.initialize_result_dict(node_info, args, upload=True)
                 
-                logger.info(f"开始处理节点：ip {node_info['ip']} 端口 {node_info['port']} 账号 {node_info['user']}，当前执行顺序i值为：{i}")
+                elog.info(f"开始处理节点：ip {node_info['ip']} 端口 {node_info['port']} 账号 {node_info['user']}，当前执行顺序i值为：{i}")
                 
                 # 进度条的成功/失败统计
                 exit_counts = Counter(d.get('exit_bool') for d in results)
@@ -600,10 +600,10 @@ def execute_transfer(args: Any, nodesinfos: List[Dict[str, Any]]) -> List[Dict[s
                 # 更新进度条描述
                 info_progress.update(info_task, ip=f'[bright_yellow]Current: [bright_black]{node_info["ip"]}', status='准备中', statistics=statistics_str)
                 node_progress.update(node_task, completed=i, total=len(nodesinfos))
-                logger.debug(f"完成初始更新进度条progress任务")
+                elog.debug(f"完成初始更新进度条progress任务")
                     
                 if transfer_utils.transfer_interrupted:
-                    logger.error(f"中断处理，节点{node_info['ip']}传输任务被中断")
+                    elog.error(f"中断处理，节点{node_info['ip']}传输任务被中断")
                     result.update({
                         "connect_bool": False if result["connect_bool"] is None else result["connect_bool"],
                         "exit_bool": False if result["exit_bool"] is None else result["exit_bool"],
@@ -617,23 +617,23 @@ def execute_transfer(args: Any, nodesinfos: List[Dict[str, Any]]) -> List[Dict[s
                     # 执行传输
                     if hasattr(args, 'u') and args.u:
                         transfer_progress.update(transfer_task, completed=0, total=callable_tar_result[1])
-                        logger.info(f"开始上传文件或目录")
+                        elog.info(f"开始上传文件或目录")
                         result = upload_file_or_dir(node_info, args, result, transfer_progress, transfer_task, info_progress, info_task, callable_tar_result, use_sudo)
                     elif hasattr(args, 'd') and args.d:
-                        logger.info(f"开始下载文件或目录")
+                        elog.info(f"开始下载文件或目录")
                         result = download_file_or_dir(node_info, args, result, transfer_progress, transfer_task, use_sudo)
                     else:
-                        logger.error(f"参数错误,请联系开发者检查args.u和.args.d值的有效性，当前值：{args.u},{args.d}")
+                        elog.error(f"参数错误,请联系开发者检查args.u和.args.d值的有效性，当前值：{args.u},{args.d}")
                         utils.print_error_informantion_and_exit("execute_transfer", f"参数错误,请联系开发者检查args.u和.args.d值的有效性，当前值：{args.u},{args.d}")
 
                     # 单节点完成传输后，更新进度条progress任务
                     node_progress.update(node_task, completed=i+1)
                     results.append(result)
-                    logger.info(f"完成{node_info['ip']}传输任务，返回结果字典到字典列表，更新进度条progress任务")
+                    elog.info(f"完成{node_info['ip']}传输任务，返回结果字典到字典列表，更新进度条progress任务")
 
 
                 except KeyboardInterrupt:
-                    logger.error("检测到Ctrl+C中断信号，except正在处理后续资源回收")
+                    elog.error("检测到Ctrl+C中断信号，except正在处理后续资源回收")
                     print("\033[91m检测到Ctrl+C中断信号，except正在处理后续资源回收\033[0m")
                     result.update({
                         "connect_bool": False if result["connect_bool"] is None else result["connect_bool"],
@@ -642,24 +642,24 @@ def execute_transfer(args: Any, nodesinfos: List[Dict[str, Any]]) -> List[Dict[s
                     })
 
                     results.append(result)
-                    logger.error(f"中断处理，更新结果字典列表完成")
+                    elog.error(f"中断处理，更新结果字典列表完成")
 
                     transfer_progress.remove_task(transfer_task)
-                    logger.error(f"中断处理，移除传输进度条任务")
+                    elog.error(f"中断处理，移除传输进度条任务")
                     node_progress.remove_task(node_task)
-                    logger.error(f"中断处理，移除节点进度条任务")
+                    elog.error(f"中断处理，移除节点进度条任务")
 
 
                 except Exception as e:
-                    logger.error(f"传输过程中出现异常，异常信息：{e}")
-                    logger.error(f"传输过程中出现异常，更新结果字典")
+                    elog.error(f"传输过程中出现异常，异常信息：{e}")
+                    elog.error(f"传输过程中出现异常，更新结果字典")
                     result.update({
                         "connect_bool": False if result["connect_bool"] is None else result["connect_bool"],
                         "exit_bool": False if result["exit_bool"] is None else result["exit_bool"],
                         "result_category": f"传输失败，执行过程中出现异常： {e}" if result["result_category"] is None else result["result_category"]
                     })
                     results.append(result)
-                    logger.error(f"传输过程中出现异常，更新结果字典列表完成")
+                    elog.error(f"传输过程中出现异常，更新结果字典列表完成")
 
                     continue
 
@@ -669,29 +669,29 @@ def execute_transfer(args: Any, nodesinfos: List[Dict[str, Any]]) -> List[Dict[s
             fail_counts = exit_counts.get(False, 0)    
             statistics_str = f'[bright_yellow]Success: [bright_black]{success_counts}[bright_yellow] Fail: [bright_black]{fail_counts}'
             info_progress.update(info_task, ip=f'[bright_yellow]Current: [bright_black]{node_info["ip"]}', status='已结束', statistics=statistics_str)
-            logger.info(f"所有节点传输完成，更新进度条progress任务")
+            elog.info(f"所有节点传输完成，更新进度条progress任务")
 
     except Exception as e:
         error_msg = f"{type(e).__name__}: {e}"
-        logger.error(f"实时更新的控制台界面后出现异常，异常信息：{error_msg}")
+        elog.error(f"实时更新的控制台界面后出现异常，异常信息：{error_msg}")
         result.update({
             "connect_bool": False if result["connect_bool"] is None else result["connect_bool"],
             "exit_bool": False if result["exit_bool"] is None else result["exit_bool"],
             "result_category": f"传输失败，异常信息未识别分类：{type(e).__name__}"
         })
         results.append(result)
-        logger.error(f"实时更新的控制台界面后出现异常，更新结果字典列表完成")
+        elog.error(f"实时更新的控制台界面后出现异常，更新结果字典列表完成")
         
     finally:
         # 清理本地临时压缩包
         if callable_tar_result[2] and os.path.exists(callable_tar_result[2]):
             try:
                 os.remove(callable_tar_result[2])
-                logger.info(f'删除本地临时压缩包成功 {callable_tar_result[2]}')
+                elog.info(f'删除本地临时压缩包成功 {callable_tar_result[2]}')
             except Exception as e:
-                logger.warning(f'删除本地临时压缩包失败，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}')
+                elog.warning(f'删除本地临时压缩包失败，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}')
                 
-        logger.info(f"execute_transfer传输任务结束，返回结果字典列表")
+        elog.info(f"execute_transfer传输任务结束，返回结果字典列表")
         return results
 
 
