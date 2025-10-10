@@ -3,11 +3,12 @@
 
 # 系统或第三方模块
 import asyncio
-import re
 import asyncssh
 import threading
 import queue
 import signal
+import re
+
 from loguru import logger
 from datetime import datetime
 from typing import Dict, List, Optional
@@ -63,7 +64,7 @@ async def asyncssh_connect_execute(
 
         "thread_start_time": thread_start_time,     # 线程开始时间 
         "thread_end_time": None,                    # 线程结束时间
-        "thread_cost_time": 0.0,                    # 执行耗时
+        "thread_cost_time": -1,                     # 执行耗时
         "shell_cost_time": None,                    # shell执行耗时
         
         "port": runner.get("port"),                 # 目标节点端口
@@ -108,8 +109,13 @@ async def asyncssh_connect_execute(
                         result["result_category"] = "未找到可用Python3"
                         raise Exception("未找到可用Python3")
 
-                # 执行命令
+                # 执行命令 记录执行开始前后时间
+                shell_start_time = datetime.now()
+                logger.info(f"{runner.get('ip')}：开始执行命令，时间：{shell_start_time}")
                 command_result = await conn.run(full_command, timeout=exec_timeout, check=False, stdout=asyncssh.PIPE, stderr=asyncssh.STDOUT)
+                shell_end_time = datetime.now()
+                result["shell_cost_time"] = round((shell_end_time - shell_start_time).total_seconds(), 3)
+                logger.info(f"{runner.get('ip')}：命令执行结束，时间：{shell_end_time}，耗时：{result['shell_cost_time']}秒")
                 logger.info(f"{runner.get('ip')}：命令执行结果，退出状态码：{command_result.exit_status}，标准输出：\n{command_result.stdout.strip() if command_result.stdout else '无标准输出'}")
 
                 # 处理标准输出
@@ -121,41 +127,9 @@ async def asyncssh_connect_execute(
                 else:
                     command_stdout = command_stdout.strip()
 
-                # 处理标准输出，按照\n \r 等拆分成单行
-                output_lines = command_stdout.splitlines()
-
-                # 提取执行耗时（最后一行）
-                shell_cost_time = ""
-                if output_lines:
-                    last_line = output_lines[-1]
-                    if last_line.startswith("执行耗时："):
-                        try:
-                            shell_cost_time = last_line.split("：")[-1].strip()
-                            # 移除时间行后的标准输出
-                            clean_stdout = "\n".join(output_lines[:-1]).strip()
-                        except (IndexError, ValueError) as e:
-                            logger.error(f"{runner.get('ip')}：提取执行耗时失败，异常信息为：{e}")
-                            shell_cost_time = ""
-                            clean_stdout = command_stdout
-                    else:
-                        clean_stdout = command_stdout
-                        logger.info(f"{runner.get('ip')}：命令执行标准输出，但无执行时间信息")
-                else:
-                    clean_stdout = ""
-                    logger.info(f"{runner.get('ip')}：命令执行无标准输出，无执行时间信息")
-
-                # clean_stdout = re.sub(r'\x1b\[[0-9;]*[a-zA-Z]', '', clean_stdout)
                 # 处理移除clean_stdout中的颜色转义内容 例如：^[[0;33;40m3.09^[[0m 等
-                clean_stdout = re.compile(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])').sub('', clean_stdout)
+                clean_stdout = re.compile(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])').sub('', command_stdout)
 
-
-                # 记录执行结果
-                try:
-                    logger.info(f"{runner.get('ip')}：命令执行耗时：{shell_cost_time}")
-                    result["shell_cost_time"] = float(shell_cost_time) if shell_cost_time else -1 
-                except (ValueError, TypeError) as e:
-                    logger.info(f"{runner.get('ip')}：转换耗时失败，异常信息为{e}")
-                    result["shell_cost_time"] = -1
 
                 result["stdout"] = clean_stdout
                 result["exit_status"] = command_result.exit_status
