@@ -24,15 +24,15 @@ def parse_args():
     '''参数解析函数'''
     
     parser = argparse.ArgumentParser(
-        description=f"\n基于Python3库工具 AsyncSSH 和 Paramiko 的批量执行和传输工具\n"
+        description=f"\n基于Python3.9的 AsyncSSH 和 Paramiko 工具库的批量执行和传输工具\n"
                     "\n功能说明:\n"
                     "  执行模式: c、s、u、p、z\n"
                     "  模式说明：执行命令、执行脚本、上传文件、下载文件、打包最新日志\n"
                     "\n示例：\n"
-                    "  命令模式: python3 sshexec.py -c \"ls -l\" -f nodes.csv\n"
-                    "  脚本模式: python3 sshexec.py -s script.sh -f nodes.csv\n"
-                    "  上传模式: python3 sshexec.py -u /local/path -p /remote/path -f nodes.csv \n"
-                    "  下载模式: python3 sshexec.py -d /remote/path -p /local/path -f nodes.csv\n"
+                    "  命令模式: python3 sshexec.py -f nodes.csv -c \"ls -l\"\n"
+                    "  脚本模式: python3 sshexec.py -f nodes.csv -s script.sh\n"
+                    "  上传模式: python3 sshexec.py -f nodes.csv -u /local/path -p /remote/path \n"
+                    "  下载模式: python3 sshexec.py -f nodes.csv -d /remote/path -p /local/path\n"
                     "  打包模式: python3 sshexec.py -z\n",
         formatter_class=argparse.RawTextHelpFormatter,
         usage=f"\npython3 sshexec.py  ( -c | -s | -u | -d | -z )  ( -f ) ( -p ) [其他可选参数]\n"
