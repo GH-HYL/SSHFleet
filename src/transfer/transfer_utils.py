@@ -215,7 +215,7 @@ def initialize_result_dict(node_info: Dict[str, Any], args: Any, upload: bool = 
         "port": node_info.get("port"),
         "user": node_info.get("user"),
         "password": node_info.get("password"),
-        "connect_timeout": args.ct,
+        "connect_timeout": args.T,
         "transfer_timeout": args.t,
     }
     if upload:

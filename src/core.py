@@ -45,14 +45,14 @@ def parse_args():
         parser.add_argument('-z', action='store_true', help='     （打包模式）          打包最新日志到当前路径，注意：打包前会删除当前旧打包文件')
         parser.add_argument('-f', metavar='csv_file', help='                           节点信息的 CSV 文件 （ -c 或 -s 或 -u 或 -d 时必填）')
         parser.add_argument('-p', metavar='path', help='                           上传文件或目录的路径、下载文件存放的目录路径（ -u 或 -d 时必填）')
+        # parser.add_argument('-tc', metavar='transfer_command', help=f'     传输模式专用，传输完成后远程执行命令')
         parser.add_argument('-m', metavar='mode', choices=['direct', 'sudo'],default=config.DEFAULT_SUDO_MODE,  help=f'     [默认: {config.DEFAULT_SUDO_MODE if config.DEFAULT_SUDO_MODE else "direct"}]          c、s模式的执行权限 ：“direct” 用户权限执行；“sudo” root 权限执行')
         parser.add_argument('-t', metavar='execute_timeout',type=int, help=f'     [默认: {config.DEFAULT_TIMEOUT_EXCUTE if config.DEFAULT_TIMEOUT_EXCUTE else "60"} 或 {config.DEFAULT_TIMEOUT_TRANSFER if config.DEFAULT_TIMEOUT_TRANSFER else "300"} ]    执行超时时间（秒）：c、s模式默认{config.DEFAULT_TIMEOUT_EXCUTE if config.DEFAULT_TIMEOUT_EXCUTE else "60"}；u、p模式{config.DEFAULT_TIMEOUT_TRANSFER if config.DEFAULT_TIMEOUT_TRANSFER else "300"}')
+        parser.add_argument('-T', metavar='connect_timeout',type=int, default=config.DEFAULT_TIMEOUT_CONNECT, help=f'     [默认值: {config.DEFAULT_TIMEOUT_CONNECT if config.DEFAULT_TIMEOUT_CONNECT else "10"}]           连接超时时间（秒）')
         parser.add_argument('-n', metavar='number', type=int, default=0, help='     [默认：最大]          c、s模式并发执行数，默认使用节点数，可指定并发梳理') 
         parser.add_argument('-e', metavar='env', default='', type=str, help=f'                           环境变量，默认为空，可在配置文件进行配置 （ -c 或 -s 专用，可选填）') 
         parser.add_argument('-k', metavar='key',type=str, nargs='?', const='no_value', default='', help=f'     [默认:不使用]         使用秘钥登陆：-k 指定私钥路径（不指定路径默认家目录私钥）')
-        # parser.add_argument('-tc', metavar='transfer_command', help=f'     传输模式专用，传输完成后远程执行命令')
-        parser.add_argument('-ct', metavar='connect_timeout',type=int, default=config.DEFAULT_TIMEOUT_CONNECT, help=f'     [默认值: {config.DEFAULT_TIMEOUT_CONNECT if config.DEFAULT_TIMEOUT_CONNECT else "10"}]           连接超时时间（秒）')
-        parser.add_argument('-r', metavar='remark', default='', type=str, help=f'                           备注信息，默认空，用于生成历史记录文件名后缀') 
+        parser.add_argument('-r', metavar='remark',type=str, default='', help=f'                           备注信息，默认自动生成，用于生成历史记录文件名后缀') 
         parser.add_argument('--disinteractive', action='store_true', help='                           取消高危命令告警和配置信息的交互确认，直接执行，默认需要交互确认')
     except Exception as e:
         print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:parse_args]{config.COLOR_RESET} 参数初始化失败: {str(e)}", file=sys.stderr)
@@ -93,6 +93,23 @@ def parse_args():
             args.k = default_path  # 文件存在，使用展开后的路径
         else:
             args.k = '' # 文件不存在，置为空
+
+    # 处理备注参数，如果不指定，默认使用空字符串
+    if not args.r:  # 用户未输入备注
+        if args.c:
+            # 取c值的第一个字段内容
+            args.r = args.c.split()[0]
+        elif args.s:
+            # 取s路径的文件名部分作为备注
+            args.r = os.path.basename(args.s)
+        elif args.u:
+            # 取u路径的文件名部分作为备注
+            args.r = os.path.basename(args.u)
+        elif args.d:
+            # 取p路径的文件名部分作为备注
+            args.r = os.path.basename(args.d)
+
+
 
     return args
 
@@ -366,8 +383,8 @@ def arguments_confirm( args, nodes ):
         info_table.append(("", ""))
 
     # 3. 超时设置
-    if args.ct:
-        info_table.append(("连接超时", f"{args.ct}s"))
+    if args.T:
+        info_table.append(("连接超时", f"{args.T}s"))
     if args.t:
         if args.c or args.s:
             info_table.append(("执行超时", f"{args.t}s"))

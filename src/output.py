@@ -387,8 +387,8 @@ def format_statistic_results_to_report(results_statistic: dict, log_dir: str, ar
         f.write(f'  节点数量： {results_statistic["nodeinofs_total"]}\n')
         if args.c or args.s:
             f.write(f'  并发数值： {args.n}\n')
-        if args.ct:
-            f.write(f'  连接超时： {args.ct}s\n')
+        if args.T:
+            f.write(f'  连接超时： {args.T}s\n')
         if args.t:
             if args.c or args.s:
                 f.write(f'  执行超时： {args.t}s\n')
