@@ -310,9 +310,6 @@ def read_nodes_infos(csv_path: str) -> List[Dict[str, str]]:
     return node_infos
 
 
-def handle_interrupt(signum, frame):
-    print(f"\n{config.COLOR_RED}[INFO]{config.COLOR_RESET} 接收到Ctrl+C中断信号，开始退出...")
-
 def arguments_confirm( args, nodes ):
     """
     功能：

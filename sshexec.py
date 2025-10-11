@@ -21,6 +21,7 @@
 
 
 # 系统或第三方模块
+import os
 import sys
 from datetime import datetime
 
@@ -104,13 +105,15 @@ def main():
 
     # 参数信息确认
     try:
+        tlog.info(f"开始进行参数信息确认")
         core.arguments_confirm(args,nodesinfos)
-        tlog.info("参数信息确认成功")
+        tlog.info("用户已核实通过参数信息确认")
     except Exception as e:
         tlog.error(f"参数信息确认失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         utils.print_error_informantion_and_exit("utils.arguments_confirm", f"参数信息确认失败: {str(e)}")
 
     # “全局”开始时间计时
+    tlog.info("进行执行阶段")
     global_start_time = datetime.now()
     tlog.info(f"全局开始时间: {global_start_time}")
     
@@ -216,8 +219,13 @@ if __name__ == "__main__":
 
     # 初始化工具日志
     loguru.init_tool_logger(config.DEFAULT_DIR_HISTORYS)
+    tlog.debug(f"{ '-' * 50}分割线{ '-' * 50}")
     tlog.info("初始化工具日志成功")
     tlog.info(f"SSHExec工具开始执行，时间：{datetime.now()}")
+    tlog.info(f"工作路径：{os.getcwd()}")
+    tlog.info(f"命令行参数：{sys.argv}")
+    tlog.info(f"日志目录：{config.DEFAULT_DIR_HISTORYS}，执行日志文件名：{config.DEFAULT_EXEC_LOG}")
+    tlog.info(f"进入准备阶段                                ")
 
     # 进入主函数
     main()
