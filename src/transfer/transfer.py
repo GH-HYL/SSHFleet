@@ -4,7 +4,7 @@
 # 系统或第三方模块
 import os
 import signal
-from src.loguru import tlog, elog
+from src.utils import tlog, elog
 from collections import Counter
 from posixpath import join as posix_join
 from datetime import datetime

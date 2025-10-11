@@ -31,9 +31,9 @@ import src.utils as utils
 import src.check as check
 import src.output as output
 import src.config as config
-import src.loguru as loguru
+import src.utils as utils
 
-from src.loguru import tlog, elog
+from src.utils import tlog, elog
 
 def main():
     '''主程序'''
@@ -127,7 +127,7 @@ def main():
 
     # 初始化执行日志
     try:
-        loguru.init_execution_logger(log_dir)
+        utils.init_execution_logger(log_dir)
         tlog.info(f"执行日志目录: {log_dir}")
     except Exception as e:
         tlog.error(f"初始化执行日志失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
@@ -141,12 +141,14 @@ def main():
         import src.asyncssh.asyncssh as asyncssh
         tlog.info("进入asyncssh主执行器")
         final_results = asyncssh.execute_asyncssh(args, nodesinfos, log_dir)
+        tlog.info("asyncssh主执行器执行完成")
 
     # 进入transfer主执行器
     if args.u or args.d:
         import src.transfer.transfer as transfer
         tlog.info("进入transfer主执行器")
         final_results = transfer.execute_transfer(args, nodesinfos)
+        tlog.info("transfer主执行器执行完成")
 
 
 
@@ -218,7 +220,7 @@ if __name__ == "__main__":
     """
 
     # 初始化工具日志
-    loguru.init_tool_logger(config.DEFAULT_DIR_HISTORYS)
+    utils.init_tool_logger(config.DEFAULT_DIR_HISTORYS)
     tlog.debug(f"{ '-' * 50}分割线{ '-' * 50}")
     tlog.info("初始化工具日志成功")
     tlog.info(f"SSHExec工具开始执行，时间：{datetime.now()}")

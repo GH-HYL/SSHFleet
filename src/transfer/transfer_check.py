@@ -3,7 +3,7 @@
 
 # 系统或第三方模块
 import os
-from src.loguru import tlog, elog
+from src.utils import tlog, elog
 from fabric import Connection
 from typing import Dict, Any
 from posixpath import join as posix_join
