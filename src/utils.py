@@ -5,16 +5,15 @@
 import os
 import re
 import sys
+import time
 from datetime import datetime
 from posixpath import join as posix_join
-import time
-
 from functools import wraps
+
 
 # 自定义模块
 import src.config as config
-from src.logint import tlog, elog
-from src.logint import tlog, elog
+from src.loguru import tlog, elog
 
 
 def get_user_confirmation(prompt, yorn=False):

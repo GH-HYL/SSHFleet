@@ -2,12 +2,9 @@
 # SSHexec 传输文件
 
 # 系统或第三方模块
-from optparse import Option
 import os
 import signal
-import tarfile
-import tempfile
-from src.logint import tlog, elog
+from src.loguru import tlog, elog
 from collections import Counter
 from posixpath import join as posix_join
 from datetime import datetime

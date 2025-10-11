@@ -4,13 +4,14 @@
 # 系统或第三方模块
 import os
 from posixpath import join as posix_join
-from re import L
 
 # 自定义模块
 import src.config as config
 from loguru import logger
-__all__ = ['tlog', 'elog', 'init_tool_logger', 'init_exection_logger']
 
+# 先定义全局变量
+tlog = None
+elog = None
 
 
 def init_tool_logger(log_dir: str):
@@ -24,7 +25,8 @@ def init_tool_logger(log_dir: str):
     返回：
         工具日志记录器
     """
-
+    global tlog
+    
     # 配置日志 - 只写入文件，不在终端显示
     os.makedirs(log_dir, exist_ok=True)
     tool_log_file_path = posix_join(log_dir, config.DEFAULT_TOOL_LOG)
@@ -38,7 +40,6 @@ def init_tool_logger(log_dir: str):
         encoding="utf-8",  # 使用UTF-8编码
         format="{time:YYYY-MM-DD HH:mm:ss.SSS} - [{level}] - {message}"  # 自定义格式
     )
-    global tlog
     tlog = logger.bind(log_type="tool_logger")
 
 def init_exection_logger(log_dir: str):
@@ -52,7 +53,8 @@ def init_exection_logger(log_dir: str):
     返回：
         执行日志记录器
     """
-
+    global elog
+    
     # 配置日志 - 只写入文件，不在终端显示
     os.makedirs(log_dir, exist_ok=True)
     exection_log_file_path = posix_join(log_dir, config.DEFAULT_EXEC_LOG)
@@ -65,5 +67,4 @@ def init_exection_logger(log_dir: str):
         encoding="utf-8",  # 使用UTF-8编码
         format="{time:YYYY-MM-DD HH:mm:ss.SSS} - [{level}] - {message}"  # 自定义格式
     )
-    global elog
     elog = logger.bind(log_type="exec_logger")

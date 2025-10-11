@@ -24,19 +24,19 @@ import sys
 from datetime import datetime
 
 # 自定义模块
+import src.core as core
 import src.utils as utils
 import src.check as check
-import src.core as core
 import src.output as output
 import src.config as config
-import src.logint as logint
+import src.loguru as loguru
 
 def main():
     '''主程序'''
 
     # 初始化工具日志
     try:
-        logint.init_tool_logger(config.DEFAULT_DIR_HISTORYS)
+        loguru.init_tool_logger(config.DEFAULT_DIR_HISTORYS)
     except Exception as e:
         utils.print_error_informantion_and_exit("log.init_tool_logger", f"初始化工具日志失败: {str(e)}")
         
@@ -107,7 +107,7 @@ def main():
 
     # 初始化执行日志
     try:
-        logint.init_exection_logger(log_dir)
+        loguru.init_exection_logger(log_dir)
     except Exception as e:
         utils.print_error_informantion_and_exit("log.init_exection_logger", f"配置loguru日志记录器失败: {str(e)}")
         sys.exit(1)
