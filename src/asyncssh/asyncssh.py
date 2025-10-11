@@ -349,6 +349,7 @@ async def asyncssh_executor_manager(args, runners: List[Dict[str, str]], log_dir
             elog.info(f"中断信号已收到，已清理所有资源")
             print(f"{config.COLOR_RED}中断信号已收到，已清理所有资源{config.COLOR_RESET}")
 
+        elog.success(f"线程任务全部完成，正常返回results，结果数量：{len(final_results)}")
         return final_results
 
 def execute_asyncssh(args, nodesinfos, log_dir):

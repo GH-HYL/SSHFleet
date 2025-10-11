@@ -15,79 +15,64 @@ from functools import wraps
 # 自定义模块
 import src.config as config
 
+# -*- coding: utf-8 -*-
+# SSHexec 工具文件
 
-# 确保全局变量在模块加载时就初始化
-tlog = logger  # 默认先指向原始logger
-elog = logger  # 默认先指向原始logger
+# 系统或第三方模块
+import os
+import sys
+from loguru import logger
+from functools import wraps
+
+# 自定义模块
+import src.config as config
+
+# 初始化全局logger变量
+tlog = logger.bind(logger_type="tool")
+elog = logger.bind(logger_type="exec")
 
 def init_tool_logger(log_dir: str):
-    """
-    功能：
-        初始化工具日志记录器（必须先调用）
-
-    参数：
-        log_dir: 日志目录路径
-
-    返回：
-        工具日志记录器
-    """
-
     global tlog
     
     try:
         os.makedirs(log_dir, exist_ok=True)
-        tool_log_file_path = posix_join(log_dir, config.DEFAULT_TOOL_LOG)
         
-        # 创建完全独立的工具logger
-        tlog = logger.bind(tool_log=True)
-        tlog.remove()  # 清除默认handler
+        # 移除默认handler
+        logger.remove()
+        
+        # 添加tool日志handler
         tlog.add(
-            tool_log_file_path,
+            os.path.join(log_dir, config.DEFAULT_TOOL_LOG),
             rotation="50 MB",
             level="DEBUG",
             encoding="utf-8",
-            format="{time:YYYY-MM-DD HH:mm:ss.SSS} - [{level}] - {message}"
+            format="{time:YYYY-MM-DD HH:mm:ss.SSS} - [{level}] - {message}",
+            filter=lambda record: record["extra"].get("logger_type") == "tool"
         )
         return tlog
         
     except Exception as e:
-        print(f"初始化工具日志失败: {str(e)}")
-        exit(1)
+        print_error_informantion_and_exit("init_tool_logger", f"初始化工具日志失败: {str(e)}")
 
-def init_execution_logger(log_dir: str):
-    """
-    功能：
-        初始化执行日志记录器
-        
-    参数：
-        log_dir: 日志目录路径
-
-    返回：
-        执行日志记录器
-    """
-
+def init_execution_logger(log_dir: str) :
     global elog
     
     try:
         os.makedirs(log_dir, exist_ok=True)
-        exec_log_file_path = posix_join(log_dir, config.DEFAULT_EXEC_LOG)
         
-        # 创建完全独立的执行logger
-        elog = logger.bind(exec_log=True)
-        elog.remove()  # 清除默认handler
+        # 添加execution日志handler
         elog.add(
-            exec_log_file_path,
+            os.path.join(log_dir, config.DEFAULT_EXEC_LOG),
             level="DEBUG",
-            enqueue=True,
+            enqueue=True,  # 启用线程安全队列
             encoding="utf-8",
-            format="{time:YYYY-MM-DD HH:mm:ss.SSS} - [{level}] - {message}"
+            format="{time:YYYY-MM-DD HH:mm:ss.SSS} - [{level}] - {message}",
+            filter=lambda record: record["extra"].get("logger_type") == "exec"
         )
         return elog
         
     except Exception as e:
-        tlog.error(f"初始化执行日志失败: {str(e)}")
-        exit(1)
-
+        print_error_informantion_and_exit("init_execution_logger", f"初始化执行日志失败: {str(e)}")
 
 def get_user_confirmation(prompt, yorn=False):
     """
@@ -225,7 +210,7 @@ def error_classify(ip: str, error_text: str) -> str:
     return "错误未分类"
 
 
-def create_log_dir(args) -> str:
+def create_exec_log_dir(args) -> str:
     """
     功能：
         创建日志目录
