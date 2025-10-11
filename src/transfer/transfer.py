@@ -7,7 +7,7 @@ import os
 import signal
 import tarfile
 import tempfile
-from src.utils import tlog, elog
+from src.logint import tlog, elog
 from collections import Counter
 from posixpath import join as posix_join
 from datetime import datetime

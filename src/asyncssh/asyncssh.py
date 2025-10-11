@@ -18,7 +18,7 @@ import src.config as config
 import src.output as output
 import src.utils as utils
 import src.asyncssh.asyncssh_utils as asyncssh_utils
-from src.utils import tlog, elog
+from src.logint import tlog, elog
 
 # 全局结果队列，用于生产者-消费者模式
 result_queue = queue.Queue()
