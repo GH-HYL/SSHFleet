@@ -3,10 +3,7 @@
 
 
 !.gitignore
-!git.sh
 !sshexec.py
-!备忘*
-!笔记*
 
 
 !src/

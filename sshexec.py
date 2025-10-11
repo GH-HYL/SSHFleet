@@ -113,7 +113,7 @@ def main():
         utils.print_error_informantion_and_exit("utils.arguments_confirm", f"参数信息确认失败: {str(e)}")
 
     # “全局”开始时间计时
-    tlog.info("进行执行阶段")
+    tlog.info("工具进行执行阶段")
     global_start_time = datetime.now()
     tlog.info(f"全局开始时间: {global_start_time}")
     
@@ -227,7 +227,7 @@ if __name__ == "__main__":
     tlog.info(f"工作路径：{os.getcwd()}")
     tlog.info(f"命令行参数：{sys.argv}")
     tlog.info(f"日志目录：{config.DEFAULT_DIR_HISTORYS}，执行日志文件名：{config.DEFAULT_EXEC_LOG}")
-    tlog.info(f"进入准备阶段                                ")
+    tlog.info(f"工具进入准备阶段                                ")
 
     # 进入主函数
     main()
