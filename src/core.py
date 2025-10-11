@@ -17,7 +17,7 @@ from collections import Counter
 # 自定义模块
 import src.config as config
 import src.utils as utils
-
+from src.utils import tlog, elog
 
 
 def parse_args():
@@ -434,6 +434,7 @@ def arguments_confirm( args, nodes ):
     print("\n" + "═" * 48)
     if not utils.get_user_confirmation(f"\n{config.COLOR_YELLOW}是否执行上述参数？{config.COLOR_RESET}", yorn=True):
         print(f"{config.COLOR_YELLOW}操作已取消{config.COLOR_RESET}")
+        tlog.warning("执行已取消，SSHExec工具已退出")
         sys.exit(1)
     print(f"{config.COLOR_GREEN}开始执行...{config.COLOR_RESET}\n")
 

@@ -39,7 +39,7 @@ def format_terminal_output(result: Dict) -> str:
     command = result['command'] if 'command' in result else result['script']  
     stdout = result['stdout']
     
-    thread_cost_time = result['thread_cost_time']
+    # thread_cost_time = result['thread_cost_time']
     shell_cost_time = result['shell_cost_time']
 
     result_category = result['result_category'] if result['result_category'] else f'结果没有正常分类，异常结果内容为：{connect_str}'
@@ -323,7 +323,7 @@ def format_statistic_results_to_terminal(results_statistic: dict) -> None:
         None
     """
 
-    print(f'\n')
+    # print(f'\n')
     print('═' * 48)
     print(f"  执行耗时： {results_statistic['global_cost_time']}  秒")
     if results_statistic['verify'] == '通过':
