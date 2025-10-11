@@ -1,70 +1,82 @@
 # -*- coding: utf-8 -*-
-# SSHexec 日志文件
+# SSHexec 日志器文件
 
 # 系统或第三方模块
+from loguru import logger
 import os
 from posixpath import join as posix_join
 
 # 自定义模块
 import src.config as config
-from loguru import logger
 
-# 先定义全局变量
-tlog = None
-elog = None
-
+# 确保全局变量在模块加载时就初始化
+tlog = logger  # 默认先指向原始logger
+elog = logger  # 默认先指向原始logger
 
 def init_tool_logger(log_dir: str):
     """
     功能：
-        初始化准备日志记录器
+        初始化工具日志记录器（必须先调用）
 
     参数：
         log_dir: 日志目录路径
-        
+
     返回：
         工具日志记录器
     """
+
     global tlog
     
-    # 配置日志 - 只写入文件，不在终端显示
-    os.makedirs(log_dir, exist_ok=True)
-    tool_log_file_path = posix_join(log_dir, config.DEFAULT_TOOL_LOG)
-    
-    logger.remove()  # 移除默认的终端输出处理器
-    logger.add(
-        tool_log_file_path,  # 文件路径
-        filter=lambda r: r["extra"].get("log_type") == "tool_logger",  # 过滤工具日志
-        rotation="50 MB", # 50M 日志文件分割
-        level="DEBUG",  # 记录DEBUG及以上级别的日志
-        encoding="utf-8",  # 使用UTF-8编码
-        format="{time:YYYY-MM-DD HH:mm:ss.SSS} - [{level}] - {message}"  # 自定义格式
-    )
-    tlog = logger.bind(log_type="tool_logger")
+    try:
+        os.makedirs(log_dir, exist_ok=True)
+        tool_log_file_path = posix_join(log_dir, config.DEFAULT_TOOL_LOG)
+        
+        # 创建完全独立的工具logger
+        tlog = logger.bind(tool_log=True)
+        tlog.remove()  # 清除默认handler
+        tlog.add(
+            tool_log_file_path,
+            rotation="50 MB",
+            level="DEBUG",
+            encoding="utf-8",
+            format="{time:YYYY-MM-DD HH:mm:ss.SSS} - [{level}] - {message}"
+        )
+        return tlog
+        
+    except Exception as e:
+        print(f"初始化工具日志失败: {str(e)}")
+        exit(1)
 
-def init_exection_logger(log_dir: str):
+def init_execution_logger(log_dir: str):
     """
     功能：
         初始化执行日志记录器
-
+        
     参数：
         log_dir: 日志目录路径
-        
+
     返回：
         执行日志记录器
     """
+
     global elog
     
-    # 配置日志 - 只写入文件，不在终端显示
-    os.makedirs(log_dir, exist_ok=True)
-    exection_log_file_path = posix_join(log_dir, config.DEFAULT_EXEC_LOG)
-    
-    logger.add(
-        exection_log_file_path,  # 文件路径
-        filter=lambda r: r["extra"].get("log_type") == "exec_logger",  # 过滤执行日志
-        level="DEBUG",  # 记录DEBUG及以上级别的日志
-        enqueue=True,  # 多进程安全
-        encoding="utf-8",  # 使用UTF-8编码
-        format="{time:YYYY-MM-DD HH:mm:ss.SSS} - [{level}] - {message}"  # 自定义格式
-    )
-    elog = logger.bind(log_type="exec_logger")
+    try:
+        os.makedirs(log_dir, exist_ok=True)
+        exec_log_file_path = posix_join(log_dir, config.DEFAULT_EXEC_LOG)
+        
+        # 创建完全独立的执行logger
+        elog = logger.bind(exec_log=True)
+        elog.remove()  # 清除默认handler
+        elog.add(
+            exec_log_file_path,
+            level="DEBUG",
+            enqueue=True,
+            encoding="utf-8",
+            format="{time:YYYY-MM-DD HH:mm:ss.SSS} - [{level}] - {message}"
+        )
+        return elog
+        
+    except Exception as e:
+        tlog.error(f"初始化执行日志失败: {str(e)}")
+        exit(1)

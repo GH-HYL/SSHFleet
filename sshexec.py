@@ -14,6 +14,7 @@
 #     ├── check.py                  # 检查文件
 #     ├── config.py                 # 配置文件
 #     ├── core.py                   # 核心代码文件
+#     ├── loguru.py                 # 日志器文件
 #     ├── dict.py                   # 字典文件
 #     ├── output.py                 # 打印结果文件
 #     └── utils.py                  # 工具文件
@@ -31,145 +32,180 @@ import src.output as output
 import src.config as config
 import src.loguru as loguru
 
+from src.loguru import tlog, elog
+
 def main():
     '''主程序'''
 
-    # 初始化工具日志
-    try:
-        loguru.init_tool_logger(config.DEFAULT_DIR_HISTORYS)
-    except Exception as e:
-        utils.print_error_informantion_and_exit("log.init_tool_logger", f"初始化工具日志失败: {str(e)}")
-        
     # 检查颜色配置是否安全配置
     try:
         check.check_color_configs()
+        tlog.info("检查颜色配置安全成功")
     except Exception as e:
+        tlog.error(f"检查颜色配置安全失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         utils.print_error_informantion_and_exit("check.check_color_configs", f"检查颜色配置是否安全配置失败: {str(e)}")
 
     # 执行配置文件内容合规性检查
     try:
         check.check_configs()
+        tlog.info("检查配置文件内容合规性成功")
     except Exception as e:
+        tlog.error(f"检查配置文件内容合规性失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         utils.print_error_informantion_and_exit("check.check_configs", f"配置文件检查失败: {str(e)}")
 
     # 检查代码文件是否都存在
     try:
         check.check_files_exist()
+        tlog.info("检查代码文件是否都存在成功")
     except Exception as e:
+        tlog.error(f"检查代码文件是否都存在失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         utils.print_error_informantion_and_exit("check.check_files_exist", f"检查代码文件是否都存在失败: {str(e)}")
 
     # 参数解析
     try:
         args = core.parse_args()
+        tlog.info("解析参数成功")
     except Exception as e:
+        tlog.error(f"解析参数失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         utils.print_error_informantion_and_exit("core.parse_args", f"解析参数失败: {str(e)}")
 
     # 参数合规性检查
     try:
         check.check_arguments(args)
+        tlog.info("输入的参数合规性检查成功")
     except Exception as e:
+        tlog.error(f"输入的参数合规性检查失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         utils.print_error_informantion_and_exit("check.check_arguments", f"输入的参数合规性检查失败: {str(e)}")
 
     # 执行打包历史记录
     if args.z:
         try:
             core.zip_latest_history(args)
+            tlog.info("打包历史记录成功")
         except Exception as e:
+            tlog.error(f"打包历史记录失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
             utils.print_error_informantion_and_exit("core.zip_latest_history", f"打包历史记录失败: {str(e)}")
             
     # 执行全量检查函数（n个）
     try:
         check.check_all(args)
+        tlog.info("执行全量检查函数成功")
     except Exception as e:
+        tlog.error(f"执行全量检查函数失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         utils.print_error_informantion_and_exit("check.check_all", f"检查函数执行失败: {str(e)}")
 
     # 读取节点信息
     try:
         nodesinfos = core.read_nodes_infos(args.f)
+        tlog.info("读取节点信息成功")
     except Exception as e:
-        utils.print_error_informantion_and_exit("core.read_nodeinfos", f"读取节点信息失败: {str(e)}")
+        tlog.error(f"读取节点信息失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
+        utils.print_error_informantion_and_exit("core.read_nodes_infos", f"读取节点信息失败: {str(e)}")
 
     # 参数信息确认
     try:
         core.arguments_confirm(args,nodesinfos)
+        tlog.info("参数信息确认成功")
     except Exception as e:
+        tlog.error(f"参数信息确认失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         utils.print_error_informantion_and_exit("utils.arguments_confirm", f"参数信息确认失败: {str(e)}")
 
     # “全局”开始时间计时
     global_start_time = datetime.now()
-
+    tlog.info(f"全局开始时间: {global_start_time}")
+    
     # 生成日志目录
     try:
         log_dir = utils.create_log_dir(args)
     except Exception as e:
+        tlog.error(f"生成日志目录失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         utils.print_error_informantion_and_exit("utils.create_log_dir", f"生成日志目录失败: {str(e)}")
         sys.exit(1)
 
     # 初始化执行日志
     try:
-        loguru.init_exection_logger(log_dir)
+        loguru.init_execution_logger(log_dir)
+        tlog.info(f"执行日志目录: {log_dir}")
     except Exception as e:
-        utils.print_error_informantion_and_exit("log.init_exection_logger", f"配置loguru日志记录器失败: {str(e)}")
+        tlog.error(f"初始化执行日志失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
+        utils.print_error_informantion_and_exit("log.init_execution_logger", f"配置loguru日志记录器失败: {str(e)}")
         sys.exit(1)
 
 
 
-    # 运行asyncssh主执行器
+    # 进入asyncssh主执行器
     if args.c or args.s:
         import src.asyncssh.asyncssh as asyncssh
+        tlog.info("进入asyncssh主执行器")
         final_results = asyncssh.execute_asyncssh(args, nodesinfos, log_dir)
 
-    # 运行transfer主执行器
+    # 进入transfer主执行器
     if args.u or args.d:
         import src.transfer.transfer as transfer
+        tlog.info("进入transfer主执行器")
         final_results = transfer.execute_transfer(args, nodesinfos)
 
 
 
     # “全局”结束时间计时
     global_stop_time = datetime.now()
+    tlog.info(f"全局结束时间: {global_stop_time}，全局执行时间: {round((global_stop_time - global_start_time).total_seconds(), 3)}秒")
 
     # 格式化output.txt到Excel文件
     try:
         output.format_output_to_xlsx(log_dir)
+        tlog.info("格式化output.txt到Excel文件成功")
     except Exception as e:
+        tlog.error(f"格式化output.txt到Excel文件失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         utils.print_error_informantion_and_exit("output.format_output_to_xlsx", f"打印output.txt到Excel文件失败: {str(e)}")
 
     # debug信息：输出results字典列表到xlsx文件
     try:
         output.format_dict_list_to_xlsx(final_results, log_dir)
+        tlog.info("格式化results字典列表到Excel文件")
     except Exception as e:
+        tlog.error(f"格式化results字典列表到Excel文件失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         utils.print_error_informantion_and_exit("output.format_dict_list_to_xlsx", f"打印字典列表失败: {str(e)}")
 
     # 计算统计结果信息
     try:
         results_statistic = core.calculate_results_statistics(final_results, nodesinfos, args, global_start_time, global_stop_time)
+        tlog.info("计算统计结果信息成功")
     except Exception as e:
+        tlog.error(f"计算统计结果信息失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         utils.print_error_informantion_and_exit("core.calculate_results_statistics", f"计算统计结果信息失败: {str(e)}")
 
     # 格式化统计结果信息输出到终端
     try:
         output.format_statistic_results_to_terminal(results_statistic)
+        tlog.info("格式化统计结果信息输出到终端成功")
     except Exception as e:
+        tlog.error(f"格式化统计结果信息输出到终端失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         utils.print_error_informantion_and_exit("output.format_statistic_results_to_terminal", f"格式化统计结果信息输出到终端失败: {str(e)}")
 
     
     # 格式化统计结果信息输出到报告文件
     try:
         output.format_statistic_results_to_report(results_statistic, log_dir, args)
+        tlog.info("格式化统计结果信息输出到报告文件成功")
     except Exception as e:
+        tlog.error(f"格式化统计结果信息输出到报告文件失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         utils.print_error_informantion_and_exit("output.format_statistic_results_to_report", f"格式化统计结果信息输出到报告文件失败: {str(e)}")
 
     # 保存执行资源文件
     try:
         core.save_execute_resource_files(args, log_dir)
+        tlog.info("保存执行资源文件成功")
     except Exception as e:
+        tlog.error(f"保存执行资源文件失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         utils.print_error_informantion_and_exit("core.save_execute_resource_files", f"保存执行资源文件失败: {str(e)}")
 
     # 创建最新日志符号链接
     try:
         utils.create_latest_log_symlink()
+        tlog.info("创建最新日志符号链接成功")
     except Exception as e:
+        tlog.error(f"创建最新日志符号链接失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         utils.print_error_informantion_and_exit("utils.create_latest_log_symlink", f"创建最新日志符号链接失败: {str(e)}")
 
 
@@ -177,6 +213,13 @@ if __name__ == "__main__":
     """
     程序入口
     """
+
+    # 初始化工具日志
+    loguru.init_tool_logger(config.DEFAULT_DIR_HISTORYS)
+    tlog.info("初始化工具日志成功")
+    tlog.info(f"SSHExec工具开始执行，时间：{datetime.now()}")
+
+    # 进入主函数
     main()
 
 
