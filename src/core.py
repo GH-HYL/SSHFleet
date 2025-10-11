@@ -46,7 +46,7 @@ def parse_args():
         parser.add_argument('-f', metavar='csv_file', help='                           节点信息的 CSV 文件 （ -c 或 -s 或 -u 或 -d 时必填）')
         parser.add_argument('-p', metavar='path', help='                           上传文件或目录的路径、下载文件存放的目录路径（ -u 或 -d 时必填）')
         # parser.add_argument('-tc', metavar='transfer_command', help=f'     传输模式专用，传输完成后远程执行命令')
-        parser.add_argument('-m', metavar='mode', choices=['direct', 'sudo'],default=config.DEFAULT_SUDO_MODE,  help=f'     [默认: {config.DEFAULT_SUDO_MODE if config.DEFAULT_SUDO_MODE else "direct"}]          c、s模式的执行权限 ：“direct” 用户权限执行；“sudo” root 权限执行')
+        parser.add_argument('-m', metavar='mode', choices=['direct', 'sudo'],default=config.DEFAULT_EXEC_MODE,  help=f'     [默认: {config.DEFAULT_EXEC_MODE if config.DEFAULT_EXEC_MODE else "direct"}]          c、s模式的执行权限 ：“direct” 用户权限执行；“sudo” root 权限执行')
         parser.add_argument('-t', metavar='execute_timeout',type=int, help=f'     [默认: {config.DEFAULT_TIMEOUT_EXCUTE if config.DEFAULT_TIMEOUT_EXCUTE else "60"} 或 {config.DEFAULT_TIMEOUT_TRANSFER if config.DEFAULT_TIMEOUT_TRANSFER else "300"} ]    执行超时时间（秒）：c、s模式默认{config.DEFAULT_TIMEOUT_EXCUTE if config.DEFAULT_TIMEOUT_EXCUTE else "60"}；u、p模式{config.DEFAULT_TIMEOUT_TRANSFER if config.DEFAULT_TIMEOUT_TRANSFER else "300"}')
         parser.add_argument('-T', metavar='connect_timeout',type=int, default=config.DEFAULT_TIMEOUT_CONNECT, help=f'     [默认值: {config.DEFAULT_TIMEOUT_CONNECT if config.DEFAULT_TIMEOUT_CONNECT else "10"}]           连接超时时间（秒）')
         parser.add_argument('-n', metavar='number', type=int, default=0, help='     [默认：最大]          c、s模式并发执行数，默认使用节点数，可指定并发梳理') 

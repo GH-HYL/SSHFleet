@@ -42,7 +42,7 @@ def init_tool_logger(log_dir: str):
         
         # 添加tool日志handler
         tlog.add(
-            os.path.join(log_dir, config.DEFAULT_TOOL_LOG),
+            os.path.join(log_dir, config.DEFAULT_LOG_TOOL),
             rotation="50 MB",
             level="DEBUG",
             encoding="utf-8",
@@ -62,7 +62,7 @@ def init_execution_logger(log_dir: str) :
         
         # 添加execution日志handler
         elog.add(
-            os.path.join(log_dir, config.DEFAULT_EXEC_LOG),
+            os.path.join(log_dir, config.DEFAULT_LOG_EXEC),
             level="DEBUG",
             enqueue=True,  # 启用线程安全队列
             encoding="utf-8",

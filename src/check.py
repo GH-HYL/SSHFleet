@@ -257,13 +257,13 @@ def check_configs() -> None:
         'DEFAULT_PORT': int,
         'DEFAULT_USER': str,
         'DEFAULT_PASSWORD': str,
-        'DEFAULT_SUDO_MODE': str,
+        'DEFAULT_EXEC_MODE': str,
         'DEFAULT_DIR_HISTORYS': str,
         'DEFAULT_DIR_PACK_LATEST_LOG': str,
         'DEFAULT_FILE_OUTPUT': str,
         'DEFAULT_FILE_OUTPUT_XLSX': str,
         'DEFAULT_FILE_RESULTS': str,
-        'DEFAULT_EXEC_LOG': str,
+        'DEFAULT_LOG_EXEC': str,
         'DEFAULT_FILE_REPORT': str,
         'DEFAULT_TIMEOUT_CONNECT': int,
         'DEFAULT_TIMEOUT_EXCUTE': int,
@@ -315,7 +315,7 @@ def check_configs() -> None:
         'DEFAULT_FILE_OUTPUT': '终端输出文件名（txt版）',
         'DEFAULT_FILE_OUTPUT_XLSX': '终端输出文件名（xlsx版）',
         'DEFAULT_FILE_RESULTS': '结果字典列表文件名',
-        'DEFAULT_EXEC_LOG': '日志文件名',
+        'DEFAULT_LOG_EXEC': '日志文件名',
         'DEFAULT_FILE_REPORT': '统计报告文件名'
     }
 
@@ -333,8 +333,8 @@ def check_configs() -> None:
         utils.print_error_informantion_and_exit("check_configs", f" 目录配置错误: {error_msg}")
     
     # 检查sudo模式是否有效
-    if config.DEFAULT_SUDO_MODE not in ['direct', 'sudo']:
-        utils.print_error_informantion_and_exit("check_configs", f" DEFAULT_SUDO_MODE 必须是 'direct' 或 'sudo', 当前值: '{config.DEFAULT_SUDO_MODE}'")
+    if config.DEFAULT_EXEC_MODE not in ['direct', 'sudo']:
+        utils.print_error_informantion_and_exit("check_configs", f" DEFAULT_EXEC_MODE 必须是 'direct' 或 'sudo', 当前值: '{config.DEFAULT_EXEC_MODE}'")
     
     # 检查密码是否为有效的base64（如果提供了密码）
     if config.DEFAULT_PASSWORD:

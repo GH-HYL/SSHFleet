@@ -141,7 +141,7 @@ def main():
     if args.c or args.s:
         import src.asyncssh.asyncssh as asyncssh
         tlog.info("进入asyncssh主执行器")
-        tlog.debug(f"日志内容轮转到文件: {exec_log_dir}/{config.DEFAULT_EXEC_LOG}")
+        tlog.debug(f"日志内容轮转到文件: {exec_log_dir}/{config.DEFAULT_LOG_EXEC}")
         final_results = asyncssh.execute_asyncssh(args, nodesinfos, exec_log_dir)
         tlog.success("asyncssh主执行器执行完成")
 
@@ -149,7 +149,7 @@ def main():
     if args.u or args.d:
         import src.transfer.transfer as transfer
         tlog.info("进入transfer主执行器")
-        tlog.debug(f"日志内容轮转到文件: {exec_log_dir}/{config.DEFAULT_EXEC_LOG}")
+        tlog.debug(f"日志内容轮转到文件: {exec_log_dir}/{config.DEFAULT_LOG_EXEC}")
         final_results = transfer.execute_transfer(args, nodesinfos)
         tlog.success("transfer主执行器执行完成")
 
@@ -230,7 +230,7 @@ if __name__ == "__main__":
     tlog.info(f"SSHExec工具开始执行，时间：{datetime.now()}")
     tlog.info(f"工作路径：{os.getcwd()}")
     tlog.info(f"命令行参数：{sys.argv}")
-    tlog.info(f"日志目录：{config.DEFAULT_DIR_HISTORYS}，执行日志文件名：{config.DEFAULT_EXEC_LOG}")
+    tlog.info(f"日志目录：{config.DEFAULT_DIR_HISTORYS}，执行日志文件名：{config.DEFAULT_LOG_EXEC}")
     tlog.debug(f"SSHExec工具 - 准备阶段")
 
     # 进入主函数
