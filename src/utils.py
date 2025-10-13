@@ -147,26 +147,26 @@ def create_latest_log_symlink():
         tlog.warning("当前系统环境不是POSIX兼容系统，无法创建符号链接")
         return
 
-    if not os.path.isdir(config.DEFAULT_DIR_HISTORYS):
+    if not os.path.isdir(config.DEFAULT_DIR_NAME_HISTORYS):
         print("错误: 历史记录目录 (historys) 不存在")
         tlog.error("历史记录目录 (historys) 不存在")
         return
 
     # 获取historys目录下所有子目录，并按创建时间倒序排序
     log_dirs = []
-    for entry in os.scandir(config.DEFAULT_DIR_HISTORYS):
+    for entry in os.scandir(config.DEFAULT_DIR_NAME_HISTORYS):
         if entry.is_dir():
             log_dirs.append(entry)
     # 按创建时间排序，最新在前
     log_dirs.sort(key=lambda x: x.stat().st_ctime, reverse=True)
 
     if not log_dirs:
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:package_latest_history]{config.COLOR_RESET} 历史记录目录 '{config.DEFAULT_DIR_HISTORYS}' 中没有日志文件夹", file=sys.stderr)
+        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:package_latest_history]{config.COLOR_RESET} 历史记录目录 '{config.DEFAULT_DIR_NAME_HISTORYS}' 中没有日志文件夹", file=sys.stderr)
         print("提示: 请先至少一次执行任务以生成历史记录")
         tlog.error("历史记录目录 (historys) 中没有日志文件夹")
         return
 
-    latest_log_dir = posix_join(config.DEFAULT_DIR_HISTORYS, log_dirs[0].name)
+    latest_log_dir = posix_join(config.DEFAULT_DIR_NAME_HISTORYS, log_dirs[0].name)
     latest_link = 'latest_history'
 
     try:
@@ -244,7 +244,7 @@ def create_exec_log_dir(args) -> str:
         file_name = "unknown"  # 添加默认值避免未定义
 
     # 最后拼接成的大概路径样子是 history/2025-08-20_12-12-12_command/
-    log_dir = posix_join(config.DEFAULT_DIR_HISTORYS, f"{timestamp}_{file_name}")
+    log_dir = posix_join(config.DEFAULT_DIR_NAME_HISTORYS, f"{timestamp}_{file_name}")
     
     if args.r:
         log_dir = log_dir + f"_{args.r.strip()}"

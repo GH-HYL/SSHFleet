@@ -443,17 +443,17 @@ def arguments_confirm( args, nodes ):
 def save_execute_resource_files(args: argparse.Namespace, log_dir: str) -> None:
     """
     功能：
-    保存执行资源文件（脚本、上传文件、配置文件）到指定目录。
+        保存执行资源文件（脚本、上传文件、配置文件）到指定目录。
 
     参数：
-    args: 命令行参数
-    log_dir: 日志目录路径
+        args: 命令行参数
+        log_dir: 日志目录路径
 
     返回：
-    None
+        None
     """
     # 创建资源存放目录
-    resources_dir = posix_join(log_dir, 'resources')
+    resources_dir = posix_join(log_dir, config.DEFAULT_DIR_NAME_ASSET)
     os.makedirs(resources_dir, exist_ok=True)
 
     # 处理 -s 参数（单个文件）
@@ -567,9 +567,15 @@ def calculate_results_statistics(results: list, node_infos: list, args: argparse
 
 
 def zip_latest_history(args):
-    '''打包最新的历史记录日志文件为 ZIP 或 TAR 格式'''
+    """
+    功能：
+        打包最新的历史记录日志文件为 ZIP 或 TAR 格式
+    
+    参数：
+        args: 命令行参数
+    """
 
-    history_dir = config.DEFAULT_DIR_HISTORYS
+    history_dir = config.DEFAULT_DIR_NAME_HISTORYS
 
     # -z 参数需要单独使用，与所有其他参数互斥
     if args.z:
@@ -595,8 +601,27 @@ def zip_latest_history(args):
     # 拼接压缩包名称
     working_dir = os.getcwd()
     package_name = f"log-{latest_log_dir}"
-    zip_path = posix_join(working_dir, f"{package_name}.zip")
-    tar_path = posix_join(working_dir, f"{package_name}.tar")
+
+    # 如果配置文件为空或不存在，打包路径存放在工作路径下，过存在，检查是绝对路径还是相对路径，按照路径配置生成
+    if config.DEFAULT_DIR_ZIP:
+        # 格式化路径，确保使用正斜杠
+        default_package_dir = utils.args_normalize_path(config.DEFAULT_DIR_ZIP)
+        
+        # 检查是否是绝对路径
+        if os.path.isabs(default_package_dir):
+            package_dir = default_package_dir
+        else:
+            package_dir = posix_join(working_dir, default_package_dir)
+    else:
+        package_dir = working_dir
+
+    # 检查打包路径是否存在，不存在则创建
+    if not os.path.exists(package_dir):
+        utils.get_user_confirmation(f"{package_dir} \n 配置文件的默认打包路径不存在，是否创建？", yorn=True)
+        os.makedirs(package_dir)
+
+    zip_path = posix_join(package_dir, f"{package_name}.zip")
+    tar_path = posix_join(package_dir, f"{package_name}.tar")
 
 
     # 筛选已存在的 ZIP 文件并删除

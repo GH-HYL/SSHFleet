@@ -38,13 +38,13 @@ def main():
     '''主程序'''
 
     # 初始化工具日志
-    utils.init_tool_logger(config.DEFAULT_DIR_HISTORYS)
+    utils.init_tool_logger(config.DEFAULT_DIR_NAME_HISTORYS)
     tlog.debug(f"{ '-' * 50}分割线{ '-' * 50}")
     tlog.success("初始化工具日志成功")
     tlog.info(f"SSHExec工具开始执行，时间：{datetime.now()}")
     tlog.info(f"工作路径：{os.getcwd()}")
     tlog.info(f"命令行参数：{sys.argv}")
-    tlog.info(f"日志目录：{config.DEFAULT_DIR_HISTORYS}，执行日志文件名：{config.DEFAULT_LOG_EXEC}")
+    tlog.info(f"日志目录：{config.DEFAULT_DIR_NAME_HISTORYS}，执行日志文件名：{config.DEFAULT_LOG_EXEC}")
     tlog.debug(f"{ '-' * 20}SSHExec工具 - 准备阶段{ '-' * 20}")
 
 
@@ -126,8 +126,7 @@ def main():
 
     
     
-    
-    # 执行阶段
+    tlog.debug(f"{'-' * 20}SSHExec工具 - 准备结束{'-' * 20}")
     tlog.debug(f"{'-' * 20}SSHExec工具 - 执行阶段{'-' * 20}")
 
     # “全局”开始时间计时
@@ -174,7 +173,7 @@ def main():
     tlog.info(f"全局结束时间: {global_stop_time}，全局执行时间: {round((global_stop_time - global_start_time).total_seconds(), 3)}秒")
 
 
-    # 整理阶段
+    tlog.debug(f"{'-' * 20}SSHExec工具 - 执行结束{'-' * 20}")
     tlog.debug(f"{'-' * 20}SSHExec工具 - 整理阶段{'-' * 20}")
 
 
@@ -235,6 +234,9 @@ def main():
         tlog.error(f"创建最新日志符号链接失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         utils.print_error_informantion_and_exit("utils.create_latest_log_symlink", f"创建最新日志符号链接失败: {str(e)}")
 
+
+    tlog.debug(f"{'-' * 20}SSHExec工具 - 整理结束{'-' * 20}")
+
     # 退出SSHExec工具
     tlog.info(f"SSHExec工具已退出")
     sys.exit(0)
@@ -245,8 +247,15 @@ if __name__ == "__main__":
     """
     程序入口
     """
+    try:
+        # 进入主函数
+        main()
 
-    # 进入主函数
-    main()
+    except KeyboardInterrupt:
+        tlog.info(f"SSHExec工具主函数，用户手动中断执行")
+
+    except Exception as e:
+        tlog.error(f"SSHExec工具主函数，出现未被捕获的异常\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
+        utils.print_error_informantion_and_exit("main", f"SSHExec工具主函数，出现未被捕获的异常: {str(e)}")
 
 
