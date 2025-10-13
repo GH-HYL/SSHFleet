@@ -21,7 +21,10 @@ from src.utils import tlog, elog
 
 
 def parse_args():
-    '''参数解析函数'''
+    """
+    功能：
+        参数解析函数
+    """
     
     parser = argparse.ArgumentParser(
         description=f"\n基于Python3.9的 AsyncSSH 和 Paramiko 工具库的批量执行和传输工具\n"
@@ -53,10 +56,9 @@ def parse_args():
         parser.add_argument('-e', metavar='env', default='', type=str, help=f'                           环境变量，默认为空，可在配置文件进行配置 （ -c 或 -s 专用，可选填）') 
         parser.add_argument('-k', metavar='key',type=str, nargs='?', const='no_value', default='', help=f'     [默认:不使用]         使用秘钥登陆：-k 指定私钥路径（不指定路径默认家目录私钥）')
         parser.add_argument('-r', metavar='remark',type=str, default='', help=f'                           备注信息，默认自动生成，用于生成历史记录文件名后缀') 
-        parser.add_argument('--disinteractive', action='store_true', help='                           取消高危命令告警和配置信息的交互确认，直接执行，默认需要交互确认')
+        parser.add_argument('--disinteractive', action='store_true', help='                           取消高危命令告警和配置信息的交互确认')
     except Exception as e:
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:parse_args]{config.COLOR_RESET} 参数初始化失败: {str(e)}", file=sys.stderr)
-        sys.exit(1)
+        utils.print_error_informantion_and_exit("parse_args", f"参数初始化失败: {str(e)}")
 
     # 未提供任何参数，输出帮助信息
     if len(sys.argv) == 1:
@@ -109,30 +111,19 @@ def parse_args():
             # 取p路径的文件名部分作为备注
             args.r = os.path.basename(args.d)
 
-
-
     return args
 
 
 def read_nodes_infos(csv_path: str) -> List[Dict[str, str]]:
     """
-    从CSV文件中读取节点信息，并进行数据验证和处理
-    
-    函数执行以下主要步骤：
-    1. 读取CSV文件内容，跳过空行和注释行（以#开头）
-    2. 检查并处理表头（支持中英文关键词）
-    3. 验证每个节点的IP、端口、用户名和密码字段
-    4. 处理空值并使用默认值或用户输入进行填充
-    5. 收集所有验证错误并在存在错误时退出程序
-    
-    参数:
-    csv_path (str): CSV文件的路径
-    
-    返回:
-    List[Dict[str, str]]: 处理后的节点信息列表，每个节点是一个字典，包含ip、port、user和password字段
-    
-    异常:
-    如果验证过程中发现错误，会打印所有错误信息并退出程序
+    功能：
+        从CSV文件中读取节点信息，并进行数据验证和处理
+
+    参数：
+        csv_path (str): CSV文件的路径
+
+    返回：
+        List[Dict[str, str]]: 处理后的节点信息列表，每个节点是一个字典，包含ip、port、user和password字段
     """
 
     # debug开启，将不再检查重复ip
@@ -573,6 +564,9 @@ def zip_latest_history(args):
     
     参数：
         args: 命令行参数
+
+    返回：
+        None
     """
 
     history_dir = config.DEFAULT_DIR_NAME_HISTORYS
