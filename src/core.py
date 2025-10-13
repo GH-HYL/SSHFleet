@@ -20,10 +20,13 @@ import src.utils as utils
 from src.utils import tlog, elog
 
 
-def parse_args():
+def parse_args() -> argparse.Namespace:
     """
     功能：
         参数解析函数
+        
+    返回：
+        argparse.Namespace: 解析后的参数对象
     """
     
     parser = argparse.ArgumentParser(

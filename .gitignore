@@ -4,6 +4,7 @@
 
 !.gitignore
 !sshexec.py
+!readme.md
 
 
 !src/
