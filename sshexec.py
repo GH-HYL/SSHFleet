@@ -14,7 +14,6 @@
 #     ├── check.py                  # 检查文件
 #     ├── config.py                 # 配置文件
 #     ├── core.py                   # 核心代码文件
-#     ├── loguru.py                 # 日志器文件
 #     ├── dict.py                   # 字典文件
 #     ├── output.py                 # 打印结果文件
 #     └── utils.py                  # 工具文件
