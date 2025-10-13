@@ -144,10 +144,12 @@ def create_latest_log_symlink():
 
     # 检查一下当前系统环境
     if os.name != 'posix':
+        tlog.warning("当前系统环境不是POSIX兼容系统，无法创建符号链接")
         return
 
     if not os.path.isdir(config.DEFAULT_DIR_HISTORYS):
         print("错误: 历史记录目录 (historys) 不存在")
+        tlog.error("历史记录目录 (historys) 不存在")
         return
 
     # 获取historys目录下所有子目录，并按创建时间倒序排序
@@ -161,6 +163,7 @@ def create_latest_log_symlink():
     if not log_dirs:
         print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:package_latest_history]{config.COLOR_RESET} 历史记录目录 '{config.DEFAULT_DIR_HISTORYS}' 中没有日志文件夹", file=sys.stderr)
         print("提示: 请先至少一次执行任务以生成历史记录")
+        tlog.error("历史记录目录 (historys) 中没有日志文件夹")
         return
 
     latest_log_dir = posix_join(config.DEFAULT_DIR_HISTORYS, log_dirs[0].name)
@@ -172,12 +175,16 @@ def create_latest_log_symlink():
                 os.remove(latest_link)
             else:
                 print(f"警告: 已存在同名文件 {latest_link}，无法创建符号链接")
+                tlog.warning(f"已存在同名文件 {latest_link}，无法创建符号链接")
                 return
         os.symlink(latest_log_dir, latest_link)
+        tlog.success(f"创建最新日志符号链接函数执行成功，指向路径: {latest_log_dir}")
     except OSError as e:
         print(f"创建符号链接失败: {str(e)}")
+        tlog.error(f"创建最新日志符号链接函数执行失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         if e.errno == 1:
             print("提示: 请尝试使用管理员/root权限运行")
+            tlog.error("创建最新日志符号链接函数执行失败，权限不足")
 
 
 

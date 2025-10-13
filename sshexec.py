@@ -37,34 +37,45 @@ from src.utils import tlog, elog
 def main():
     '''主程序'''
 
+    # 初始化工具日志
+    utils.init_tool_logger(config.DEFAULT_DIR_HISTORYS)
+    tlog.debug(f"{ '-' * 50}分割线{ '-' * 50}")
+    tlog.success("初始化工具日志成功")
+    tlog.info(f"SSHExec工具开始执行，时间：{datetime.now()}")
+    tlog.info(f"工作路径：{os.getcwd()}")
+    tlog.info(f"命令行参数：{sys.argv}")
+    tlog.info(f"日志目录：{config.DEFAULT_DIR_HISTORYS}，执行日志文件名：{config.DEFAULT_LOG_EXEC}")
+    tlog.debug(f"{ '-' * 20}SSHExec工具 - 准备阶段{ '-' * 20}")
+
+
     # 检查颜色配置是否安全配置
     try:
         check.check_color_configs()
-        tlog.success("检查颜色配置安全成功")
+        tlog.success("[check] 检查颜色配置安全成功")
     except Exception as e:
-        tlog.error(f"检查颜色配置安全失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
+        tlog.error(f"[check] 检查颜色配置安全失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         utils.print_error_informantion_and_exit("check.check_color_configs", f"检查颜色配置是否安全配置失败: {str(e)}")
 
     # 执行配置文件内容合规性检查
     try:
         check.check_configs()
-        tlog.success("检查配置文件内容合规性成功")
+        tlog.success("[check] 检查配置文件内容合规性成功")
     except Exception as e:
-        tlog.error(f"检查配置文件内容合规性失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
+        tlog.error(f"[check] 检查配置文件内容合规性失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         utils.print_error_informantion_and_exit("check.check_configs", f"配置文件检查失败: {str(e)}")
 
     # 检查代码文件是否都存在
     try:
         check.check_files_exist()
-        tlog.success("检查代码文件是否都存在成功")
+        tlog.success("[check] 检查代码文件存在性成功")
     except Exception as e:
-        tlog.error(f"检查代码文件是否都存在失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
-        utils.print_error_informantion_and_exit("check.check_files_exist", f"检查代码文件是否都存在失败: {str(e)}")
+        tlog.error(f"[check] 检查代码文件存在性失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
+        utils.print_error_informantion_and_exit("check.check_files_exist", f"检查代码文件存在性失败: {str(e)}")
 
     # 参数解析
     try:
         args = core.parse_args()
-        tlog.success("参数解析成功")
+        tlog.success("参数解析成功,解析结果: {args}")
     except Exception as e:
         tlog.error(f"参数解析失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         utils.print_error_informantion_and_exit("core.parse_args", f"参数解析失败: {str(e)}")
@@ -72,16 +83,18 @@ def main():
     # 参数合规性检查
     try:
         check.check_arguments(args)
-        tlog.success("输入的参数合规性检查成功")
+        tlog.success("[check] 输入的参数合规性检查成功")
     except Exception as e:
-        tlog.error(f"输入的参数合规性检查失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
+        tlog.error(f"[check] 输入的参数合规性检查失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         utils.print_error_informantion_and_exit("check.check_arguments", f"输入的参数合规性检查失败: {str(e)}")
 
     # 执行打包历史记录
     if args.z:
         try:
             core.zip_latest_history(args)
-            tlog.success("打包历史记录成功")
+            tlog.success(f"打包历史记录成功")
+            tlog.info(f"SSHExec工具已退出")
+            sys.exit(0)
         except Exception as e:
             tlog.error(f"打包历史记录失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
             utils.print_error_informantion_and_exit("core.zip_latest_history", f"打包历史记录失败: {str(e)}")
@@ -89,9 +102,9 @@ def main():
     # 执行全量检查函数（n个）
     try:
         check.check_all(args)
-        tlog.success("执行全量检查函数成功")
+        tlog.success("[check] 执行全量检查函数成功")
     except Exception as e:
-        tlog.error(f"执行全量检查函数失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
+        tlog.error(f"[check] 执行全量检查函数失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         utils.print_error_informantion_and_exit("check.check_all", f"检查函数执行失败: {str(e)}")
 
     # 读取节点信息
@@ -110,6 +123,12 @@ def main():
     except Exception as e:
         tlog.error(f"参数信息确认失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         utils.print_error_informantion_and_exit("utils.arguments_confirm", f"参数信息确认失败: {str(e)}")
+
+    
+    
+    
+    # 执行阶段
+    tlog.debug(f"{'-' * 20}SSHExec工具 - 执行阶段{'-' * 20}")
 
     # “全局”开始时间计时
     global_start_time = datetime.now()
@@ -133,9 +152,6 @@ def main():
         utils.print_error_informantion_and_exit("log.init_execution_logger", f"配置loguru日志记录器失败: {str(e)}")
 
 
-    tlog.debug(f"SSHExec工具 - 执行阶段")
-
-
     # 进入asyncssh主执行器
     if args.c or args.s:
         import src.asyncssh.asyncssh as asyncssh
@@ -153,12 +169,15 @@ def main():
         tlog.success("transfer主执行器执行完成")
 
 
-
     # “全局”结束时间计时
     global_stop_time = datetime.now()
     tlog.info(f"全局结束时间: {global_stop_time}，全局执行时间: {round((global_stop_time - global_start_time).total_seconds(), 3)}秒")
 
-    tlog.debug(f"SSHExec工具 - 整理阶段")
+
+    # 整理阶段
+    tlog.debug(f"{'-' * 20}SSHExec工具 - 整理阶段{'-' * 20}")
+
+
     # 格式化output.txt到Excel文件
     try:
         output.format_output_to_xlsx(exec_log_dir)
@@ -211,26 +230,21 @@ def main():
     # 创建最新日志符号链接
     try:
         utils.create_latest_log_symlink()
-        tlog.success("创建最新日志符号链接成功")
+        tlog.success("创建最新日志符号链接函数执行成功")
     except Exception as e:
         tlog.error(f"创建最新日志符号链接失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
         utils.print_error_informantion_and_exit("utils.create_latest_log_symlink", f"创建最新日志符号链接失败: {str(e)}")
+
+    # 退出SSHExec工具
+    tlog.info(f"SSHExec工具已退出")
+    sys.exit(0)
+
 
 
 if __name__ == "__main__":
     """
     程序入口
     """
-
-    # 初始化工具日志
-    utils.init_tool_logger(config.DEFAULT_DIR_HISTORYS)
-    tlog.debug(f"{ '-' * 50}分割线{ '-' * 50}")
-    tlog.success("初始化工具日志成功")
-    tlog.info(f"SSHExec工具开始执行，时间：{datetime.now()}")
-    tlog.info(f"工作路径：{os.getcwd()}")
-    tlog.info(f"命令行参数：{sys.argv}")
-    tlog.info(f"日志目录：{config.DEFAULT_DIR_HISTORYS}，执行日志文件名：{config.DEFAULT_LOG_EXEC}")
-    tlog.debug(f"SSHExec工具 - 准备阶段")
 
     # 进入主函数
     main()
