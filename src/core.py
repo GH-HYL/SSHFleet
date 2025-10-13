@@ -646,7 +646,8 @@ def zip_latest_history(args):
 
     if not success:
         print("未找到可用的打包工具 (zipfile 或 tarfile)", file=sys.stderr)
-     
+    
+    sys.exit(0)
 
 
 
