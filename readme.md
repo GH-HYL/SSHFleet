@@ -117,7 +117,7 @@ historys/
 ## 8. 参数详解
 
 ```text
-  -h help      
+  -h help  
   -c command               （命令模式）          远程执行命令
   -s script                （脚本模式）          远程执行脚本
   -u upload                （上传模式）          本地上传文件或目录路径
@@ -168,7 +168,7 @@ DANGEROUS_PATTERNS = [
 
 GitHub仓库：[github.com/GH-HYL/Multi-SSHexec](https://github.com/GH-HYL/Multi-SSHexec)
 
-Gitee仓库：[gitee.com/huang-fugui-123/Multi-SSHexec](https://gitee.com/huang-fugui-123/Multi-SSHexec)
+Gitee仓库：[SSHexec-Async SSH异步多协程执行的运维工具: SSHexec-Async SSH异步多协程执行的运维工具，支持2000目标节点的批量命令、脚本（shell、python）执行，包括上传文件和下载文件的功能](https://gitee.com/huang-fugui-123/sshexec)
 
 技术交流邮箱：465317918@qq.com
 
