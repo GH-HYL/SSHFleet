@@ -168,7 +168,7 @@ DANGEROUS_PATTERNS = [
 
 GitHub仓库：[github.com/GH-HYL/Multi-SSHexec](https://github.com/GH-HYL/Multi-SSHexec)
 
-Gitee仓库：[SSHexec-Async SSH异步多协程执行的运维工具: SSHexec-Async SSH异步多协程执行的运维工具，支持2000目标节点的批量命令、脚本（shell、python）执行，包括上传文件和下载文件的功能](https://gitee.com/huang-fugui-123/sshexec)
+Gitee仓库：[SSHexec-Async SSH异步多协程执行的运维工具: SSHexec-Async SSH异步多协程执行的运维工具，支持数千级目标节点并发执行命令、脚本（shell、python）执行，同时还支持包括上传文件和下载文件的功能](https://gitee.com/huang-fugui-123/sshexec)
 
 技术交流邮箱：465317918@qq.com
 
