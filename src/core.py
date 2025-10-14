@@ -24,7 +24,7 @@ def parse_args() -> argparse.Namespace:
     """
     功能：
         参数解析函数
-        
+
     返回：
         argparse.Namespace: 解析后的参数对象
     """
@@ -37,7 +37,7 @@ def parse_args() -> argparse.Namespace:
                     "\n示例：\n"
                     "  命令模式: python3 sshexec.py -f nodes.csv -c \"ls -l\"\n"
                     "  脚本模式: python3 sshexec.py -f nodes.csv -s script.sh\n"
-                    "  上传模式: python3 sshexec.py -f nodes.csv -u /local/path -p /remote/path \n"
+                    "  上传模式: python3 sshexec.py -f nodes.csv -u /local/path -p /remote/path\n"
                     "  下载模式: python3 sshexec.py -f nodes.csv -d /remote/path -p /local/path\n"
                     "  打包模式: python3 sshexec.py -z\n",
         formatter_class=argparse.RawTextHelpFormatter,

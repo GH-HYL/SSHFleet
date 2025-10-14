@@ -42,9 +42,9 @@ Multi-SSHexec 是一款企业级？SSH批量运维工具，基于Python 3.8+开�
 - 系统终端信号安全处理
 - 资源占用监控
 
-# 以上全是废话，下面是干货
+# 以上全是废话，开始干货
 
-## 6. 系统架构
+## 6. 代码架构
 
 主体结构：
 
@@ -67,77 +67,72 @@ Multi-SSHexec 是一款企业级？SSH批量运维工具，基于Python 3.8+开�
 #     └── utils.py                  # 工具文件
 ```
 
-
 日志结构：
 
 ```txt
 historys/
-└── YYYYMMDD_HHMMSS_执行模式_备注/      # 每次执行独立目录
-    ├── msg.log           # 执行日志  
-    ├── output.txt        # 输出记录（txt版）
-    ├── output.xlsx       # 输出记录（xlsx梳理版）
-    ├── report.txt        # 汇总报告
-    ├── results_dict.xlsx # 结果字典（xlsx版）
-    └── assets/           # 过程材料备份
-        ├──ip.csv         # 节点文件
-        ├──my.sh          # 执行脚本
-        └──myapp/         # 上传包副本
+├── sshexec.log                      # 工具日志
+└── YYYYMMDD_HHMMSS_执行模式_备注/    # 每次执行独立目录
+    ├── msg.log                      # 执行日志  
+    ├── output.txt                   # 输出记录（txt版）
+    ├── output.xlsx                  # 输出记录（xlsx梳理版）
+    ├── report.txt                   # 汇总报告
+    ├── results_dict.xlsx            # 结果字典（xlsx版）
+    └── assets/                      # 过程材料备份
+        ├──ip.csv                    # 节点文件
+        ├──my.sh                     # 执行脚本
+        └──mypackage                 # 上传文件备份
 ```
 
 ## 7. 详细使用指南
 
 ### 基础执行模式
 
-1. 单命令执行：
+1. 命令模式：
 
    ```bash
-   python sshexec.py -c "df -h" -f nodes.csv
+   python3 sshexec.py -f nodes.csv -c "ls -l"
    ```
-2. 脚本执行（自动上传）：
+2. 脚本模式：
 
    ```bash
-   python sshexec.py -s deploy.sh -f nodes.csv
+   python3 sshexec.py -f nodes.csv -s script.sh
    ```
-3. 批量下载：
+3. 上传模式：
 
    ```bash
-   python sshexec.py -g "/path/to/remote" -f nodes.csv -l ./downloads
+   python3 sshexec.py -f nodes.csv -u /local/path -p /remote/path
    ```
-4. 打包最新日志：
+4. 下载模式：
 
    ```bash
-   python sshexec.py -z
+   python3 sshexec.py -f nodes.csv -d /remote/path -p /local/path
    ```
-
-### 组合执行模式
-
-1. 带文件包的命令执行：
+5. 打包模式：
 
    ```bash
-   python sshexec.py -c "bash setup.sh" -p software_pkg -f nodes.csv
-   ```
-2. 带文件包的脚本执行：
-
-   ```bash
-   python sshexec.py -s myshell.sh -p software_pkg -f nodes.csv
+   python3 sshexec.py -z
    ```
 
 ## 8. 参数详解
 
 ```text
-  -h, --help            show this help message and exit
-  -c COMMAND            ⚠ （必填）⚠ （命令模式）        后面填写要执行的命令
-  -s SCRIPT             ⚠ （必填）⚠ （脚本模式）        后面填写执行的脚本路径
-  -g REMOTE_PATH        ⚠ （可选）⚠ （下载模式）        下载远程文件/目录路径（必须用双引号包裹）
-  -f FILE               ⚠ （必填）⚠                    后面填写节点信息的 CSV 文件路径
-  -p PACKAGE              （选填）                        指定要上传的文件包名，对应当前路径下的 packages 目录下的子目录名称
-  -m MODE                 （选填）  [默认值: sudo]        执行权限模式 ，direct 为普通执行，sudo 为以 sudo 权限执行
-  -n THREADS              （选填）  [默认值: 0]           设置最大工作线程数，0 表示最大线程数执行，需要填写大于等于0的整数。
-  -t TIMEOUT              （选填）  [默认值: 10-60-60]    设置连接和执行超时时间（秒），格式：连接超时-命令超时
-  -d DELETE               （选填）  [默认值: y]           需与 -p 一起使用，表示执行命令后是否删除上传的文件，y 为删除，n 为保留
-  -l, --local-dir         （必填）（仅用于-g模式）        指定下载文件的本地存放目录
-  -z                      （独立功能，仅支持Linux）       打包最新日志，不可与其他参数一起使用，打包前会删除当前旧打包文件
-  --disinteractive                                       取消交互确认，直接执行命令
+  -h help      
+  -c command               （命令模式）          远程执行命令
+  -s script                （脚本模式）          远程执行脚本
+  -u upload                （上传模式）          本地上传文件或目录路径
+  -d download              （下载模式）          远程下载文件或目录路径（绝对路径）
+  -z                       （打包模式）          打包最新日志到当前路径，注意：打包前会删除当前旧打包文件
+  -f csv_file                                   节点信息的 CSV 文件 （ -c 或 -s 或 -u 或 -d 时必填）
+  -p path                                       上传文件或目录的路径、下载文件存放的目录路径（ -u 或 -d 时必填）
+  -m mode                  [默认: sudo]          c、s模式的执行权限 ：“direct” 用户权限执行；“sudo” root 权限执行
+  -t execute_timeout       [默认: 60 或 300 ]    执行超时时间（秒）：c、s模式默认60；u、p模式300
+  -T connect_timeout       [默认值: 5]           连接超时时间（秒）
+  -n number                [默认：最大]           c、s模式并发执行数，默认使用节点数，可指定并发梳理
+  -e env                                         环境变量，默认为空，可在配置文件进行配置 （ -c 或 -s 专用，可选填）
+  -k key                   [默认:不使用]          使用秘钥登陆：-k 指定私钥路径（不指定路径默认家目录私钥）
+  -r remark                                      备注信息，默认自动生成，用于生成历史记录文件名后缀
+  --disinteractive                               取消高危命令告警和配置信息的交互确认
 ```
 
 ## 9. csv文件格式详解
@@ -147,7 +142,7 @@ historys/
 示例：
 
 ```txt
-   192.168.1.10,22,root,P@ssw0rd   # csv文件全部配置，但注意明文密码存在风险
+   192.168.1.10,22,root,P@ssw0rd   # csv文件全部配置，注意明文密码存在风险
 
    192.168.1.10                    # 极简格式，端口号、用户、密码使用默认配置，详见sshexec_config
 
@@ -156,16 +151,16 @@ historys/
 
 注意：sshexec_config默认密码为base64编码（避免明文存储密码）
 
-## 10. 安全规则示例
+## 10. 安全规则示例（错误分类规则同理，不再赘述）
 
-工具内置的部分安全检测规则，可酌情增删改，详见./core/sshexec_utils.py：
+工具内置的部分安全检测规则（错误分类规则），可酌情增删改，详见./src/dict.py：
 
 ```python
 DANGEROUS_PATTERNS = [
-    {'name':'强制删除', 'regex':r'\brm\s+-rf\s+/(etc|bin)'},
-    {'name':'磁盘操作', 'regex':r'\bdd\s+.*of=/dev/'},
-    {'name':'权限提升', 'regex':r'\bchmod\s+777\s+/etc'},
-    # ...共30+条规则
+    {'name': '递归强制删除根目录', 'example': 'rm -rf /', 'regex': r'^\s*rm\s+(-[rf]+|--no-preserve-root|-(?:r\s+f|f\s+r))\s*/\s*(?:#.*)?$', 'risk_level': 'forbidden'},
+    {'name': '递归强制删除系统目录', 'example': 'rm -rf /etc', 'regex': r'^\s*rm\s+(-[rf]+|-(?:r\s+f|f\s+r))\s*/(?:etc|usr|var|lib|bin|sbin)(?:/.*)?\s*(?:#.*)?$', 'risk_level': 'forbidden'},
+    {'name': '格式化根磁盘', 'example': 'mkfs /dev/sda', 'regex': r'^\s*mkfs\s+/(dev/)?(sd|hd|vd)[a-z]+\s*(?:#.*)?$', 'risk_level': 'forbidden'},
+    # ...共50+条规则
 ]
 ```
 
