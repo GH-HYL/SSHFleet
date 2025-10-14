@@ -1,6 +1,6 @@
-# Multi-SSHexec - SSH批量运维工具
+# SSHexec-Async SSH异步多协程执行的运维工具
 
-Multi-SSHexec 是一款企业级？SSH批量运维工具，基于Python 3.8+开发，集成了命令执行、脚本执行、文件上传下载、安全审计等多项功能，专为大规模服务器运维场景设计，支持Windows和Linux双系统。
+SSHexec-Async是一款企业级？SSH批量运维工具，基于Python 3.9开发，集成了命令和脚本执行（异步多协程，支持数千级并发量）、文件上传下载、安全审计等多项功能，专为大规模服务器运维场景设计，支持Windows和Linux双系统。
 
 ## 1. 多模式执行引擎
 
