@@ -8,6 +8,7 @@ import os
 import base64
 import argparse
 import shutil
+import ipaddress
 from datetime import datetime
 from typing import List, Dict
 from pathlib import Path
@@ -158,11 +159,18 @@ def read_nodes_infos(csv_path: str) -> List[Dict[str, str]]:
         sys.exit(1)
     
     # 检查表头
-    if csv_infos and any(
-        field.lower() in ip_keywords + port_keywords + user_keywords + password_keywords 
-        for field in csv_infos[0]
-    ):
-        csv_infos.pop(0)  # 移除表头行
+    # if csv_infos and any(
+    #     field.lower() in ip_keywords + port_keywords + user_keywords + password_keywords 
+    #     for field in csv_infos[0]
+    # ):
+    #    csv_infos.pop(0)  # 移除表头行
+
+    try:
+        # 第0行0列不是ip格式，移除表头
+        ipaddress.ip_address(csv_infos[0][0])  # 尝试解析 IP
+    except ValueError:  # 如果不是合法IP，则移除表头
+        csv_infos.pop(0)
+        print(f"{config.COLOR_RED}[INFO]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:read_nodes_infos]{config.COLOR_RESET} 第一行不是IP格式，已移除表头行")
     
     # 处理端口和用户的默认值及用户输入标志
     port_use_input = False  # 是否使用用户输入的端口值

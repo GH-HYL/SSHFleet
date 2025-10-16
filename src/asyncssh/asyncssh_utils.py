@@ -9,6 +9,7 @@ import asyncio
 
 # 自定义模块
 import src.config as config
+import src.utils as utils
 from src.utils import tlog, elog
 
 # 全局中断标志
@@ -81,31 +82,22 @@ def add_env_sudo_to_commands(args):
     import shlex
 
     elog.info(f"开始拼接完整可执行命令")
+    # 初始化解释器为None
     interpreter = None
-    
     # 检查是否需要sudo
-    elog.info(f"args.m: {args.m}")
     sudo_prefix = 'sudo' if args.m == "sudo" else ''
-    elog.info(f"sudo_prefix: {sudo_prefix}")
-    
     # 构建环境变量部分
-    elog.info(f"args.e: {args.e}")
     env_prefix = f"{args.e}" if args.e else ''
-    elog.info(f"env_prefix: {env_prefix}")
     
     if args.c:
         # 安全处理命令字符串，为命令加上或替换''号，这样操作更安全，不会在解析的时候意外被展开或引用
-        elog.info(f"args.c: {args.c}")
         safe_command = shlex.quote(args.c)
-        elog.info(f"safe_command: {safe_command}")
         
         # 组合完整命令
         full_command = f"{env_prefix} {sudo_prefix} bash -c {safe_command}"
 
-    else:
-        elog.info(f"args.s: {args.s}")
+    elif args.s:
         interpreter = 'bash' if args.s.endswith('.sh') else 'python3'
-        elog.info(f"interpreter: {interpreter}")
 
         with open(args.s, 'r', encoding='utf-8') as f:
             script_content = f.read()
@@ -117,7 +109,12 @@ def add_env_sudo_to_commands(args):
         
         # 组合完整命令
         full_command = f"{env_prefix} {sudo_prefix} {full_script_content}"
+    
+    else:
+        elog.error(f"参数出现严重异常，args.c 和 args.s 不能同时为空")
+        utils.print_error_informantion_and_exit("add_env_sudo_to_commands","参数出现严重异常，args.c 和 args.s 不能同时为空")
 
+    elog.success(f"拼接完成，完整命令: {full_command}，解释器: {interpreter}")
     return full_command.strip(), interpreter
 
 
@@ -128,7 +125,7 @@ def handle_interrupt(signum, frame):
         asyncssh_interrupted = True
         # 关键一步：立即屏蔽后续所有Ctrl+C
         signal.signal(signal.SIGINT, signal.SIG_IGN)
-        elog.info("收到中断信号，正在停止任务...")
+        elog.info("收到中断信号，正在停止任务...(handle_interrupt)")
         print(f"{config.COLOR_RED}收到中断信号，正在停止任务...{config.COLOR_RESET}")
 
 
