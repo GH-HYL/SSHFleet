@@ -111,7 +111,8 @@ async def asyncssh_connect_execute(
 
                 # 防止连接成功，但未进入shell环境的检测处理
                 # 执行空命令
-                connect_result = await conn.run(':', timeout=1, check=False, stdout=asyncssh.PIPE, combine_stderr=True)
+                elog.info(f"{runner.get('ip')}：执行空命令，检查是否进入shell环境")
+                connect_result = await conn.run(':', timeout=10, check=False, stdout=asyncssh.PIPE, stderr=asyncssh.STDOUT)
                 elog.info(f"{runner.get('ip')}：执行空命令，退出状态码：{connect_result.exit_status}，标准输出：\n{connect_result.stdout.strip() if connect_result.stdout else '无标准输出'}")
                 # 处理重定向的标准输出
                 if connect_result.stdout:
@@ -163,7 +164,7 @@ async def asyncssh_connect_execute(
                 elog.info(f"{runner.get('ip')}：运行结果分类，结果为：{result['result_category']}")
                 
             except Exception as e:
-                elog.error(f"{runner.get('ip')}：命令执行过程中发生异常，退出状态赋值-999，执行结果分类赋值为str(e)值：{str(e)}")
+                elog.error(f"{runner.get('ip')}：命令执行过程中发生异常，退出状态赋值-999，执行结果分类赋值为str(e)值\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
                 # 协程处理执行中的异常的错误分类
                 result["exit_status"] = -999
                 result["result_category"] = "执行代码异常"
