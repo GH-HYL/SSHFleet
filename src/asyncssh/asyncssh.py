@@ -19,10 +19,12 @@ import src.config as config
 import src.output as output
 import src.utils as utils
 import src.asyncssh.asyncssh_utils as asyncssh_utils
-from src.utils import tlog, elog
+from src.utils import tlog, elog, JumpOut 
+
 
 # 全局结果队列，用于生产者-消费者模式
 result_queue = queue.Queue()
+
 
 async def asyncssh_connect_execute(
     runner: Dict[str, str], 
@@ -30,7 +32,6 @@ async def asyncssh_connect_execute(
     full_command: str,
     connect_timeout: int, 
     exec_timeout: int, 
-    interpreter:Optional[str],
     env: Dict[str, str] = {},
     use_sudo: bool = False,
     ) -> Dict[str, Optional[str]]:
@@ -46,12 +47,14 @@ async def asyncssh_connect_execute(
         exec_timeout: 执行超时时间
         env: 环境变量字典
         use_sudo: 是否使用sudo执行
-        interpreter: 脚本执行解释器
 
     返回：
         Dict[str, Optional[str]]: 包含执行结果的字典
     """
     thread_start_time = datetime.now()              # 线程开始时间
+    shell_start_time = None                         # shell开始时间
+    elog.debug(f"[asyncssh]{runner.get('ip')}：线程开始时间：{thread_start_time}")
+
     result = {
         "ip": runner.get("ip"),                     # 目标节点IP
         "connect_bool": None,                       # 连接状态：是否成功
@@ -66,7 +69,7 @@ async def asyncssh_connect_execute(
         "thread_start_time": thread_start_time,     # 线程开始时间 
         "thread_end_time": None,                    # 线程结束时间
         "thread_cost_time": -1,                     # 执行耗时
-        "shell_cost_time": None,                    # shell执行耗时
+        "shell_cost_time": -1,                      # shell执行耗时
         
         "port": runner.get("port"),                 # 目标节点端口
         "user": runner.get("user"),                 # 目标节点用户名 
@@ -80,56 +83,30 @@ async def asyncssh_connect_execute(
         
     }
 
-    def interrupt_execute() -> bool:
-        # 中断信号处理
-        if asyncssh_utils.asyncssh_interrupted:
-            elog.warning(f"[asyncssh]{runner.get('ip')}：收到中断信号，进行中断处理(interrupt_execute)")
-            result["connect_bool"] = False if not result["connect_bool"] else result["connect_bool"]
-            result["connect_str"] = "收到中断信号" if not result["connect_str"] else result["connect_str"]
-            result["stdout"] = "收到中断信号" if not result["stdout"] else result["stdout"]
-            # 130（128 + 信号编号 = 退出码） 是Unix/Linux中SIGINT(Ctrl+C)的标准退出码， SIGINT 的信号编号是2，所以 128 + 2 = 130
-            result["exit_status"] = -130 if not result["exit_status"] else result["exit_status"]  
-            result["exit_bool"] = False if not result["exit_bool"] else result["exit_bool"]
-            result["result_category"] = "收到中断信号" if not result["result_category"] else f'{result["result_category"]}，收到中断信号'
-            return True
-        return False
-    
-    # 检查是否收到中断信号
-    if interrupt_execute(): result_queue.put(result); return result
+    #检查是否收到中断信号
+    if asyncssh_utils.asyncssh_interrupted: 
+        elog.info(f"[asyncssh]{runner.get('ip')}：检测到中断信号，跳出，不执行后续命令（连接前）")
+        return result
 
     try:
         # 创建异步协程，建立SSH连接 as conn
         async with await asyncssh_utils.connect_with_retry(runner, connect_timeout) as conn:
-            # 连接成功，记录连接结果
             result["connect_str"] = "连接成功"
-            # 连接成功，记录连接状态
             result["connect_bool"] = True
             elog.success(f"[asyncssh]{runner.get('ip')}：SSH连接成功，主机：{runner['ip']}，端口：{runner['port']}，用户名：{runner['user']}")
-            
-            # 检查是否收到中断信号
-            if interrupt_execute(): result_queue.put(result); return result
 
+            # 检查是否收到中断信号（阻塞连接后）
+            sleep(3)
+            elog.debug(f"[asyncssh]{runner.get('ip')}：sleep 3")
+            if asyncssh_utils.asyncssh_interrupted: raise JumpOut("收到中断信号，跳出，不执行后续命令（连接后）")
+
+
+            # 防止连接成功，但未进入shell环境的检测处理
             try:
-                # 如果脚本执行解释器是python
-                if interpreter and interpreter == "python":
-                    # 检查python环境
-                    py_check = await conn.run("command -v python3", check=False)
-                    elog.info(f"[asyncssh]{runner.get('ip')}：python3 检查结果，退出状态码：{py_check.exit_status}，标准输出：\n{py_check.stdout.strip() if py_check.stdout else '无标准输出'}")
-                    if py_check.exit_status != 0:
-                        result["result_category"] = "未找到可用Python3"
-                        raise Exception("未找到可用Python3")
-
-                # 检查是否收到中断信号
-                if interrupt_execute(): result_queue.put(result); return result
-
-                # 防止连接成功，但未进入shell环境的检测处理
-                try:
-                    elog.info(f"[asyncssh]{runner.get('ip')}：执行空命令，检查是否进入shell环境")
-                    # 执行空命令
-                    connect_result = await conn.run(':', timeout=10, check=False, stdout=asyncssh.PIPE, stderr=asyncssh.STDOUT)
-                except Exception as e:
-                    elog.error(f"[asyncssh]{runner.get('ip')}：执行空命令异常\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
-                elog.info(f"[asyncssh]{runner.get('ip')}：执行空命令，退出状态码：{connect_result.exit_status}，标准输出：\n{connect_result.stdout.strip() if connect_result.stdout else '无标准输出'}")
+                elog.info(f"[asyncssh]{runner.get('ip')}：执行“空”命令，检查是否进入shell环境")
+                # 执行空命令
+                connect_result = await conn.run(':', timeout=10, check=False, stdout=asyncssh.PIPE, stderr=asyncssh.STDOUT)
+                elog.info(f"[asyncssh]{runner.get('ip')}：执行“空”命令成功")
 
                 # 处理重定向的标准输出
                 if connect_result.stdout:
@@ -144,22 +121,25 @@ async def asyncssh_connect_execute(
                     passwd_error = ["password expired", "change your password now", "has expired", "密码过期"]
                     # 检查密码过期关键词
                     if any(error in command_stdout.lower() for error in passwd_error):
-                        elog.warning(f"[asyncssh]{runner.get('ip')}：空命令检测到密码过期关键词")
+                        elog.warning(f"[asyncssh]{runner.get('ip')}：“空”命令检测到密码过期关键词")
                         result["result_category"] = "密码已过期"
-                        return result
+                        raise Exception("密码已过期")
 
-                # 检查是否收到中断信号
-                if interrupt_execute(): result_queue.put(result); return result
+                elog.info(f"[asyncssh]{runner.get('ip')}：执行“空”命令，退出状态码：{connect_result.exit_status}，标准输出：{connect_result.stdout.strip() if connect_result.stdout else '无标准输出'}")
 
-                # 执行命令 记录执行开始前后时间
-                shell_start_time = datetime.now()
-                elog.info(f"[asyncssh]{runner.get('ip')}：开始执行命令，时间：{shell_start_time}")
-                command_result = await conn.run(full_command, timeout=exec_timeout, check=False, stdout=asyncssh.PIPE, stderr=asyncssh.STDOUT)
-                shell_end_time = datetime.now()
-                result["shell_cost_time"] = round((shell_end_time - shell_start_time).total_seconds(), 3)
-                elog.info(f"[asyncssh]{runner.get('ip')}：命令执行结束，时间：{shell_end_time}，耗时：{result['shell_cost_time']}秒")
-                elog.info(f"[asyncssh]{runner.get('ip')}：命令执行结果，退出状态码：{command_result.exit_status}，标准输出：\n{command_result.stdout.strip() if command_result.stdout else '无标准输出'}")
+            except Exception as e:
+                elog.error(f"[asyncssh]{runner.get('ip')}：执行空命令异常\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
+            
+            # 检查是否收到中断信号（阻塞空命令后）
+            if asyncssh_utils.asyncssh_interrupted: raise JumpOut("收到中断信号，跳出，不执行后续命令（空命令后）")
 
+            # 执行命令 记录执行开始前后时间
+            shell_start_time = datetime.now()
+            elog.info(f"[asyncssh]{runner.get('ip')}：”拼接”命令开始执行，时间：{shell_start_time}")
+            
+            # 开始执行拼接后的命令
+            try:
+                command_result = await conn.run(full_command, check=False, stdout=asyncssh.PIPE, stderr=asyncssh.STDOUT)
                 # 处理标准输出
                 command_stdout = command_result.stdout
                 if command_stdout is None:
@@ -171,36 +151,58 @@ async def asyncssh_connect_execute(
 
                 # 处理移除clean_stdout中的颜色转义内容 例如：^[[0;33;40m3.09^[[0m 等
                 clean_stdout = re.compile(r'\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])').sub('', command_stdout)
+                elog.success(f"[asyncssh]{runner.get('ip')}：命令执行结果，退出状态码：{command_result.exit_status}，标准输出：\n{clean_stdout if clean_stdout else '无标准输出'}")
 
                 result["stdout"] = clean_stdout
                 result["exit_status"] = command_result.exit_status
                 result["exit_bool"] = command_result.exit_status == 0
-
+                
                 # 执行结果分类
-                if result["exit_status"] == 0:
-                    result["result_category"] = "执行成功"
+                # 初始化退出状态码字典
+                exit_code_dict = {
+                    0: "执行成功",
+                    # 1: "执行失败",
+                    2: "参数不存在",
+                    124: "执行超时",
+                    # 125: "命令语法错误",
+                    # 126: "命令权限不足",
+                    127: "命令不存在",
+                    # 128: "无效退出码",
+                    130: "被中断（Ctrl+C）",
+                    137: "被强制终止（SIGKILL）",
+                }
+                # 从字典中获取执行结果分类，若不存在则赋值为返回值
+                if result["exit_status"] is not None:
+                    result["result_category"] = exit_code_dict.get(result["exit_status"], f'返回值：{result["exit_status"]}')
                 else:
-                    result["result_category"] = f'返回值：{result["exit_status"]}'
-                elog.info(f"[asyncssh]{runner.get('ip')}：运行结果分类，结果为：{result['result_category']}")
-            
-            except asyncssh.TimeoutError as e:
-                elog.error(f"[asyncssh]{runner.get('ip')}：命令执行超时，退出状态赋值-1，执行结果分类赋值为执行超时\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
-                # 协程处理执行中的异常的错误分类
-                result["exit_status"] = -1
-                result["result_category"] = "执行超时"
+                    result["result_category"] = "未获取到退出码"
 
             except Exception as e:
                 elog.error(f"[asyncssh]{runner.get('ip')}：命令执行过程中发生异常，退出状态赋值-999，执行结果分类赋值为str(e)值\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
                 # 协程处理执行中的异常的错误分类
                 result["exit_status"] = -999
                 result["result_category"] = "执行代码异常"
+
+    except KeyboardInterrupt:
+        elog.warning(f"[asyncssh]{runner.get('ip')}：中断信号已被except捕获")
     
+    except JumpOut as e:
+        elog.warning(e)
+        if asyncssh_utils.asyncssh_interrupted:
+            elog.warning(f"[asyncssh]{runner.get('ip')}：收到中断信号，进行中断处理(interrupt_execute)")
+            result["connect_bool"] = False if not result["connect_bool"] else result["connect_bool"]
+            result["connect_str"] = "收到中断信号" if not result["connect_str"] else result["connect_str"]
+            result["stdout"] = "收到中断信号" if not result["stdout"] else result["stdout"]
+            # 130（128 + 信号编号 = 退出码） 是Unix/Linux中SIGINT(Ctrl+C)的标准退出码， SIGINT 的信号编号是2，所以 128 + 2 = 130 ，负数表示人为赋值，不与正常的退出码冲突
+            result["exit_status"] = -130 if not result["exit_status"] else result["exit_status"]
+            result["exit_bool"] = False if not result["exit_bool"] else result["exit_bool"]
+            result["result_category"] = "收到中断信号" if not result["result_category"] else f'{result["result_category"]}，收到中断信号'
+
 
     except Exception as e:
         elog.error(f"[asyncssh]{runner.get('ip')}：连接过程中发生异常\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
-        # if type(e) == TimeoutError:
-        if "timeouterror" in str(type(e)).lower():
-            e = "连接超时"
+        # if "timeouterror" in str(type(e)).lower():
+        #     e = "连接超时"
         # 协程处理连接中的异常的错误分类
         result["connect_bool"] = False if not result["connect_bool"] else result["connect_bool"]
         result["connect_str"] = str(e) if not result["connect_str"] else result["connect_str"]
@@ -208,13 +210,20 @@ async def asyncssh_connect_execute(
         result["result_category"] = utils.error_classify(runner.get('ip', '未知IP'), str(e)) if not result["result_category"] else result["result_category"]
 
     finally:
-        # 记录执行结束时间和耗时
+        elog.info(f"[asyncssh]{runner.get('ip')}：运行结果分类，结果为：{result['result_category']}")
+        
         if shell_start_time:
-            thread_end_time = datetime.now()
-            elog.info(f"[asyncssh]{runner.get('ip')}：线程执行结束时间：{thread_end_time}")
-            result["thread_end_time"] = thread_end_time
-            result["thread_cost_time"] = f"{round((thread_end_time - shell_start_time).total_seconds(), 3)}"
-            elog.info(f"[asyncssh]{runner.get('ip')}：线程执行耗时（秒）：{result['thread_cost_time']}")
+            shell_end_time = datetime.now()
+            result["shell_cost_time"] = round((shell_end_time - shell_start_time).total_seconds(), 3)
+            elog.info(f"[asyncssh]{runner.get('ip')}：”拼接”命令执行结束，时间：{shell_end_time}，耗时：{result['shell_cost_time']}秒")
+        
+        # 记录执行结束时间和耗时
+        thread_end_time = datetime.now()
+        elog.debug(f"[asyncssh]{runner.get('ip')}：线程执行结束时间：{thread_end_time}")
+        result["thread_end_time"] = thread_end_time
+        result["thread_cost_time"] = f"{round((thread_end_time - thread_start_time).total_seconds(), 3)}"
+        elog.info(f"[asyncssh]{runner.get('ip')}：线程执行耗时（秒）：{result['thread_cost_time']}")
+
         # 结果放入消费者队列
         result_queue.put(result)
         elog.info(f"[asyncssh]{runner.get('ip')}：线程执行结束，已将结果放入消费者队列")
@@ -230,7 +239,6 @@ async def create_asyncio_task(
     connect_timeout: int, 
     exec_timeout: int, 
     max_concurrency: int,
-    interpreter:Optional[str]
     ) -> List[Dict[str, Optional[str]]]:
     """
     功能：
@@ -245,7 +253,6 @@ async def create_asyncio_task(
         connect_timeout: 连接超时时间
         exec_timeout: 执行超时时间
         max_concurrency: 最大并发数
-        interpreter: 脚本执行解释器
 
     返回：
         List[Dict[str, Optional[str]]]: 所有节点的执行结果列表
@@ -259,7 +266,7 @@ async def create_asyncio_task(
         async with semaphore:
             # 执行远程命令
             return await asyncssh_connect_execute(
-                runner, command, full_command, connect_timeout, exec_timeout, interpreter, env, use_sudo
+                runner, command, full_command, connect_timeout, exec_timeout, env, use_sudo
             )
     
     # 循环字典列表，创建所有任务，创建len(runners)个task任务（创建一组协程对象）， run_with_semaphore(runner)调用返回一个协程对象
@@ -342,7 +349,7 @@ async def asyncssh_executor_manager(args, runners: List[Dict[str, str]], log_dir
     command = args.c if args.c else args.s
 
     # 拼接要执行的命令
-    full_command, interpreter = asyncssh_utils.add_env_sudo_to_commands(args)
+    full_command = asyncssh_utils.add_env_sudo_to_commands(args)
                     
     # 1. 启动输出线程（非守护线程）
     output_thread = threading.Thread(target=output_processor, args=(log_dir,))
@@ -364,7 +371,6 @@ async def asyncssh_executor_manager(args, runners: List[Dict[str, str]], log_dir
             connect_timeout=args.T,
             exec_timeout=args.t,
             max_concurrency=args.n,
-            interpreter=interpreter,
         )
         elog.success(f"所有节点执行完成，共 {len(final_results)} 个")
 

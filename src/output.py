@@ -13,6 +13,7 @@ from posixpath import join as posix_join
 
 # 自定义模块
 import src.config as config
+from src.utils import elog
 
 
 def format_terminal_output(result: Dict) -> str:
@@ -33,8 +34,9 @@ def format_terminal_output(result: Dict) -> str:
     connect_str = result['connect_str'] if  result['connect_str'] else '连接异常信息没有正确截取'
     exit_bool = result['exit_bool']
     exit_status = result['exit_status']
-    result_category = result['result_category'] if result['result_category'] else f'结果没有正常分类，连接异常信息为：{connect_str}，命令退出码为：{exit_status}'
-    
+    result_category = result['result_category'] if result['result_category'] else f'分类为空'
+    elog.warning(f"[format_terminal_output]{ip} ，分类为空，请检查result_category数值来源")
+
     env = result['env']
     command = result['command'] if 'command' in result else result['script']  
     stdout = result['stdout']
@@ -42,7 +44,7 @@ def format_terminal_output(result: Dict) -> str:
     # thread_cost_time = result['thread_cost_time']
     shell_cost_time = result['shell_cost_time']
 
-    result_category = result['result_category'] if result['result_category'] else f'结果没有正常分类，异常结果内容为：{connect_str}'
+    elog.warning(f"[format_terminal_output]{ip} ，结果分类为：{result_category}")
 
     lines = []
     

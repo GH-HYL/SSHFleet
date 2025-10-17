@@ -195,11 +195,11 @@ def main():
 
     # 计算统计结果信息
     try:
-        results_statistic = core.calculate_results_statistics(final_results, nodesinfos, args, global_start_time, global_stop_time)
+        results_statistic = core.results_statistics(final_results, nodesinfos, args, global_start_time, global_stop_time)
         tlog.success("计算统计结果信息成功")
     except Exception as e:
         tlog.error(f"计算统计结果信息失败\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
-        utils.print_error_informantion_and_exit("core.calculate_results_statistics", f"计算统计结果信息失败: {str(e)}")
+        utils.print_error_informantion_and_exit("core.results_statistics", f"计算统计结果信息失败: {str(e)}")
 
     # 格式化统计结果信息输出到终端
     try:

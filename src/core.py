@@ -483,7 +483,7 @@ def save_execute_resource_files(args: argparse.Namespace, log_dir: str) -> None:
             dst_path = Path(resources_dir) / src_path.name
             shutil.copy2(src_path, dst_path)
 
-def calculate_results_statistics(results: list, node_infos: list, args: argparse.Namespace, global_start_time: datetime, global_stop_time: datetime) -> dict:
+def results_statistics(results: list, node_infos: list, args: argparse.Namespace, global_start_time: datetime, global_stop_time: datetime) -> dict:
     """
     功能：
         计算统计结果信息

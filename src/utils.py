@@ -31,6 +31,12 @@ import src.config as config
 tlog = logger.bind(logger_type="tool")
 elog = logger.bind(logger_type="exec")
 
+
+class JumpOut(Exception):
+    """自定义异常，用于跳出try，中断执行"""
+    pass
+
+
 def init_tool_logger(log_dir: str):
     global tlog
     

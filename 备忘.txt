@@ -1,5 +1,1 @@
-
-
-已经执行完命令 有结果了  还被分类中断信号， 是有except的判断吗 印象覆盖了分类吗，是不是应该添加个检测，如果有分类就不要覆盖了，甚至 直接删除except的中断检测
-
-asyncssh的执行过程中的中断函数检测 put和return 与 外层try finally的 put和return 是不是冲突了
+asyncssh的conn.run 执行命令过程中 比如sleep 10 能输入中断信号 ctrl c吗
