@@ -89,7 +89,7 @@ def add_env_sudo_to_commands(args):
     # 构建环境变量部分
     env_prefix = f"{args.e}" if args.e else ''
     # 构建超时部分
-    timeout_prefix = f"timeout {args.t} " if args.t else ''
+    timeout_prefix = f"timeout {args.t}" if args.t else ''
     
     if args.c:
         # 安全处理命令字符串，为命令加上或替换''号，这样操作更安全，不会在解析的时候意外被展开或引用

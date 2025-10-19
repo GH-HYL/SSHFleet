@@ -96,8 +96,6 @@ async def asyncssh_connect_execute(
             elog.success(f"[asyncssh]{runner.get('ip')}：SSH连接成功，主机：{runner['ip']}，端口：{runner['port']}，用户名：{runner['user']}")
 
             # 检查是否收到中断信号（阻塞连接后）
-            sleep(3)
-            elog.debug(f"[asyncssh]{runner.get('ip')}：sleep 3")
             if asyncssh_utils.asyncssh_interrupted: raise JumpOut("收到中断信号，跳出，不执行后续命令（连接后）")
 
 
