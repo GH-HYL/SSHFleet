@@ -160,18 +160,18 @@ async def asyncssh_connect_execute(
                 exit_code_dict = {
                     0: "执行成功",
                     # 1: "执行失败",
-                    2: "参数不存在",
+                    # 2: "参数不存在",
                     124: "执行超时",
                     # 125: "命令语法错误",
                     # 126: "命令权限不足",
-                    127: "命令不存在",
+                    # 127: "命令不存在",
                     # 128: "无效退出码",
                     130: "被中断（Ctrl+C）",
                     137: "被强制终止（SIGKILL）",
                 }
                 # 从字典中获取执行结果分类，若不存在则赋值为返回值
                 if result["exit_status"] is not None:
-                    result["result_category"] = exit_code_dict.get(result["exit_status"], f'返回值：{result["exit_status"]}')
+                    result["result_category"] = exit_code_dict.get(result["exit_status"], f'返回值{result["exit_status"]}')
                 else:
                     result["result_category"] = "未获取到退出码"
 
@@ -203,9 +203,14 @@ async def asyncssh_connect_execute(
         #     e = "连接超时"
         # 协程处理连接中的异常的错误分类
         result["connect_bool"] = False if not result["connect_bool"] else result["connect_bool"]
-        result["connect_str"] = str(e) if not result["connect_str"] else result["connect_str"]
         result["exit_bool"] = False
-        result["result_category"] = utils.error_classify(runner.get('ip', '未知IP'), str(e)) if not result["result_category"] else result["result_category"]
+        # 异常类型含有timeout则分类为连接超时
+        if "timeout" in str(type(e)).lower():
+            result["result_category"] = "连接超时"
+            result["connect_str"] = "连接超时"
+        else:
+            result["connect_str"] = str(e) if not result["connect_str"] else result["connect_str"]
+            result["result_category"] = utils.error_classify(runner.get('ip', '未知IP'), str(e)) if not result["result_category"] else result["result_category"]
 
     finally:
         elog.info(f"[asyncssh]{runner.get('ip')}：运行结果分类，结果为：{result['result_category']}")

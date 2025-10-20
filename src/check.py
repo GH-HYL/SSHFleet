@@ -138,7 +138,7 @@ def check_arguments(args):
 
     # 检查 -n 参数
     if args.n:
-        if not args.n.isdigit():
+        if not isinstance(args.n, int) or args.n <= 0:
             utils.print_error_informantion_and_exit("check_arguments", f" -n 参数格式错误，并发连接数必须是正整数，当前值：{args.n}")
 
     # 检查 -k 参数
