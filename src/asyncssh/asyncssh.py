@@ -86,6 +86,14 @@ async def asyncssh_connect_execute(
     #检查是否收到中断信号
     if asyncssh_utils.asyncssh_interrupted: 
         elog.info(f"[asyncssh]{runner.get('ip')}：检测到中断信号，跳出，不执行后续命令（连接前）")
+        result.update({
+            "connect_bool": False,
+            "connect_str": "收到中断信号",
+            "stdout": "收到中断信号",
+            "exit_status": -130,
+            "exit_bool": False,
+            "result_category": "收到中断信号",
+        })
         return result
 
     try:
@@ -199,18 +207,14 @@ async def asyncssh_connect_execute(
 
     except Exception as e:
         elog.error(f"[asyncssh]{runner.get('ip')}：连接过程中发生异常\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
-        # if "timeouterror" in str(type(e)).lower():
-        #     e = "连接超时"
+        # 连接超时会抛出异常，这里捕获异常并分类为连接超时
+        if "timeouterror" in str(type(e)).lower():
+            e = "连接超时"
         # 协程处理连接中的异常的错误分类
         result["connect_bool"] = False if not result["connect_bool"] else result["connect_bool"]
         result["exit_bool"] = False
-        # 异常类型含有timeout则分类为连接超时
-        if "timeout" in str(type(e)).lower():
-            result["result_category"] = "连接超时"
-            result["connect_str"] = "连接超时"
-        else:
-            result["connect_str"] = str(e) if not result["connect_str"] else result["connect_str"]
-            result["result_category"] = utils.error_classify(runner.get('ip', '未知IP'), str(e)) if not result["result_category"] else result["result_category"]
+        result["connect_str"] = str(e) if not result["connect_str"] else result["connect_str"]
+        result["result_category"] = utils.error_classify(runner.get('ip', '未知IP'), str(e)) if not result["result_category"] else result["result_category"]
 
     finally:
         elog.info(f"[asyncssh]{runner.get('ip')}：运行结果分类，结果为：{result['result_category']}")

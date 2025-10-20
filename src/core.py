@@ -410,7 +410,7 @@ def arguments_confirm( args, nodes ):
             padding = max_label_len - len(label) + (real_width - len(label)) - 1
             
             display_label = label + ' ' * padding
-            print(f"{config.COLOR_GREEN}▶ {display_label}-→   {config.COLOR_RESET}{config.COLOR_BLUE}{value}{config.COLOR_RESET}")
+            print(f"{config.COLOR_GREEN}▶ {display_label}-→   {config.COLOR_RESET}{config.COLOR_MAGENTA}{value}{config.COLOR_RESET}")
 
     # 4. 显示-p参数内容 (如果有)
     if args.u:
