@@ -103,10 +103,10 @@ async def asyncssh_connect_execute(
             result["connect_bool"] = True
             elog.success(f"[asyncssh]{runner.get('ip')}：SSH连接成功，主机：{runner['ip']}，端口：{runner['port']}，用户名：{runner['user']}")
 
+
+
             # 检查是否收到中断信号（阻塞连接后）
             if asyncssh_utils.asyncssh_interrupted: raise JumpOut("收到中断信号，跳出，不执行后续命令（连接后）")
-
-
             # 防止连接成功，但未进入shell环境的检测处理
             try:
                 elog.info(f"[asyncssh]{runner.get('ip')}：执行“空”命令，检查是否进入shell环境")
@@ -136,9 +136,10 @@ async def asyncssh_connect_execute(
             except Exception as e:
                 elog.error(f"[asyncssh]{runner.get('ip')}：执行空命令异常\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
             
+
+
             # 检查是否收到中断信号（阻塞空命令后）
             if asyncssh_utils.asyncssh_interrupted: raise JumpOut("收到中断信号，跳出，不执行后续命令（空命令后）")
-
             # 执行命令 记录执行开始前后时间
             shell_start_time = datetime.now()
             elog.info(f"[asyncssh]{runner.get('ip')}：”拼接”命令开始执行，时间：{shell_start_time}")
@@ -179,15 +180,16 @@ async def asyncssh_connect_execute(
                 }
                 # 从字典中获取执行结果分类，若不存在则赋值为返回值
                 if result["exit_status"] is not None:
-                    result["result_category"] = exit_code_dict.get(result["exit_status"], f'返回值{result["exit_status"]}')
+                    result["result_category"] = exit_code_dict.get(result["exit_status"], f'退出码{result["exit_status"]}')
                 else:
                     result["result_category"] = "未获取到退出码"
 
             except Exception as e:
-                elog.error(f"[asyncssh]{runner.get('ip')}：命令执行过程中发生异常，退出状态赋值-999，执行结果分类赋值为str(e)值\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
+                elog.error(f"[asyncssh]{runner.get('ip')}：命令执行过程中发生异常\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
                 # 协程处理执行中的异常的错误分类
                 result["exit_status"] = -999
-                result["result_category"] = "执行代码异常"
+                result["result_category"] = "代码执行异常"
+
 
     except KeyboardInterrupt:
         elog.warning(f"[asyncssh]{runner.get('ip')}：中断信号已被except捕获")
