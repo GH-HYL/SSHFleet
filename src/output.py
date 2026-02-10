@@ -1,110 +1,31 @@
-
 # -*- coding: utf-8 -*-
 # SSHexec 打印结果文件
+# 该文件负责格式化输出结果，包括打印到终端和导出到Excel文件
 
 # 系统或第三方模块
 import argparse
-import sys
 import os
 import re
-from typing import List, Dict, Any
+import sys
 from posixpath import join as posix_join
+from typing import List, Dict, Any
 
-
+import src.color as color
 # 自定义模块
-import src.config as config
-from src.utils import elog
+from src import utils
+from src.toml import SSHExecConfig
+from src.utils import tlog
 
 
-def format_terminal_output(result: Dict) -> str:
-    """
-    功能：
-        格式化终端输出
 
-    参数：
-        result: 执行结果字典
-
-    返回值：
-        str: 格式化后的输出字符串
-    """
-    # 提取变量
-    ip = result['ip']
-    
-    connect_bool = result['connect_bool']
-    connect_str = result['connect_str'] if  result['connect_str'] else '连接异常信息没有正确截取'
-    exit_bool = result['exit_bool']
-    exit_status = result['exit_status']
-    result_category = result['result_category'] if result['result_category'] else f'分类为空'
-    elog.warning(f"[format_terminal_output]{ip} ，分类为空，请检查result_category数值来源")
-
-    env = result['env']
-    command = result['command'] if 'command' in result else result['script']  
-    stdout = result['stdout']
-    
-    # thread_cost_time = result['thread_cost_time']
-    shell_cost_time = result['shell_cost_time']
-
-    elog.warning(f"[format_terminal_output]{ip} ，结果分类为：{result_category}")
-
-    lines = []
-    
-    # 分割线
-    lines.append(f"{'═' * 48}")
-
-    # 第一行：连接状态
-    if connect_bool:
-        lines.append(f"【{ip}】 连接: 成功")
-    else:
-        lines.append(f"【{ip}】 连接: 异常")
-        lines.append(f"【{ip}】 异常原因: {connect_str}")
-        lines.append(f"【{ip}】 结果分类: {result_category}")
-        # 如果连接失败，直接返回
-        return "\n".join(lines)
-
-    # 第二行：命令和环境变量
-    lines.append(f'【{ip}】 执行: "{command}"' + (f' 环境变量: {env}' if env else ''))
-
-    # 第三行：执行结果
-    lines.append(f"【{ip}】 执行: {'成功' if exit_bool else '失败'}")
-
-    # 第四行：标准输出
-    lines.append(f"{stdout}")
-
-    # 第五行：退出码
-    lines.append(f"【{ip}】 退出码: {exit_status}")
-
-    # 第六行：执行耗时
-    # lines.append(f"【{ip}】 线程耗时: {thread_cost_time}秒")
-    lines.append(f"【{ip}】 耗时: {shell_cost_time}秒")
-    
-    # 第七行：结果分类
-    lines.append(f"【{ip}】 结果分类: {result_category}")
-
-    
-    debug = False
-    # 添加调试信息
-    if debug:
-        lines.append(f"=== 以下为调试信息 ===")
-        lines.append(f"{ip}】 本地开始时间: {result['exec_start_time']}")
-        lines.append(f"{ip}】 本地结束时间: {result['exec_end_time']}")
-        lines.append(f"{ip}】 本地开始时间: {result['exec_start_time']}")
-        lines.append(f"{ip}】 本地结束时间: {result['exec_end_time']}")
-        lines.append(f"{ip}】 连接超时: {result['connect_timeout']}")
-        lines.append(f"{ip}】 执行超时: {result['exec_timeout']}")
-        lines.append(f"{ip}】 环境变量: {env}")
-        lines.append(f"{ip}】 本地开始时间: {result['exec_start_time']}")
-    # 字符串的列表 用\n连接，并返回连接后的字符串
-    return "\n".join(lines)
-
-
-def format_output_to_xlsx(log_dir: str) -> None:
+def format_output_to_xlsx(log_dir: str, config: SSHExecConfig) -> None:
     """
     功能：
         格式化output.txt文件内容到Excel文件
     
     参数:
         log_dir: 日志目录路径
-        
+        config: 配置对象
     返回:
         None
     """
@@ -114,8 +35,9 @@ def format_output_to_xlsx(log_dir: str) -> None:
     from openpyxl.worksheet.worksheet import Worksheet
 
     # 如果output.txt不存在，直接返回
-    output_file = posix_join(log_dir, config.DEFAULT_FILE_OUTPUT)
+    output_file = posix_join(log_dir, config.paths.files.output)
     if not os.path.exists(output_file):
+        tlog.error(f"输出文本文件不存在，路径：{output_file}")
         return
 
     # 读取日志内容
@@ -124,13 +46,13 @@ def format_output_to_xlsx(log_dir: str) -> None:
             log_content = f.read()
             
     except Exception as e:
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:format_output_to_xlsx]{config.COLOR_RESET}读取日志文件失败: {e}", file=sys.stderr)
+        print(f"{color.COLOR_RED}[ERROR]{color.COLOR_RESET}{color.COLOR_YELLOW} [function:format_output_to_xlsx]{color.COLOR_RESET}读取日志文件失败: {e}", file=sys.stderr)
         return
 
     # 配置输出路径
     os.makedirs(log_dir, exist_ok=True)
-    output_path = posix_join(log_dir, config.DEFAULT_FILE_OUTPUT_XLSX)
-
+    output_path = posix_join(log_dir, config.paths.files.output_xlsx)
+    
     # 创建Excel工作簿
     try:
         wb = Workbook()
@@ -163,12 +85,13 @@ def format_output_to_xlsx(log_dir: str) -> None:
     lines = log_content.split('\n')
 
     for line in lines:
-        line = line.strip()
+        line = utils.clean_ansi_escape_codes(line)
         if not line:
             continue
 
         # 处理══════行，转换为空白行
-        if line.startswith('══════'):
+        # if line.startswith('══════'):
+        if line.startswith('========================='):
             row_idx += 1
             continue
 
@@ -214,14 +137,13 @@ def format_output_to_xlsx(log_dir: str) -> None:
         wb.save(output_path)
         return
     except Exception as e:
-        print(f"{config.COLOR_RED}[ERROR]{config.COLOR_RESET}{config.COLOR_YELLOW}[function:format_output_to_xlsx]{config.COLOR_RESET}保存Excel文件失败: {e}", file=sys.stderr)
+        print(f"{color.COLOR_RED}[ERROR]{color.COLOR_RESET}{color.COLOR_YELLOW} [function:format_output_to_xlsx]{color.COLOR_RESET}保存Excel文件失败: {e}", file=sys.stderr)
         return
     finally:
         wb.close()
 
 
-
-def format_dict_list_to_xlsx(final_results: List[Dict[str, Any]], log_dir: str) -> None:
+def format_dict_list_to_xlsx(final_results: List[Dict[str, Any]], log_dir: str, config: SSHExecConfig) -> None:
     """
     功能：
         格式化字典列表为xlsx文件
@@ -229,7 +151,7 @@ def format_dict_list_to_xlsx(final_results: List[Dict[str, Any]], log_dir: str) 
     参数：
         final_results: 字典列表
         log_dir: 日志目录路径
-        
+        config: 配置对象
     返回值：
         None
     """
@@ -238,12 +160,13 @@ def format_dict_list_to_xlsx(final_results: List[Dict[str, Any]], log_dir: str) 
     from openpyxl.utils import get_column_letter
 
     if not final_results:
-        print(f"{config.COLOR_YELLOW}结果字典列表为空，未生成{config.DEFAULT_FILE_RESULTS}{config.COLOR_RESET}")
+        print(f"{color.COLOR_YELLOW}结果字典列表为空，未生成{config.paths.files.results_xlsx}{color.COLOR_RESET}")
+        tlog.error(f"结果字典列表为空，未生成{config.paths.files.results_xlsx}")
         return
     
     # 生成输出路径
     os.makedirs(log_dir, exist_ok=True)
-    dict_path = posix_join(log_dir, config.DEFAULT_FILE_RESULTS)
+    dict_path = posix_join(log_dir, config.paths.files.results_xlsx)
     
     wb = None
     try:
@@ -273,7 +196,7 @@ def format_dict_list_to_xlsx(final_results: List[Dict[str, Any]], log_dir: str) 
             cell.fill = header_fill
             cell.alignment = header_alignment
             cell.border = border
-        
+
         # 写入数据并计算列宽
         max_lengths = {header: len(header) for header in headers}
         
@@ -302,12 +225,12 @@ def format_dict_list_to_xlsx(final_results: List[Dict[str, Any]], log_dir: str) 
         
         wb.save(dict_path)
         
-    except PermissionError as pe:
-        print(f"{getattr(config, 'COLOR_RED', '')}[ERROR]{getattr(config, 'COLOR_RESET', '')} "
-              f"无法写入文件，请检查权限: {dict_path}", file=sys.stderr)
+    except PermissionError as e:
+        print(f"{getattr(color, 'COLOR_RED', '')}[ERROR]{getattr(color, 'COLOR_RESET', '')} "
+              f"无法写入文件，请检查权限: {dict_path}\n异常类型：\n{type(e)}\n异常信息：\n{e}", file=sys.stderr)
     except Exception as e:
-        print(f"{getattr(config, 'COLOR_RED', '')}[ERROR]{getattr(config, 'COLOR_RESET', '')} "
-              f"输出xlsx文件时出错: {str(e)}", file=sys.stderr)
+        print(f"{getattr(color, 'COLOR_RED', '')}[ERROR]{getattr(color, 'COLOR_RESET', '')} "
+              f"输出xlsx文件时出错\n异常类型：\n{type(e)}\n异常信息：\n{e}", file=sys.stderr)
     finally:
         if wb is not None:
             wb.close()
@@ -326,21 +249,25 @@ def format_statistic_results_to_terminal(results_statistic: dict) -> None:
     """
 
     # print(f'\n')
-    print('═' * 48)
-    print(f"  执行耗时： {results_statistic['global_cost_time']}  秒")
+    print('═' * 60)
+    print(f"  总耗时： {results_statistic['global_cost_time']}  秒")
     if results_statistic['verify'] == '通过':
-        print(f"  {config.COLOR_CYAN}节点总数:{config.COLOR_RESET} {results_statistic['nodeinofs_total']}  {config.COLOR_CYAN}完成总数：{config.COLOR_RESET}{results_statistic['results_total']}")
+        print(f"  {color.COLOR_CYAN}节点总数:{color.COLOR_RESET} {results_statistic['nodeinofs_total']}  {color.COLOR_CYAN}完成总数：{color.COLOR_RESET}{results_statistic['results_total']}")
     else:
-        print(f"  {config.COLOR_CYAN}节点总数:{config.COLOR_RESET} {results_statistic['nodeinofs_total']}  {config.COLOR_CYAN}完成总数：{config.COLOR_RESET}{results_statistic['results_total']}  {config.COLOR_CYAN}总数校验：{config.COLOR_RESET}{results_statistic['verify_color']}{results_statistic['verify']}{config.COLOR_RESET}")
-    print(f"  {config.COLOR_GREEN}成功:{config.COLOR_RESET} {results_statistic['success_counts']}   {config.COLOR_RED}失败:{config.COLOR_RESET} {results_statistic['fail_counts']}")
+        print(f"  {color.COLOR_CYAN}节点总数:{color.COLOR_RESET} {results_statistic['nodeinofs_total']}  {color.COLOR_CYAN}完成总数：{color.COLOR_RESET}{results_statistic['results_total']}  {color.COLOR_CYAN}总数校验：{color.COLOR_RESET}{results_statistic['verify_color']}{results_statistic['verify']}{color.COLOR_RESET}")
     
+    if results_statistic['fail_counts'] > 0:
+        print(f"  {color.COLOR_GREEN}成功:{color.COLOR_RESET} {results_statistic['success_counts']}   {color.COLOR_RED}失败:{color.COLOR_RESET} {results_statistic['fail_counts']}")
+    else:
+        print(f"  {color.COLOR_GREEN}成功:{color.COLOR_RESET} {results_statistic['success_counts']}")
+
     if results_statistic['sorted_fail_categories']:
-        print(f'  {config.COLOR_RED}失败分类统计{config.COLOR_RESET} >>>  {"  ".join(f"{config.COLOR_YELLOW}{k}：{config.COLOR_RESET}{v}" for k, v in results_statistic["sorted_fail_categories"])}')
-    print('═' * 48)
+        print(f'  {color.COLOR_RED}失败分类统计{color.COLOR_RESET} >>>  {"  ".join(f"{color.COLOR_YELLOW}{k}：{color.COLOR_RESET}{v}" for k, v in results_statistic["sorted_fail_categories"])}')
+    print('═' * 60)
     
     return
 
-def format_statistic_results_to_report(results_statistic: dict, log_dir: str, args: argparse.Namespace) -> None:
+def format_statistic_results_to_report(results_statistic: dict, log_dir: str, args: argparse.Namespace, config: SSHExecConfig) -> None:
     """
     功能：
         格式化统计结果信息输出到报告文件
@@ -349,16 +276,17 @@ def format_statistic_results_to_report(results_statistic: dict, log_dir: str, ar
         results_statistic: 结果统计信息字典
         log_dir: 日志目录路径
         args: 命令行参数
-
+        config: 配置对象
+    
     返回值：
         None
     """
-    report_file = posix_join(log_dir, config.DEFAULT_FILE_REPORT)
+    report_file = posix_join(log_dir, config.paths.files.report)
     
     # 格式化执行命令内容
     args_set = sys.argv[1:]
     args_content = " ".join(args_set) if args_set else ""
-    command = f"python {sys.argv[0]} {args_content}"
+    command = f"python3 {sys.argv[0]} {args_content}"
     
     
     with open(report_file, 'w', encoding='utf-8') as f:
@@ -367,21 +295,21 @@ def format_statistic_results_to_report(results_statistic: dict, log_dir: str, ar
         f.write(f'执行结束时间： {results_statistic["global_stop_time"]}\n')
         f.write(f'执行耗时： {results_statistic["global_cost_time"]}  秒\n')    
         f.write(f'\n【执行命令】 \n  {command}\n')
-        f.write(f'\n【执行参数】\n')
+        f.write('\n【执行参数】\n')
         if args.c:
-            f.write(f'  执行模式： 命令模式\n')
+            f.write('  执行模式： 命令模式\n')
             f.write(f'  执行命令： {args.c}\n')
         if args.s:
-            f.write(f'  执行模式： 脚本模式\n')
+            f.write('  执行模式： 脚本模式\n')
             f.write(f'  脚本路径： {args.s}\n')
         if args.e:
             f.write(f'  环境变量： {args.e}\n')
         if args.u:
-            f.write(f'  执行模式： 上传模式\n')
+            f.write('  执行模式： 上传模式\n')
             f.write(f'  本地路径： {args.u}\n')
             f.write(f'  远程路径： {args.p}\n')
         if args.d:
-            f.write(f'  执行模式： 下载模式\n')
+            f.write('  执行模式： 下载模式\n')
             f.write(f'  远程路径： {args.d}\n')
             f.write(f'  本地路径： {args.p}\n')
 
@@ -397,15 +325,15 @@ def format_statistic_results_to_report(results_statistic: dict, log_dir: str, ar
             if args.u or args.d:
                 f.write(f'  传输超时： {args.t}s\n')
         
-        f.write(f'\n【结果统计】\n')
-        f.write(f"  执行耗时： {results_statistic['global_cost_time']}  秒\n")
+        f.write('\n【结果统计】\n')
+        f.write(f"  总耗时： {results_statistic['global_cost_time']}  秒\n")
         f.write(f"  节点总数: {results_statistic['nodeinofs_total']}  完成总数：{results_statistic['results_total']}  总数校验：{results_statistic['verify']}\n")
         f.write(f"  成功: {results_statistic['success_counts']}    失败: {results_statistic['fail_counts']}\n")
         
         if results_statistic['sorted_fail_categories']:
             f.write(f'  失败分类统计 -→  {"  ".join(f"{k}：{v}" for k, v in results_statistic["sorted_fail_categories"])}\n')
         
-        f.write(f'\n【IP清单统计】\n')
+        f.write('\n【IP清单统计】\n')
         
         # 先输出失败分类（按IP数量升序排列）
         sorted_fail_items = sorted(results_statistic['category_ip_map'].items(), key=lambda x: len(x[1]))

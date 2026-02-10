@@ -1,26 +1,21 @@
 # 忽略所有
 *
 
-
 !.gitignore
 !sshexec.py
 !readme.md
-!备忘.txt
-!LICENSE
-!build.spec
 
-!dist/sshexec
 
 !src/
 !src/*
-!src/asyncssh/
-!src/asyncssh/*
+!src/config/
+!src/config/*
+!src/go/
+!src/go/*
 !src/transfer/
 !src/transfer/*
 
-!offline*/
-!offline*/*
-
-
+!notes/
+!notes/memo.txt
 
 

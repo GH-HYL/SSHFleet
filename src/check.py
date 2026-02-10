@@ -1,50 +1,43 @@
 # -*- coding: utf-8 -*-
 # SSHexec 检查文件
+# 该文件负责检查文件是否存在、是否可写等操作
 
-# 系统或第三方模块
-import base64
-import re
 import os
+# 系统或第三方模块
+import re
 import sys
-from importlib.metadata import version
 from posixpath import join as posix_join
 
+import src.color as color
+import src.dicts as dicts
 # 源代码模块
 import src.utils as utils
-import src.dict as dict
-import src.config as config
-
-def check_all(args):
 
 
-    # 执行系统环境依赖检查
-    try:
-        check_dependencies()
-    except Exception as e:
-        utils.print_error_informantion_and_exit("check_dependencies", f" 系统环境依赖检查失败: {str(e)}")
+def check_dangerous_content(args):
 
     # 执行危险字典内容检查
     try:
-        check_dangerous_dict(dict.DANGEROUS_PATTERNS)
+        check_dangerous_dict(dicts.DANGEROUS_PATTERNS)
     except Exception as e:
         utils.print_error_informantion_and_exit("check_dangerous_dict", f" 危险命令筛查失败: {str(e)}")
 
     # 执行危险命令检查
     try:
         if args.c or args.s:
-            check_dangerous_patterns(args, dict.DANGEROUS_PATTERNS)
+            check_dangerous_patterns(args, dicts.DANGEROUS_PATTERNS)
     except Exception as e:
         utils.print_error_informantion_and_exit("check_dangerous_patterns", f" 危险命令检查失败: {str(e)}")
 
 
 def check_arguments(args):
-    '''检查命令行参数的有效性'''
+    """检查命令行参数的有效性"""
     
     # 检查互斥执行模式参数
     lock_args = [args.c, args.s, args.u, args.d, args.z]
     lock_args_count = sum(1 for arg in lock_args if arg)
     if lock_args_count != 1:
-        utils.print_error_informantion_and_exit("check_arguments", f" 执行模式参数：-c、-s、-u、-d、 -z 互斥，只能指定一个")
+        utils.print_error_informantion_and_exit("check_arguments", " 执行模式参数：-c、-s、-u、-d、 -z 互斥，只能指定一个")
 
     # 检查 -p 参数
     if args.p:
@@ -60,12 +53,12 @@ def check_arguments(args):
                 utils.print_error_informantion_and_exit("check_arguments", f" -p 参数指定的下载文件目录必须是本地文件夹路径，当前值：{args.p}")
         elif args.c or args.s:
             # -p 不能与 -c 或 -s 同时使用
-            utils.print_error_informantion_and_exit("check_arguments", f" -p 参数不能搭配 -c 或 -s 使用，请单独使用 -u 参数指定上传文件或目录后再使用 -c 或 -s")
+            utils.print_error_informantion_and_exit("check_arguments", " -p 参数不能搭配 -c 或 -s 使用，请单独使用 -u 参数指定上传文件或目录后再使用 -c 或 -s")
 
     # 检查 -u 参数
     if args.u:
         if not args.p:
-            utils.print_error_informantion_and_exit("check_arguments", f" -u 参数必须搭配 -p 参数使用")
+            utils.print_error_informantion_and_exit("check_arguments", " -u 参数必须搭配 -p 参数使用")
         if not os.path.exists(args.u):
             utils.print_error_informantion_and_exit("check_arguments", f" -u 参数指定的上传文件或目录不存在：{args.u}")
         if os.path.islink(args.u):
@@ -91,15 +84,15 @@ def check_arguments(args):
         #     utils.print_error_informantion_and_exit("check_arguments", f" -d 参数必须搭配 -p 参数使用")
         # if not args.d.startswith('/'):
         #     utils.print_error_informantion_and_exit("check_arguments", f" -d 参数必须是远程绝对路径，当前值：{args.d}")
-        utils.print_error_informantion_and_exit("check_arguments", f" -d 参数目前不可用，请等待代码更新")
+        utils.print_error_informantion_and_exit("check_arguments", " -d 参数目前不可用，请等待代码更新")
 
     # 检查 -e 参数
     if args.e:
         if args.u or args.d:
-            utils.print_error_informantion_and_exit("check_arguments", f" -e 参数不能搭配 -u 或 -d 参数使用")
-        env_pattern = r'^[a-zA-Z_]+=[\'"]?[a-zA-Z0-9_./-]+[\'"]?$'
+            utils.print_error_informantion_and_exit("check_arguments", " -e 参数不能搭配 -u 或 -d 参数使用")
+        env_pattern = r'^[a-zA-Z_]+=[\'"]?[a-zA-Z0-9_./-]+[\'"]?$' # key=value 格式
         if not re.match(env_pattern, args.e):
-            utils.print_error_informantion_and_exit("check_arguments", f" -e 参数格式错误，必须是 环境变量=值 格式 值可以是单引号或双引号包裹的字符串")
+            utils.print_error_informantion_and_exit("check_arguments", " -e 参数格式错误，必须是 key=value 格式 值可以是单引号或双引号包裹的字符串")
 
     # 检查 -m 参数
     if args.m:
@@ -109,11 +102,11 @@ def check_arguments(args):
     # 检查 -c 参数
     if args.c:
         if not args.c.strip():
-            utils.print_error_informantion_and_exit("check_arguments", f" -c 参数不能为空，请提供要执行的命令")
+            utils.print_error_informantion_and_exit("check_arguments", " -c 参数不能为空，请提供要执行的命令")
         
         first_word = re.findall(r'^[^a-zA-Z]*([a-zA-Z]+)', args.c.strip())
         if first_word and first_word[0] in ['for', 'while', 'until', 'if', 'case']:
-            utils.print_error_informantion_and_exit("check_arguments", f" -c 参数不兼容执行循环的命令，请使用脚本模式执行")
+            utils.print_error_informantion_and_exit("check_arguments", " -c 参数不兼容执行循环的命令，请使用脚本模式执行")
 
     # 检查 -s 参数
     if args.s:
@@ -148,16 +141,16 @@ def check_arguments(args):
 
     # 检查 --disinteractive 参数
     if args.disinteractive and args.z:
-        utils.print_error_informantion_and_exit("check_arguments", f" --disinteractive 参数不能与 -z 一起使用")
+        utils.print_error_informantion_and_exit("check_arguments", " --disinteractive 参数不能与 -z 一起使用")
 
-    # # 检查 -t 参数, isdigit 参数值是 int 下会报错
-    # if args.t:
-    #     if not args.t.isdigit():
-    #         utils.print_error_informantion_and_exit("check_arguments", f" -t 参数格式错误，命令或传输超时时间必须是正整数，当前值：{args.t}")
+    # 检查 -t 参数, 必须是 int 类型
+    if args.t:
+        if not isinstance(args.t, int) or args.t <= 0:
+            utils.print_error_informantion_and_exit("check_arguments", f" -t 参数格式错误，命令或传输超时时间必须是正整数，当前值：{args.t}")
 
-    # if args.connect_timeout:
-    #     if not args.connect_timeout.isdigit():
-    #         utils.print_error_informantion_and_exit("check_arguments", f" --ctout 参数格式错误，连接超时时间必须是正整数，当前值：{args.connect_timeout}")
+    if args.T:
+        if not isinstance(args.T, int) or args.T <= 0:
+            utils.print_error_informantion_and_exit("check_arguments", f" -T 参数格式错误，连接超时时间必须是正整数，当前值：{args.T}")
 
 
 def check_script_file(script_path):
@@ -184,165 +177,6 @@ def check_script_file(script_path):
             utils.print_error_informantion_and_exit("check_script_file", f" 错误: {script_path} 不是LF换行符(Unix格式)")
 
 
-def check_color_configs() -> None:
-    """
-    检查颜色配置是否正确，不依赖config的颜色配置
-    """
-    
-    # 必需的颜色配置项
-    REQUIRED_COLOR_CONFIGS = [
-        'COLOR_GREEN',
-        'COLOR_RED', 
-        'COLOR_CYAN',
-        'COLOR_YELLOW',
-        'COLOR_BLUE',
-        'COLOR_MAGENTA',
-        'COLOR_WHITE',
-        'COLOR_RESET'
-    ]
-    
-    # ANSI颜色转义序列的正则表达式模式
-    ANSI_COLOR_PATTERN = re.compile(r'^\033\[\d+(;\d+)*m$')
-    
-    # 预定义的默认颜色（用于所有输出）
-    DEFAULT_RED = '\033[31m'
-    DEFAULT_YELLOW = '\033[33m'
-    DEFAULT_RESET = '\033[0m'
-    
-    # 检查配置项是否存在
-    missing_colors = []
-    for color_name in REQUIRED_COLOR_CONFIGS:
-        if not hasattr(config, color_name):
-            missing_colors.append(color_name)
-    
-    if missing_colors:
-        error_msg = f"{DEFAULT_RED}[ERROR]{DEFAULT_RESET}{DEFAULT_YELLOW}[function:check_color_configs]{DEFAULT_RESET} 缺少颜色配置项: {', '.join(missing_colors)}"
-        print(error_msg, file=sys.stderr)
-        sys.exit(1)
-    
-    # 检查颜色格式是否正确
-    color_errors = []
-    for color_name in REQUIRED_COLOR_CONFIGS:
-        try:
-            color_value = getattr(config, color_name)
-            
-            if not isinstance(color_value, str):
-                color_errors.append(f"{color_name}: 必须是字符串类型")
-                continue
-            
-            if not ANSI_COLOR_PATTERN.match(color_value):
-                display_value = color_value.replace('\033', '\\033')
-                color_errors.append(f"{color_name}: 格式错误: '{display_value}'")
-                
-        except Exception as e:
-            color_errors.append(f"{color_name}: 访问异常: {e}")
-    
-    if color_errors:
-        error_msg = "; ".join(color_errors)
-        full_error = f"{DEFAULT_RED}[ERROR]{DEFAULT_RESET}{DEFAULT_YELLOW}[function:check_color_configs]{DEFAULT_RESET} 颜色配置错误: {error_msg}"
-        print(full_error, file=sys.stderr)
-        sys.exit(1)
-    
-
-def check_configs() -> None:
-    """
-    检查配置文件必须存在的配置项及其数据类型
-    
-    Args:
-        config: 配置模块对象
-    """
-    
-    # 必需的配置项及其预期类型
-    REQUIRED_CONFIGS = {
-        'DEFAULT_PORT': int,
-        'DEFAULT_USER': str,
-        'DEFAULT_PASSWORD': str,
-        'DEFAULT_EXEC_MODE': str,
-        'DEFAULT_DIR_NAME_HISTORYS': str,
-        'DEFAULT_FILE_OUTPUT': str,
-        'DEFAULT_FILE_OUTPUT_XLSX': str,
-        'DEFAULT_FILE_RESULTS': str,
-        'DEFAULT_LOG_EXEC': str,
-        'DEFAULT_FILE_REPORT': str,
-        'DEFAULT_TIMEOUT_CONNECT': int,
-        'DEFAULT_TIMEOUT_EXCUTE': int,
-        'DEFAULT_TIMEOUT_TRANSFER': int
-    }
-    
-    # 检查配置项是否存在
-    missing_configs = []
-    for config_name in REQUIRED_CONFIGS.keys():
-        if not hasattr(config, config_name):
-            missing_configs.append(config_name)
-    
-    if missing_configs:
-        utils.print_error_informantion_and_exit("check_configs", f" 缺少必需的配置项: {', '.join(missing_configs)}")
-    
-    # 检查数据类型
-    type_errors = []
-    for config_name, expected_type in REQUIRED_CONFIGS.items():
-        value = getattr(config, config_name)
-        if not isinstance(value, expected_type):
-            type_errors.append(f"{config_name}: 期望类型 {expected_type.__name__}, 实际类型 {type(value).__name__}")
-    
-    if type_errors:
-        error_msg = "; ".join(type_errors)
-        utils.print_error_informantion_and_exit("check_configs", f" 配置项类型错误: {error_msg}")
-    
-    # 检查超时值必须是正整数
-    timeout_configs = {
-        'DEFAULT_PORT': '端口',
-        'DEFAULT_TIMEOUT_CONNECT': '连接超时',
-        'DEFAULT_TIMEOUT_EXCUTE': '执行超时',
-        'DEFAULT_TIMEOUT_TRANSFER': '传输超时'
-    }
-    
-    timeout_errors = []
-    for config_name, description in timeout_configs.items():
-        value = getattr(config, config_name)
-        if not isinstance(value, int) or value <= 0:
-            timeout_errors.append(f"{description}: '{value}'")
-    
-    if timeout_errors:
-        timeout_values = ", ".join(timeout_errors)
-        utils.print_error_informantion_and_exit("check_configs", f" 超时默认值必须是正整数（单位：秒），存在错误配置数值：'{timeout_values}'")
-    
-    # 检查目录配置必须有值且不为空
-    dir_configs = {
-        'DEFAULT_DIR_NAME_HISTORYS': '历史记录存放目录',
-        'DEFAULT_FILE_OUTPUT': '终端输出文件名（txt版）',
-        'DEFAULT_FILE_OUTPUT_XLSX': '终端输出文件名（xlsx版）',
-        'DEFAULT_FILE_RESULTS': '结果字典列表文件名',
-        'DEFAULT_LOG_EXEC': '日志文件名',
-        'DEFAULT_FILE_REPORT': '统计报告文件名'
-    }
-
-    dir_errors = []
-    for config_name, description in dir_configs.items():
-        dir_path = getattr(config, config_name)
-        
-        # 检查是否为空或None
-        if not dir_path:
-            dir_errors.append(f"{description} 不能为空")
-            continue
-        
-    if dir_errors:
-        error_msg = "; ".join(dir_errors)
-        utils.print_error_informantion_and_exit("check_configs", f" 目录配置错误: {error_msg}")
-    
-    # 检查sudo模式是否有效
-    if config.DEFAULT_EXEC_MODE not in ['direct', 'sudo']:
-        utils.print_error_informantion_and_exit("check_configs", f" DEFAULT_EXEC_MODE 必须是 'direct' 或 'sudo', 当前值: '{config.DEFAULT_EXEC_MODE}'")
-    
-    # 检查密码是否为有效的base64（如果提供了密码）
-    if config.DEFAULT_PASSWORD:
-        try:
-            import binascii
-            # 尝试解码base64来验证格式
-            base64.b64decode(config.DEFAULT_PASSWORD)
-        except (binascii.Error, ValueError):
-            utils.print_error_informantion_and_exit("check_configs", f" DEFAULT_PASSWORD 不是有效的base64编码字符串")
-    
 def check_files_exist() -> None:
     """检查所有代码文件必须存在"""
     # 检查当前脚本所在目录
@@ -358,14 +192,16 @@ def check_files_exist() -> None:
     #     "src/check.py",
     #     "src/config.py",
     #     "src/core.py",
-    #     "src/dict.py",
+    #     "src/dicts.py",
     #     "src/output.py",
     #     "src/utils.py",
     # ]
+
     code_files = [
-        "src/config.py",
-        "src/dict.py",
+        "src/config/sshexec.ini",
+        "src/dicts.py",
     ]
+
     # 循环检查文件，然后把所有缺失文件打印出来
     missing_files = []
     for code_file in code_files:
@@ -376,37 +212,23 @@ def check_files_exist() -> None:
         utils.print_error_informantion_and_exit("check_files_exist", f" 代码文件缺失: {', '.join(missing_files)}")
 
 
-def check_dependencies():
-    """检查系统环境依赖"""
-
-    min_version = (3, 8)  
-    if sys.version_info < min_version:
-        utils.print_error_informantion_and_exit("check_dependencies", f" Python 版本过低 (需要 >= {'.'.join(map(str, min_version))})，当前版本: {'.'.join(map(str, sys.version_info[:3]))}")
-
-    # required_versions = {'paramiko': '2.7.1'}
-    # for package, min_version in required_versions.items():
-    #     installed_version = version(package)
-    #     if tuple(map(int, installed_version.split('.'))) < tuple(map(int, min_version.split('.'))):
-    #         utils.print_error_informantion_and_exit("check_dependencies", f" {package} 版本过低 (需要 >= {min_version})，当前版本: {installed_version}")
-
-
-def check_dangerous_dict(DANGEROUS_PATTERNS, validation_code=None):
+def check_dangerous_dict(dangerous_patterns, validation_code=None):
     """
     检查命令或脚本内容是否包含危险模式
     包含规则完整性检查和防篡改验证
     """
     
     # 1. 检查规则是否为空
-    if not DANGEROUS_PATTERNS:
+    if not dangerous_patterns:
         utils.print_error_informantion_and_exit("check_dangerous_dict", "危险命令检测规则为空，程序退出！")
     
     # 2. 检查规则数量是否足够（至少10行）
-    if len(DANGEROUS_PATTERNS) < 10:
-        utils.print_error_informantion_and_exit("check_dangerous_dict", f"危险命令检测规则不足（当前{len(DANGEROUS_PATTERNS)}条，需要至少10条），程序退出！")
+    if len(dangerous_patterns) < 10:
+        utils.print_error_informantion_and_exit("check_dangerous_dict", f"危险命令检测规则不足（当前{len(dangerous_patterns)}条，需要至少10条），程序退出！")
     
     # 3. 检查规则完整性（每个规则必须包含必要的字段）
     required_fields = ['name', 'example', 'regex', 'risk_level']
-    for i, pattern in enumerate(DANGEROUS_PATTERNS):
+    for i, pattern in enumerate(dangerous_patterns):
         for field in required_fields:
             if field not in pattern:
                 utils.print_error_informantion_and_exit("check_dangerous_dict", f"危险命令检测规则不完整（第{i+1}条缺少字段'{field}'），程序退出！")
@@ -420,7 +242,7 @@ def check_dangerous_dict(DANGEROUS_PATTERNS, validation_code=None):
             import json
             
             # 将规则转换为JSON字符串并进行标准化（确保顺序一致）
-            patterns_json = json.dumps(DANGEROUS_PATTERNS, sort_keys=True, ensure_ascii=False)
+            patterns_json = json.dumps(dangerous_patterns, sort_keys=True, ensure_ascii=False)
             
             # 计算哈希值
             actual_hash = hashlib.sha256(patterns_json.encode('utf-8')).hexdigest()
@@ -541,8 +363,8 @@ def check_dangerous_patterns(args, dangerous_dict, disinteractive=False):
         print_danger_warning([highest_risk_match], is_forbidden=False)
         
         # 获取用户确认
-        if not utils.get_user_confirmation(f"\n{config.COLOR_YELLOW}已明确风险继续执行？{config.COLOR_RESET}", yorn=False):
-            print(f"{config.COLOR_YELLOW}操作已取消{config.COLOR_RESET}")
+        if not utils.get_user_confirmation(f"\n{color.COLOR_YELLOW}已明确风险继续执行？{color.COLOR_RESET}", yorn=False):
+            print(f"{color.COLOR_YELLOW}操作已取消{color.COLOR_RESET}")
             sys.exit(1)
 
 def print_danger_warning(matches, is_forbidden=False):
@@ -562,13 +384,13 @@ def print_danger_warning(matches, is_forbidden=False):
         # 根据风险级别选择颜色
         risk_level = match['pattern']['risk_level']
         if risk_level == 'forbidden':
-            risk_color = config.COLOR_RED
+            risk_color = color.COLOR_RED
         elif risk_level == 'high':
-            risk_color = config.COLOR_RED
+            risk_color = color.COLOR_RED
         elif risk_level == 'medium':
-            risk_color = config.COLOR_YELLOW
+            risk_color = color.COLOR_YELLOW
         else:
-            risk_color = config.COLOR_WHITE
+            risk_color = color.COLOR_WHITE
         
         warning_msg = [
             f"{risk_color}\n╔════════════════════════════════════════════════════════════╗",
@@ -578,7 +400,7 @@ def print_danger_warning(matches, is_forbidden=False):
         warning_msg.extend([
             f"{risk_color}║    {risk_color}{source_info.ljust(55)}{risk_color}",
             f"{risk_color}║    {risk_color}行号: {match['line']}{' '*(53-len(str(match['line'])))}",
-            f"{risk_color}║    内容:{config.COLOR_RED} {match['content'][:46]}{' '*(50-len(match['content'][:46]))}",
+            f"{risk_color}║    内容:{color.COLOR_RED} {match['content'][:46]}{' '*(50-len(match['content'][:46]))}",
             f"{risk_color}║    {risk_color}分类: {match['pattern']['name'][:46]}{' '*(50-len(match['pattern']['name'][:46]))}",
             f"{risk_color}║    {risk_color}级别: {risk_level.upper()}{' '*(50-len(risk_level))}",
             f"{risk_color}╠════════════════════════════════════════════════════════════╢"

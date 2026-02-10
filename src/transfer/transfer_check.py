@@ -1,29 +1,34 @@
 # -*- coding: utf-8 -*-
 # SSHexec 检查文件
+# 该文件负责检查文件是否存在、是否可写等操作
 
 # 系统或第三方模块
 import os
-from src.utils import tlog, elog
-from fabric import Connection
-from typing import Dict, Any
 from posixpath import join as posix_join
+from typing import Dict, Any
+from fabric import Connection
 from invoke.exceptions import UnexpectedExit
 
 # 自定义模块
 import src.transfer.transfer_utils as transfer_utils
+from src.utils import elog
 
-def check_path_exists(conn: Connection, path: str, use_sudo: bool) -> bool:
+
+def check_path_exists(conn: Connection, path: str) -> bool:
     """检查路径是否存在"""
-    command_check_exists = f"test -e {path}"
     try:
-        conn.sudo(command_check_exists, hide=True) if use_sudo else conn.run(command_check_exists, hide=True)
-        elog.info(f"路径存在，当前路径: {path}")
+        conn.run(f"test -e {path}", hide=True, encoding="utf-8")
+        elog.info(f"路径存在性检查 - 路径存在: {path}")
         return True
-    except UnexpectedExit:
-        elog.warning(f"路径不存在，当前路径: {path}")
+    except UnexpectedExit as e:
+        if "WARNING: Your password has expired." in str(e):
+            elog.error(f"密码过期\n{str(e)}")
+            raise Exception("密码过期")
+        else:
+            elog.warning(f"路径存在性检查 - 路径不存在: {path}")
         return False
 
-def check_disk_space(conn: Connection, current_path: str, original_size: int, use_sudo: bool) -> int:
+def check_disk_space(conn: Connection, current_path: str, original_size: int) -> int:
     """
     功能：
         检查远程路径所在磁盘的剩余空间是否充足
@@ -35,7 +40,7 @@ def check_disk_space(conn: Connection, current_path: str, original_size: int, us
         use_sudo: bool - 是否使用sudo权限执行命令
     
     返回：
-        int - 剩余磁盘空间（KB）
+        disk_free - 剩余磁盘空间（KB）
     
     异常：
         抛出Exception当无法获取磁盘空间或空间不足时
@@ -44,33 +49,31 @@ def check_disk_space(conn: Connection, current_path: str, original_size: int, us
     df_command = f"df -Pk {current_path} | tail -n 1 | awk '{{print $4}}'"
     
     try:
-        # 根据权限选择执行方式
-        cmd_exec = conn.sudo if use_sudo else conn.run
-        disk_free_result = cmd_exec(df_command, hide=True)
-        elog.info(f"命令获取路径 {current_path} 的磁盘空间信息成功，命令返回结果: {disk_free_result.stdout.strip()}")
-
+        # 获取磁盘剩余空间
+        disk_free_result = conn.run(df_command, hide=True, encoding="utf-8")
+        elog.info(f"剩余空间获取 - 命令获取路径 {current_path} 的磁盘空间信息成功，命令返回结果: {disk_free_result.stdout.strip()}")
     except UnexpectedExit as e:
-        elog.error(f"无法获取路径 {current_path} 的磁盘空间信息: {str(e)}")
-        raise Exception(f"无法获取磁盘空间信息")
+        elog.error(f"剩余空间获取 - 无法获取路径 {current_path} 的磁盘空间信息: {str(e)}")
+        raise Exception("剩余空间获取 - 获取磁盘信息失败")
     
     try:
         disk_free = int(disk_free_result.stdout.strip())
     except ValueError as e:
-        elog.error(f"磁盘空间信息转换失败: {disk_free_result.stdout.strip()}")
+        elog.error(f"剩余空间获取 - 磁盘空间信息转换失败: {disk_free_result.stdout.strip()}\n异常类型：\n{type(e)}\n异常信息：\n{e}")
         
     # 计算所需最小空间(原始大小的2倍，转换为KB)
     required_space = original_size / 512  # 等价于 original_size*2/1024
     
     # 检查磁盘空间是否充足
-    if disk_free != '':
+    if disk_free:
         if disk_free < required_space:
-            error_msg = f"路径 {current_path} 磁盘空间不足, 需要 {required_space}KB, 剩余 {disk_free}KB"
+            error_msg = f"剩余空间获取 - 路径 {current_path} 磁盘空间不足, 需要 {required_space}KB, 剩余 {disk_free}KB"
             elog.error(error_msg)
-            raise Exception(error_msg)
+            raise Exception("磁盘空间不足")
         else:
-            elog.info(f"路径 {current_path} 磁盘空间充足, 剩余空间: {transfer_utils.format_size(disk_free*1000)}")
+            elog.info(f"剩余空间获取 - 路径 {current_path} 磁盘空间充足, 剩余空间: {transfer_utils.format_size(disk_free*1000)}")
     else:
-        elog.warning(f"无法获取路径 {current_path} 的磁盘空间信息，跳过磁盘空间检查限制")
+        elog.warning(f"剩余空间获取 - 无法获取路径 {current_path} 的磁盘空间信息，跳过磁盘空间检查限制")
     
     return disk_free
 
@@ -98,25 +101,15 @@ def check_single_path_writable(conn: Connection, current_path: str, use_sudo: bo
     # 检查路径是否可写
     try:
         if use_sudo:
-            conn.sudo(f"touch {test_file}", hide=True, warn=True)
+            conn.sudo(f"touch {test_file}", hide=True, encoding="utf-8")
+            conn.sudo(f"rm -f {test_file}", hide=True, encoding="utf-8")
         else:
-            conn.run(f"touch {test_file}", hide=True, warn=True)
-        elog.info(f"路径可写，当前路径: {current_path}")
+            conn.run(f"touch {test_file}", hide=True, encoding="utf-8")
+            conn.run(f"rm -f {test_file}", hide=True, encoding="utf-8")
+        elog.info(f"可写性检查 - 路径可写: {current_path}")
     except UnexpectedExit as e:
-        elog.error(f"创建测试文件失败 {test_file} : {e}")
-        raise Exception(f"创建测试文件失败")
-
-    finally:
-    # 清理测试文件
-        try:
-            if use_sudo:
-                conn.sudo(f"rm -f {test_file}", hide=True, warn=True)
-            else:
-                conn.run(f"rm -f {test_file}", hide=True, warn=True)
-            elog.info(f"测试文件已成功删除 {test_file}")
-        except UnexpectedExit as e:
-            elog.error(f"清理测试文件失败 {test_file}: {e}")
-            raise Exception(f"清理测试文件失败")
+        elog.error(f"可写性检查 - 创建或删除测试文件{test_file}失败\n异常类型：\n{type(e)}\n异常信息：\n{e}")
+        raise Exception("创建测试文件失败")
 
 
 def perform_pre_checks(conn: Connection, remote_path: str, original_size: int, use_sudo: bool, result: Dict[str, Any]) -> None:
@@ -136,22 +129,29 @@ def perform_pre_checks(conn: Connection, remote_path: str, original_size: int, u
     """
 
     current_path = remote_path.rstrip('/')
-    
-    while current_path:
-        elog.debug(f"当前路径: {current_path}")
+    i = 0
+
+    while True:
+        elog.debug(f"路径存在性检查 - 当前路径: {current_path}")
         # 检查当前路径是否存在
-        if check_path_exists(conn, current_path, use_sudo):
-            elog.debug(f"当前路径存在")
-            # 检查远程路径磁盘空间
-            result["disk_free"] = check_disk_space(conn, current_path, original_size, use_sudo)
+        if check_path_exists(conn, current_path):
             # 检查远程路径磁盘可写性
             check_single_path_writable(conn, current_path, use_sudo)
-            elog.info(f"当前路径磁盘可写")
-            return 
-        current_path = os.path.dirname(current_path)
-        elog.debug(f"返回上一级路径")
-    elog.error(f"无法找到可写路径")
-    raise Exception("无法找到可写路径")
+            # 检查远程路径磁盘空间
+            result["disk_free"] = check_disk_space(conn, current_path, original_size)
+            return
+
+        if current_path == "/":
+            i += 1
+            if i > 3:
+                elog.error(f"路径存在性检查 - 获取路径失败，{i}次查找 / 路径均失败，请检查执行命令环境是否正常")
+                raise Exception ("获取路径失败")
+            else:
+                continue
+        else:
+            elog.debug("路径存在性检查 - 返回上一级路径")
+            current_path = os.path.dirname(current_path)
+
 
 
 def check_unix_os(conn: Connection) -> bool:
@@ -164,7 +164,7 @@ def check_unix_os(conn: Connection) -> bool:
     """
     # 首选检查 uname
     try:
-        os_result = conn.run("uname -s", hide=True)
+        os_result = conn.run("uname -s", hide=True, encoding="utf-8")
         os_result_str = os_result.stdout.strip().lower() if os_result.stdout else ""
         elog.info(f"uname -s 返回信息：{os_result_str}")
         if 'linux' in os_result_str or 'bsd' in os_result_str:

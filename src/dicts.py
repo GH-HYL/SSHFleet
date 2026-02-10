@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
 # SSHexec 分类字典文件
+# 该文件负责定义分类字典，包括错误分类、警告分类等
 
-# 错误分类的字典 - 多个关键词到中文分类的映射（注意英文关键词全小写）
+""" 错误分类的字典 - 多个关键词到中文分类的映射（注意英文关键词全小写）"""
 ERROR_CATEGORIES = {
     "网络不可达": ["no route to host", "network is unreachable", "host is unreachable", "network unreachable", "目标主机不可达", "无法访问目标主机", "无路由到主机"],
     "端口不可达": ["unable to connect to port", "端口不可达"],

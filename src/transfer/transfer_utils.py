@@ -1,20 +1,22 @@
 
 # -*- coding: utf-8 -*-
 # SSHexec 传输工具文件
+# 该文件负责处理文件传输操作的工具函数，包括创建SSH连接、格式化文件大小等
 
 # 系统或第三方模块
 import os
 import signal
-import tempfile
 import tarfile
-from typing import Tuple, Optional
-from src.utils import tlog, elog
+import tempfile
+from fabric import Connection
 from typing import Dict, Any
-from fabric import Connection, Config
+from typing import Tuple, Optional
+
 
 # 自定义模块
-from src import config
 import src.utils as utils
+from src import color
+from src.utils import elog
 
 # 全局中断标志
 transfer_interrupted = False 
@@ -68,7 +70,7 @@ def create_ssh_connection(node_info: Dict[str, Any], args: Any) -> Connection:
         elog.info(f"创建SSH连接成功: {node_info['ip']}:{node_info['port']} 账号：{node_info['user']}")
         return conn
     except Exception as e:
-        elog.error(f"创建SSH连接失败 {node_info['ip']}:{node_info['port']} 账号：{node_info['user']} 异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}")
+        elog.error(f"创建SSH连接失败 {node_info['ip']}:{node_info['port']} 账号：{node_info['user']}\n异常类型：\n{type(e)}\n异常信息：\n{e}")
         raise
 
 def format_size(size_bytes: int) -> str:
@@ -108,8 +110,8 @@ def calculate_tar_files(path: str) -> Tuple[int, int, Optional[str]]:
         path = os.path.abspath(os.path.normpath(path))
         if os.path.isfile(path):
             original_size = os.path.getsize(path)
-            elog.info(f"返回文件计算大小数值: {path} 原始大小: {format_size(original_size)}，单个文件未压缩")
-            return (original_size, original_size, None)
+            elog.info(f"返回文件计算大小数值: 路径{path}原始大小{format_size(original_size)}，单个文件跳过压缩")
+            return original_size, original_size, None
         elif os.path.isdir(path):
             # 计算原始大小
             original_total = 0
@@ -117,15 +119,17 @@ def calculate_tar_files(path: str) -> Tuple[int, int, Optional[str]]:
                 for file in files:
                     file_path = os.path.join(root, file)
                     try:
-                        if not os.path.islink(file_path):  # 跳过符号链接
+                        # 跳过符号链接
+                        if not os.path.islink(file_path):
                             original_total += os.path.getsize(file_path)
                     except OSError:
                         elog.warning(f'计算文件大小时，跳过无权限文件: {file_path}')
                         continue
             
-            # 创建临时压缩文件估算压缩后大小
-            temp_tar_path = None
-            compressed_size = original_total  # 默认使用原始大小
+            # # 创建临时压缩文件估算压缩后大小
+            # temp_tar_path = None
+            # # 默认使用原始大小
+            # compressed_size = original_total
             
             try:
                 temp_tar_path = os.path.join(tempfile.gettempdir(), f"size_estimate_{os.urandom(4).hex()}.tar.gz")
@@ -137,38 +141,33 @@ def calculate_tar_files(path: str) -> Tuple[int, int, Optional[str]]:
                 compression_ratio = compressed_size / original_total if original_total > 0 else 0
 
             except Exception as e:
-                elog.warning(f'压缩失败，异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}')
-                raise Exception(f"压缩失败")
+                elog.warning(f'压缩失败\n异常类型：\n{type(e)}\n异常信息：\n{e}')
+                raise Exception("传输前压缩失败")
 
             elog.info(f'返回文件计算大小数值，原始：{format_size(original_total)}, 压缩：{format_size(compressed_size)}，压缩率：{compression_ratio:.2%}， 临时压缩路径：{temp_tar_path}')
-            return (original_total, compressed_size, temp_tar_path)
+            return original_total, compressed_size, temp_tar_path
     except Exception as e:
-        elog.error(f'计算大小失败返回全0和None, 异常信息：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}')
-        return (0, 0, None)
+        elog.error(f'计算大小失败返回全0和None\n异常类型：\n{type(e)}\n异常信息：\n{e}')
+        return 0, 0, None
     
-    elog.error(f'计算大小执行未正常结束，返回全0和None')
-    return (0, 0, None)
+    elog.error('计算大小执行未正常结束，返回全0和None')
+    return 0, 0, None
     
-def chmod_chown_remote_files(conn, dir, user):
+def chmod_chown_remote_files(conn, path, user, use_sudo):
     """
     统一修改权限和所有者
     """
 
-    chmod_command = f'chmod -R 755 {dir}'
-    if conn.run(chmod_command, hide=True).ok:
-        elog.info(f'修改权限成功 {dir}')
-    else:
-        elog.error(f'修改权限失败 {dir}')
-
-    chown_command = f'chown -R {user} {dir}'
+    sudo_str = "sudo" if use_sudo else ""
+    chown_command = f'{sudo_str} chown -R {user} {path}'
     if conn.run(chown_command, hide=True).ok:
-        elog.info(f'修改所有者成功 {dir}')
+        elog.info(f'修改所有者成功 {user}:{path} ')
     else:
-        elog.error(f'修改所有者失败 {dir}')
+        elog.error(f'修改所有者失败 {user}:{path}')
 
     return
 
-def create_dir(conn, dir, use_sudo):
+def create_dir(conn, path, use_sudo):
     """
     功能：
         创建目录
@@ -182,18 +181,18 @@ def create_dir(conn, dir, use_sudo):
         bool: 创建目录是否成功
     """
 
-    mkdir_command = f"mkdir -p {dir}"
+    mkdir_command = f"mkdir -p {path}"
     try:
         if use_sudo:
             mkdir_result = conn.sudo(mkdir_command, hide=True)
         else:
             mkdir_result = conn.run(mkdir_command, hide=True)
         if mkdir_result.ok:
-            elog.info(f'创建目录成功 {dir}')
+            elog.info(f'创建目录成功 {path}')
             return True
     except Exception as e:
-        elog.error(f'创建目录失败 {dir}，异常信息：：\n异常类型: {type(e)} \n异常参数: {e.args} \n异常信息: {e}')
-        raise Exception(f"创建目录失败")
+        elog.error(f'创建目录失败 {path}\n异常类型：\n{type(e)}\n异常信息：\n{e}')
+        raise Exception("创建目录失败")
         
 
 
@@ -231,7 +230,7 @@ def initialize_result_dict(node_info: Dict[str, Any], args: Any, upload: bool = 
     return result
 
 
-def handle_interrupt(signum, frame):
+def handle_interrupt():
     """全局中断信号处理器"""
     global transfer_interrupted
     if not transfer_interrupted:
@@ -239,6 +238,6 @@ def handle_interrupt(signum, frame):
         # 关键一步：立即屏蔽后续所有Ctrl+C
         signal.signal(signal.SIGINT, signal.SIG_IGN)
         elog.info("收到中断信号...")
-        print(f"{config.COLOR_RED}收到中断信号，正在停止任务...{config.COLOR_RESET}")
+        print(f"{color.COLOR_RED}收到中断信号，正在停止任务...{color.COLOR_RESET}")
 
 
