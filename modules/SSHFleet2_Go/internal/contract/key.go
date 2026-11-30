@@ -17,13 +17,21 @@ const (
 	KeyToolConvert KeyTool = "convert-secret"
 )
 
-// KeyRun 是一条密钥命令要的全部事实：哪一条、路径原值、`--yes` 给没给。
+// KeyRun 是一条密钥命令要的全部事实：哪一条、路径原值、`--yes` 给没给、配置里的加密开关。
 //
-// **只装这三样**：它不是第一张纸，不该背上那张纸的重量（ADR-0035 那条边界同样适用）。
+// 加密开关由解析站填：`--convert-secret` 要按它定转换方向，而密钥包不读配置。
+//
+// 它不是第一张纸，不该背上那张纸的重量（ADR-0035 那条边界同样适用）。
 type KeyRun struct {
 	Which KeyTool
 	Path  string // `--convert-secret` 的原值，原样不 trim
-	Yes   bool
+
+	// Yes 是命令行给了 `--yes`：非交互，不替人决定要不要覆盖。
+	Yes bool
+
+	// Encrypted 是配置 `[credential] encrypt` 的原值，与 `RunParams.Encrypted` 同一条事实：
+	// 真则这份凭据文件按密文存，转换方向是「明文 → 密文」。
+	Encrypted bool
 }
 
 // KeyHost 是主密钥持久值落在哪一侧平台。拼话要按它挑说法，所以它是一条事实而不是

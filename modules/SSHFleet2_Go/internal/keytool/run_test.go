@@ -3,7 +3,6 @@ package keytool
 import (
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -53,20 +52,6 @@ func newFake(t *testing.T) *fakeSource {
 	return &fakeSource{rcPath: filepath.Join(t.TempDir(), ".bashrc")}
 }
 
-// writeConfig 造一份只带 `[credential] encrypt` 那一格的配置，并把工作目录切过去。
-func writeConfig(t *testing.T, encrypt bool) {
-	t.Helper()
-	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "config"), 0o755); err != nil {
-		t.Fatalf("建配置目录失败：%v", err)
-	}
-	body := "[credential]\nencrypt = " + strconv.FormatBool(encrypt) + "   # 加密开关\n"
-	if err := os.WriteFile(filepath.Join(dir, "config", "SSHFleet.conf"), []byte(body), 0o644); err != nil {
-		t.Fatalf("写配置失败：%v", err)
-	}
-	t.Chdir(dir)
-}
-
 func readFile(t *testing.T, path string) string {
 	t.Helper()
 	data, err := os.ReadFile(path)
@@ -79,7 +64,6 @@ func readFile(t *testing.T, path string) string {
 // 空现场跑 --gen-key：写好就退，交出去的是一把 48 字符的新密钥。
 func TestGenKeyWritesPersistedKey(t *testing.T) {
 	fake := newFake(t)
-	writeConfig(t, true)
 
 	if cannot := Run(contract.KeyRun{Which: contract.KeyToolGen}, fake.source()); cannot != nil {
 		t.Fatalf("空现场不该起不来：%+v", cannot)
@@ -93,7 +77,6 @@ func TestGenKeyWritesPersistedKey(t *testing.T) {
 func TestGenKeyYesRefusesOverwrite(t *testing.T) {
 	fake := newFake(t)
 	fake.persisted = "KEEP-ME"
-	writeConfig(t, true)
 
 	cannot := Run(contract.KeyRun{Which: contract.KeyToolGen, Yes: true}, fake.source())
 	if cannot == nil {
@@ -114,7 +97,6 @@ func TestGenKeyYesRefusesOverwrite(t *testing.T) {
 func TestConvertBothDirections(t *testing.T) {
 	fake := newFake(t)
 	t.Setenv(credential.EnvName, "FIXED-MASTER-KEY")
-	writeConfig(t, true)
 
 	path := filepath.Join(t.TempDir(), "sec.txt")
 	const plain = "P@ssw0rd-中文"
@@ -122,7 +104,8 @@ func TestConvertBothDirections(t *testing.T) {
 		t.Fatalf("写凭据文件失败：%v", err)
 	}
 
-	if cannot := Run(contract.KeyRun{Which: contract.KeyToolConvert, Path: path}, fake.source()); cannot != nil {
+	krun := contract.KeyRun{Which: contract.KeyToolConvert, Path: path, Encrypted: true}
+	if cannot := Run(krun, fake.source()); cannot != nil {
 		t.Fatalf("加密方向不该起不来：%+v", cannot)
 	}
 	cipher := readFile(t, path)
@@ -130,8 +113,8 @@ func TestConvertBothDirections(t *testing.T) {
 		t.Fatalf("转完应当是密文：%q", cipher)
 	}
 
-	writeConfig(t, false)
-	if cannot := Run(contract.KeyRun{Which: contract.KeyToolConvert, Path: path}, fake.source()); cannot != nil {
+	krun.Encrypted = false
+	if cannot := Run(krun, fake.source()); cannot != nil {
 		t.Fatalf("解密方向不该起不来：%+v", cannot)
 	}
 	if got := readFile(t, path); got != plain {
@@ -143,7 +126,6 @@ func TestConvertBothDirections(t *testing.T) {
 func TestConvertLeavesTargetFormAlone(t *testing.T) {
 	fake := newFake(t)
 	t.Setenv(credential.EnvName, "FIXED-MASTER-KEY")
-	writeConfig(t, true)
 
 	path := filepath.Join(t.TempDir(), "sec.txt")
 	token, err := credential.Encrypt("P@ssw0rd", "FIXED-MASTER-KEY")
@@ -154,7 +136,7 @@ func TestConvertLeavesTargetFormAlone(t *testing.T) {
 		t.Fatalf("写凭据文件失败：%v", err)
 	}
 
-	if cannot := Run(contract.KeyRun{Which: contract.KeyToolConvert, Path: path}, fake.source()); cannot != nil {
+	if cannot := Run(contract.KeyRun{Which: contract.KeyToolConvert, Path: path, Encrypted: true}, fake.source()); cannot != nil {
 		t.Fatalf("已是密文不该起不来：%+v", cannot)
 	}
 	if got := readFile(t, path); got != token {
@@ -167,7 +149,6 @@ func TestConvertBlocksEncryptWhenDiverged(t *testing.T) {
 	fake := newFake(t)
 	fake.persisted = "PERSISTED-KEY"
 	fake.env = "OTHER-KEY"
-	writeConfig(t, true)
 
 	path := filepath.Join(t.TempDir(), "sec.txt")
 	const plain = "P@ssw0rd"
@@ -175,7 +156,7 @@ func TestConvertBlocksEncryptWhenDiverged(t *testing.T) {
 		t.Fatalf("写凭据文件失败：%v", err)
 	}
 
-	cannot := Run(contract.KeyRun{Which: contract.KeyToolConvert, Path: path}, fake.source())
+	cannot := Run(contract.KeyRun{Which: contract.KeyToolConvert, Path: path, Encrypted: true}, fake.source())
 	if cannot == nil {
 		t.Fatalf("不一致时加密方向应当被拦")
 	}
@@ -192,10 +173,9 @@ func TestConvertBlocksEncryptWhenDiverged(t *testing.T) {
 // 路径写错：报「读不到那个文件」，不是「主密钥不匹配」。
 func TestConvertReportsMissingFile(t *testing.T) {
 	fake := newFake(t)
-	writeConfig(t, true)
 
 	missing := filepath.Join(t.TempDir(), "没有这个文件.txt")
-	cannot := Run(contract.KeyRun{Which: contract.KeyToolConvert, Path: missing}, fake.source())
+	cannot := Run(contract.KeyRun{Which: contract.KeyToolConvert, Path: missing, Encrypted: true}, fake.source())
 	if cannot == nil {
 		t.Fatalf("文件不在应当起不来")
 	}
@@ -210,7 +190,6 @@ func TestConvertReportsMissingFile(t *testing.T) {
 // 已经是明文（配置里加密关着）：不覆盖、不报错——与「已是密文」那一档对称。
 func TestConvertLeavesPlainAlone(t *testing.T) {
 	fake := newFake(t)
-	writeConfig(t, false)
 
 	path := filepath.Join(t.TempDir(), "sec.txt")
 	const plain = "P@ssw0rd"

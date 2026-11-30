@@ -1,7 +1,6 @@
 package keytool
 
 import (
-	"errors"
 	"os"
 	"strings"
 
@@ -17,14 +16,9 @@ import (
 // 它不判「该不该跑」（那是塔尖的事）、不读命令行（命令行只有解析站读）、不自己拼字
 // （话一律向 message 要）、不碰终端（打字走 ask）。主密钥的读写与加解密全在凭据包。
 //
-// 唯一自己读的东西是配置里的加密开关那一格——三条命令是独立功能，不掺和主流程，
-// 要什么自己读（ADR-0036 决定三）。代价认下来：同一份文件有了第二个读取器。
-
-// configPath 与配置本体同一个落点：密钥命令只认这一处相对路径。
-//
-// 解析站那边也写着同一串（它读整份配置）。两边不许互相 import——密钥包不引用别站，
-// 所以认下这两份（开发者 2026-11-06 定）：**改这里要一起改那边**。
-const configPath = "./config/SSHFleet.conf"
+// 也不读配置文件：它唯一要的那一格（`[credential] encrypt`）随 `contract.KeyRun` 由解析站
+// 递进来（ADR-0068）。三条命令仍是独立功能、不掺和主流程（ADR-0036 决定三），那一句
+// 「要什么自己读」不再约束。
 
 // Run 跑一条密钥命令，按它交回的结局收场（nil 表示跑完了）。
 //
@@ -90,11 +84,7 @@ func convertSecret(run contract.KeyRun, upstream *credential.KeySource) *contrac
 			Origin: reason,
 		})
 	}
-	encrypted, err := encryptFlag()
-	if err != nil {
-		return keyReason(contract.CannotStartReason{Kind: contract.CannotStartKeyConfigUnreadable, Origin: criterion.SystemReason(err)})
-	}
-	if encrypted {
+	if run.Encrypted {
 		return toCipher(run.Path, content, upstream)
 	}
 	return toPlain(run.Path, content, upstream)
@@ -167,48 +157,6 @@ func writeAndEcho(path, newContent, from, to string) *contract.CannotStart {
 	}
 	ask.Show(message.KeyConvertDone(from, to, path, len(strings.TrimSpace(string(onDisk)))))
 	return nil
-}
-
-// encryptFlag 读配置里 `[credential] encrypt` 那一格。
-//
-// 手写扫一遍就够：只认一格布尔，配置文件在解析站那边本来也是手写解析的（没有 TOML 库）。
-// 这条路径实际上走不到——进密钥分支之前，解析站已经把整份配置读通一遍。
-func encryptFlag() (bool, error) {
-	data, err := os.ReadFile(configPath)
-	if err != nil {
-		return false, err
-	}
-	section := ""
-	for _, raw := range strings.Split(string(data), "\n") {
-		line := strings.TrimSpace(raw)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
-			section = strings.TrimSpace(line[1 : len(line)-1])
-			continue
-		}
-		if section != "credential" {
-			continue
-		}
-		name, value, ok := strings.Cut(line, "=")
-		if !ok || strings.TrimSpace(name) != "encrypt" {
-			continue
-		}
-		return strings.Trim(stripComment(value), "\"'") == "true", nil
-	}
-	return false, errors.New(message.ConfigNoEncrypt)
-}
-
-// stripComment 去掉行内注释：`encrypt = true   # …` 里那一截。
-//
-// 这一格只可能是布尔，不必管引号里的 `#`。
-func stripComment(value string) string {
-	value = strings.TrimSpace(value)
-	if i := strings.Index(value, "#"); i >= 0 {
-		value = value[:i]
-	}
-	return strings.TrimSpace(value)
 }
 
 // keyReason 排一屏「起不来」：环节名沿用老版的 `credential`，原因按类别与事实交上去，

@@ -186,14 +186,13 @@ const (
 	CannotStartKeyToolWithBatch CannotStartKind = "cli_keytool_with_batch"
 )
 
-// 密钥管理那十三屏（03 号单）：生成、查状态、转换凭据。
+// 密钥管理那几屏（03 号单）：生成、查状态、转换凭据。
 //
 // 它们的句子本来就住 `message/keytool.go`，而那一屏要的事实是一整包 `KeyFacts`（环境变量、
 // 两处持久值、rc 文件路径……）——拿几个具名格凑不出来，所以纸里带一格 `Key`。
 const (
 	CannotStartKeyNoMasterKey        CannotStartKind = "key_no_master_key"
 	CannotStartKeyConvertBlocked     CannotStartKind = "key_convert_blocked"
-	CannotStartKeyConfigUnreadable   CannotStartKind = "key_config_unreadable"
 	CannotStartKeyGenNoOverwrite     CannotStartKind = "key_gen_no_overwrite"
 	CannotStartKeyGenSaveFailed      CannotStartKind = "key_gen_save_failed"
 	CannotStartKeyConvertReadProblem CannotStartKind = "key_convert_read_problem"

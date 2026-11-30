@@ -80,3 +80,45 @@ func TestInitCreatesHistoryDir(t *testing.T) {
 		t.Fatalf("工具日志没落在那条路径上：%v", err)
 	}
 }
+
+// 执行日志不轮转：它是本次运行的归档材料，超了阈值也不许改名或拆成两份。
+//
+// 用 Truncate 造一个逻辑上 51MB、盘上稀疏的文件——要的只是「大小超过阈值」这个事实，
+// 不真写那么多字节。
+func TestInitExecDoesNotRotate(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "SSHFleetExec.log")
+
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatalf("造大文件失败：%v", err)
+	}
+	if err := f.Truncate(rotateBytes + 1); err != nil {
+		_ = f.Close()
+		t.Fatalf("撑大文件失败：%v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatalf("关不上：%v", err)
+	}
+
+	lg, err := InitExec(path)
+	if err != nil {
+		t.Fatalf("开执行期日志失败：%v", err)
+	}
+	lg.Info("尾巴")
+	if err := lg.Close(); err != nil {
+		t.Fatalf("关不上：%v", err)
+	}
+
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("读目录失败：%v", err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "SSHFleetExec.log" {
+		names := make([]string, 0, len(entries))
+		for _, e := range entries {
+			names = append(names, e.Name())
+		}
+		t.Fatalf("执行日志被改名或拆分了：%v", names)
+	}
+}

@@ -220,13 +220,11 @@ func reasonText(r contract.CannotStartReason) string {
 	case contract.CannotStartKeyToolWithBatch:
 		return keytoolwithbatch(r.Place, r.Value)
 
-	// 密钥管理那十三屏（03 号单）：模板仍住 keytool.go，这里只转派。
+	// 密钥管理那几屏（03 号单）：模板仍住 keytool.go，这里只转派。
 	case contract.CannotStartKeyNoMasterKey:
 		return keynomasterkey(r.Key)
 	case contract.CannotStartKeyConvertBlocked:
 		return keyconvertblocked(r.Key)
-	case contract.CannotStartKeyConfigUnreadable:
-		return keyconfigunreadable(r.Origin)
 	case contract.CannotStartKeyGenNoOverwrite:
 		return keygennooverwrite()
 	case contract.CannotStartKeyGenSaveFailed:
