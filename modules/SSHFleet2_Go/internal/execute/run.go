@@ -82,7 +82,14 @@ func Run(ctx context.Context, p *contract.Plan, landings contract.Landings, scre
 	}
 
 	// 一开工就把面板摆出来（0 台完成）：老版也是执行一开始就有那块界面，而不是等第一台跑完。
-	scr.progress(0, 0, 0, paper.Total, paper.StartedAt)
+	//
+	// **传输类不起这一行**：那块逐节点面板自己带总进度（总进度条、速率、字节数、完成台数），
+	// 再起一行总进度就是两块界面抢一条流——两块 `tea.Program` 各按自己的行数上移重画，
+	// 单行那条每帧会盖掉面板的末行。判据只算一次，下面喂快照那一处用的是同一个值。
+	totalLine := !isTransfer(p.Mode)
+	if totalLine {
+		scr.progress(0, 0, 0, paper.Total, paper.StartedAt)
+	}
 
 	// 每台一格。worker 各写自己那一格，互不相干；保序靠下标，不靠收上来的先后。
 	type slot struct {
@@ -127,7 +134,9 @@ func Run(ctx context.Context, p *contract.Plan, landings contract.Landings, scre
 					}
 					c, s, f := completed, succeeded, failed
 					statMu.Unlock()
-					scr.progress(c, s, f, paper.Total, paper.StartedAt)
+					if totalLine {
+						scr.progress(c, s, f, paper.Total, paper.StartedAt)
+					}
 					rep.result(res, p.Nodes[idx].User)
 				}
 			}
