@@ -120,7 +120,7 @@ func (s scanned) withExtraOwner(argv []string) scanned {
 func buildPlan(cfg *settings, s scanned) (*contract.Plan, *contract.KeyRun, *contract.CannotStart) {
 	// 三条密钥命令先认一次：它们是独立功能，不进流水线（开发者 2026-11-06 裁定）。
 	// 词法有问题时不进这一支——未知选项、缺值仍归闸门拒，与 0x 定的先后一致。
-	if krun, fail := keyRunOf(s); fail != nil || krun != nil {
+	if krun, fail := keyRunOf(s, cfg.credentialCfg.Encrypt); fail != nil || krun != nil {
 		return nil, krun, fail
 	}
 
@@ -476,11 +476,14 @@ func lookupOption(name string) (option, bool) {
 
 // keyRunOf 认出「这次是不是一条密钥命令」。
 //
+// `encrypted` 是配置里那一格加密开关，原样带进纸里：`--convert-secret` 要按它定转换方向，
+// 而密钥包不读配置文件（那一格由本站递过去）。
+//
 // 两条纪律：
 //   - 词法有问题时不进这一支（解析站只把问题记在纸上，判不过归闸门——与 0x 定的先后一致）；
 //   - 两条命令一起给、或与批量参数一起给，当场是「起不来」，不走闸门。三条命令是独立功能，
 //     不掺和流水线那套合规判定（开发者 2026-11-06 裁定）。
-func keyRunOf(s scanned) (*contract.KeyRun, *contract.CannotStart) {
+func keyRunOf(s scanned, encrypted bool) (*contract.KeyRun, *contract.CannotStart) {
 	if len(s.problems) > 0 {
 		return nil, nil
 	}
@@ -513,7 +516,12 @@ func keyRunOf(s scanned) (*contract.KeyRun, *contract.CannotStart) {
 	case "--convert-secret":
 		which = contract.KeyToolConvert
 	}
-	return &contract.KeyRun{Which: which, Path: s.vals["--convert-secret"], Yes: s.given["--yes"]}, nil
+	return &contract.KeyRun{
+		Which:     which,
+		Path:      s.vals["--convert-secret"],
+		Yes:       s.given["--yes"],
+		Encrypted: encrypted,
+	}, nil
 }
 
 // keyToolsOf 是这次给了哪几条密钥命令（用使用者看到的名字）。

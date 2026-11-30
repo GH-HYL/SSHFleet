@@ -174,18 +174,6 @@ func keyPersistHint(f contract.KeyFacts) string {
 		f.RCPath, f.EnvName, f.EnvName, f.EnvName, f.EnvName, f.RCPath, f.RCPath)
 }
 
-// KeyConfigUnreadable 是密钥命令自己读那一格配置读不出时那句。
-//
-// 这条路径实际上走不到：进密钥分支之前，解析站已经把整份配置读通一遍。留着是为了
-// 「读不到就说清读不到哪一格」，而不是让它掉进一句「主密钥不匹配」。
-// ConfigNoEncrypt 是「配置里压根没有那一格」的原因片段：密钥包只把它当原因传进来，
-// 句子本身住这里（密钥包不自己拼字）。
-const ConfigNoEncrypt = "配置里没有 [credential] encrypt 这一格"
-
-func keyconfigunreadable(reason string) string {
-	return problemreason("读不到配置文件里的加密开关（[credential] encrypt）："+ConfigShownPath, reason)
-}
-
 // KeyGenExisting 是本机已有主密钥时开场那一段：现状两处、不一致点明、覆盖的代价。
 func KeyGenExisting(f contract.KeyFacts) Line {
 	var b strings.Builder

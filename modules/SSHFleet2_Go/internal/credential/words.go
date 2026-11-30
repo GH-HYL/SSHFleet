@@ -9,7 +9,7 @@ package credential
 //
 // **口子只有这么大**：本包只产「原因片段」与一个值（指纹「（未设置）」）。屏上的外壳——
 // 前缀、路径、下一步怎么办、几行怎么排——一律归 message（`KeyConvertBlocked`、
-// `KeyConfigUnreadable`、`KeyNoMasterKey` 那几句与之配套）。改口径时两处一起看。
+// `KeyNoMasterKey` 那几句与之配套）。改口径时两处一起看。
 const (
 	wordKeyMissing = "主密钥没读到"
 	wordBadCipher  = "不是本工具的密文格式"

@@ -36,20 +36,30 @@ func Init(historyDir, toolFile string) (*Logger, error) {
 	if err := os.MkdirAll(historyDir, 0o755); err != nil {
 		return nil, err
 	}
-	return open(filepath.Join(historyDir, toolFile))
+	return openRotating(filepath.Join(historyDir, toolFile))
 }
 
 // InitExec 开执行期日志：本次运行里节点级的明细，落在归档目录里。
 //
 // 路径由归档包给（`archive.Paths.ExecLog`）——本包不拼它、也不记它。目录由归档包建过，
 // 所以这里不再 MkdirAll：建不出来就是上游没给对，不该在这里默默补一个目录。
+//
+// **不轮转**：这个文件是本次运行的归档材料，一个运行一份，每次都落在新建的目录里。轮转做的
+// 是改名留档，对它只会把这一轮的明细从原文件名里摘出去、或在一轮跑的中途拆成两份；而它的
+// 阈值永远到不了——首开时文件还不存在，二三次开也就几十 KB。轮转是工具日志的事，那一份跨
+// 运行累积在历史根上（见 `Init`）。
 func InitExec(path string) (*Logger, error) {
-	return open(path)
+	return openAppend(path)
 }
 
-// open 是「到点轮转、追加打开」那一段：工具日志与执行期日志共用，只有路径来源不同。
-func open(path string) (*Logger, error) {
+// Init 的工具日志那一条：到点轮转，再追加打开。
+func openRotating(path string) (*Logger, error) {
 	rotateIfBig(path)
+	return openAppend(path)
+}
+
+// openAppend 只追加打开。两条日志共用这一段，差别只在要不要轮转。
+func openAppend(path string) (*Logger, error) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		return nil, err
