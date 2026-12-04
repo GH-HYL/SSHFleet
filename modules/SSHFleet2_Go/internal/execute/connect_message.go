@@ -23,6 +23,7 @@ const (
 	connectDialFailed       = "dial_failed"
 	connectHandshakeTimeout = "handshake_timeout"
 	connectAuthFailed       = "auth_failed"
+	connectNoMethod         = "no_method"
 	connectHandshakeFailed  = "handshake_failed"
 	connectKeyParseFailed   = "key_parse_failed"
 	connectKeyNoPassphrase  = "key_passphrase_missing"
@@ -60,12 +61,37 @@ func connectStageOfHandshakeError(err error) string {
 	if err == nil {
 		return connectHandshakeFailed
 	}
-	text := strings.ToLower(err.Error())
-	if strings.Contains(text, "unable to authenticate") ||
-		strings.Contains(text, "no supported methods remain") {
+	text := err.Error()
+	// 排在认证失败之前：这一形态的原文里也带着「no supported methods remain」，
+	// 先判它才分得开「一个方法都没发出去」与「发出去了被拒」（ADR-0069 决定四）。
+	if noneOnly(text) {
+		return connectNoMethod
+	}
+	lower := strings.ToLower(text)
+	if strings.Contains(lower, "unable to authenticate") ||
+		strings.Contains(lower, "no supported methods remain") {
 		return connectAuthFailed
 	}
 	return connectHandshakeFailed
+}
+
+// noneOnly 报「attempted methods [...] 里只有 none」——一个方法都没发出去。
+//
+// 这是兜底唯一的判据（ADR-0069 决定二）：出现过任何方法名（`[none password]`）就是发出去了
+// 被拒，重连只会多记一次失败；取不到方括号（库换措辞）按不重连处理——宁可不救，不能多试。
+func noneOnly(text string) bool {
+	const key = "attempted methods ["
+	i := strings.Index(text, key)
+	if i < 0 {
+		return false
+	}
+	rest := text[i+len(key):]
+	j := strings.Index(rest, "]")
+	if j < 0 {
+		return false
+	}
+	list := strings.Fields(rest[:j])
+	return len(list) == 1 && list[0] == "none"
 }
 
 // connectMessage 把一个已定好环节名的错误写成报文。

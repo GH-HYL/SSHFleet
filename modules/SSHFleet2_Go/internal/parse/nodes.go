@@ -47,9 +47,10 @@ func buildNodes(rows [][]string, cfg *settings, useKey bool) ([]contract.Node, [
 	}
 
 	var (
-		nodes  []contract.Node
-		bad    []contract.CannotStartRow
-		unused []int
+		nodes   []contract.Node
+		bad     []contract.CannotStartRow
+		unused  []int
+		onlyKey []int
 	)
 	for idx, raw := range rows {
 		row := padRow(raw)
@@ -115,6 +116,12 @@ func buildNodes(rows [][]string, cfg *settings, useKey bool) ([]contract.Node, [
 			continue
 		}
 
+		// 加了 -k 却还配着密码：这一台的密码不参与认证（ADR-0070），开工前说一声。
+		// 纸上的那一格照旧带着——改密模式要拿它当旧密码。
+		if useKey && password != "" {
+			onlyKey = append(onlyKey, lineNo)
+		}
+
 		nodes = append(nodes, contract.Node{
 			IP:          ip,
 			Port:        strconv.Itoa(port),
@@ -128,6 +135,9 @@ func buildNodes(rows [][]string, cfg *settings, useKey bool) ([]contract.Node, [
 	var notices []contract.Notice
 	if len(unused) > 0 {
 		notices = append(notices, contract.Notice{Kind: contract.NoticeUnusedKey, Rows: unused})
+	}
+	if len(onlyKey) > 0 {
+		notices = append(notices, contract.Notice{Kind: contract.NoticeUnusedPassword, Rows: onlyKey})
 	}
 	if len(bad) > 0 {
 		return nil, nil, cannotStartReason("nodelist", contract.CannotStartReason{

@@ -47,7 +47,8 @@ type NodeResult struct {
 	// Output 是这一台的原文：命令输出 / 传输明细。呈现层原样用。
 	Output string
 
-	// AuthMethod 是握手实际用上的登录方式（密码／密钥／密钥+密码）。
+	// AuthMethod 是握手实际用上的登录方式（密码／密钥）。材料分开之后一台只有一种
+	// （ADR-0070），所以它由纸上那一格就能定，不必在握手过程里打点。
 	// 只给执行期日志那一句「登录方式：」用，不参与分类。
 	AuthMethod string
 

@@ -37,6 +37,12 @@ type client struct {
 
 	// banner 认证阶段服务端下发的提示原文（SSH_MSG_USERAUTH_BANNER），重连时清空。
 	banner string
+	// lastBanner 是上一遍收到的那一段：两遍都收到同一段时只留一份。
+	lastBanner string
+
+	// interaction 是 keyboard-interactive 那次 PAM 说的话（instruction）。它是判据的第三个
+	// 来源：banner 那条路收不到 PAM 在交互里说的话（ADR-0069 决定三）。
+	interaction []string
 
 	// expiryPromptSeen 改密那一场里见过「密码必须马上改」那句入场信号。
 	// 只有见过它的会话，那句提示才是前提而不是失败原因（ADR-0005 修订段）。
@@ -46,15 +52,57 @@ type client struct {
 // connect 建立连接：拨号超时 = 纸上那个连接超时，握手宽限 +2 秒；主机密钥跳过校验。
 //
 // context 真的递到拨号上：传一个已取消的进来，建连立刻失败，不留后台 goroutine。
+//
+// 认证兜底（ADR-0069）：第一次只按 ADR-0070 的清单报。失败形态是「一个方法都没发出去」
+// 时，才拿同一份清单加上 keyboard-interactive 再连一次，且只连一次；其余形态一次都不多重试。
 func (c *client) connect(ctx context.Context) error {
 	addr := net.JoinHostPort(c.node.IP, c.node.Port)
-	c.banner = "" // 重连时清掉上一次的提示，避免叠加
+	c.banner = ""       // 重连时清掉上一次的提示，避免叠加
+	c.interaction = nil // 兜底那一次的 PAM 文本，也是从零开始记
 
-	authMethods, err := c.authMethods()
+	methods, err := c.authMethods(false)
 	if err != nil {
 		return err
 	}
+	err = c.attempt(ctx, addr, methods)
+	if err == nil {
+		return nil
+	}
+	if !c.mayFallback(err) {
+		return err
+	}
 
+	c.interaction = nil
+	fallback, ferr := c.authMethods(true)
+	if ferr != nil {
+		return err // 走不到：兜底只在手上有密码时才来
+	}
+	if rerr := c.attempt(ctx, addr, fallback); rerr != nil {
+		// 报第二遍那次的原文——那才是最后失败的形态；PAM 在这次说的话接在后面，
+		// 判定层靠它认得出「密码过期」（ADR-0069 决定三）。
+		return errors.New(appendText(rerr.Error(), c.interactionText()))
+	}
+	return nil
+}
+
+// mayFallback 这一台该不该补一次：没加 -k、手上有密码、且失败形态是「一个方法都没发出去」。
+//
+// -k 的节点不参与：兜底要补的是 password 这条方法，而 ADR-0070 已把它排除在这一台的认证之外。
+func (c *client) mayFallback(err error) bool {
+	return !c.keyOnly() && c.node.Password != "" && noneOnly(err.Error())
+}
+
+// keyOnly 这一台是「加了 -k」的那一档：解析站只在加了 -k 时才填私钥路径，
+// 所以纸上有路径就等于这次是密钥登录。认证清单、登录方式、兜底三处都按它判。
+func (c *client) keyOnly() bool { return c.node.Key != "" }
+
+// attempt 连一次：拨号、握手。失败时交回的原文由调用方决定怎么报。
+//
+// 提示不清：第一遍若收到过服务端提示，兜底那次仍留着给判据（connect 只在开头清一次）。
+func (c *client) attempt(ctx context.Context, addr string, authMethods []ssh.AuthMethod) error {
+	// 一次握手里提示可能来好几段，先攒在本地；整次收完再交给 client——两遍都收到同一段时
+	// 只留一份（noteBanner 认的是「与上一遍一模一样」）。
+	var banner string
 	sshCfg := &ssh.ClientConfig{
 		User:            c.node.User,
 		Auth:            authMethods,
@@ -62,7 +110,7 @@ func (c *client) connect(ctx context.Context) error {
 		// 接住服务端提示（ADR-0005）。回调在握手阶段被调用，即使紧接着连接被服务端断开
 		// （账号过期就是这种），提示也已经到手。
 		BannerCallback: func(text string) error {
-			c.banner += text
+			banner += text
 			return nil
 		},
 	}
@@ -76,6 +124,7 @@ func (c *client) connect(ctx context.Context) error {
 	// 握手阶段限时（拨号 + 宽限）；成功后清掉 deadline，免得影响后续会话。
 	_ = rawConn.SetDeadline(time.Now().Add(c.timeout + handshakeGrace))
 	sshConn, chans, reqs, err := ssh.NewClientConn(rawConn, addr, sshCfg)
+	c.noteBanner(banner) // 成败都要：失败路径上它也是判据的来源
 	if err != nil {
 		_ = rawConn.Close()
 		if errors.Is(err, context.DeadlineExceeded) || isTimeout(err) {
@@ -125,6 +174,17 @@ func (c *client) mergeBanner(text string) string {
 	return strings.Join(parts, "\n")
 }
 
+// noteBanner 收下一次握手收到的提示。与上一遍一字不差的丢掉一份——兜底那两遍指的是同一件事，
+// 留着两份会让报错原文里同一句话出现两次。
+func (c *client) noteBanner(text string) {
+	t := strings.TrimSpace(text)
+	if t == "" || t == c.lastBanner {
+		return
+	}
+	c.lastBanner = t
+	c.banner = appendText(c.banner, t)
+}
+
 // ignoredHint 判定层不必拿它匹配的那段提示：改密且已见过入场信号时，那句提示是改密的前提
 // 而不是失败原因（ADR-0005 修订段）。其余情形一律递空——「账号过期」那一档的关键词只有
 // 这句 PAM 提示一个来源，递空就把那一档认成原文了。
@@ -141,7 +201,7 @@ func (c *client) noteBeforeHint(text, note string) string {
 	return c.mergeBanner(appendText(text, note))
 }
 
-// authMethods 认证方法列表：密钥就只走密钥，密码就只走密码（两者都配时按老版顺序：先密钥后密码）。
+// authMethods 认证方法列表：密钥就只走密钥，密码就只走密码（ADR-0070）。
 //
 // 私钥解析失败即失败——**不回退密码**：配了密钥却在背后偷偷用密码登录，会让人以为密钥是好的，
 // 直到密码也失效那天才发现。
@@ -149,10 +209,12 @@ func (c *client) noteBeforeHint(text, note string) string {
 // 私钥文件读不到也挂 `key_parse_failed`：名字说的是「哪一步、什么现象」，私钥拿不到就是这把
 // 私钥用不成；不新造环节名，免得判据表里那张关键词认不出它、把这一类落到「未归类」。
 // （老版在清单那步就把 PEM 读出来验过，报得比这里早一环；见本单 `## Comments` 的已知差异。）
-func (c *client) authMethods() ([]ssh.AuthMethod, error) {
+//
+// withKeyboard 只服务兜底那一次：同一份清单再加上 keyboard-interactive（ADR-0069 决定一）。
+func (c *client) authMethods(withKeyboard bool) ([]ssh.AuthMethod, error) {
 	var methods []ssh.AuthMethod
 
-	if c.node.Key != "" {
+	if c.keyOnly() {
 		keyBytes, err := os.ReadFile(c.node.Key)
 		if err != nil {
 			return nil, errors.New(connectMessage(connectKeyParseFailed, err))
@@ -172,10 +234,16 @@ func (c *client) authMethods() ([]ssh.AuthMethod, error) {
 			return nil, errors.New(connectMessage(connectKeyParseFailed, err))
 		}
 		methods = append(methods, ssh.PublicKeys(signer))
+		// 加了 -k 就只有密钥：纸上的密码这一台不参与认证（ADR-0070）。那一格不清掉，
+		// 改密模式还要拿它当旧密码。
+		return methods, nil
 	}
 
 	if c.node.Password != "" {
 		methods = append(methods, ssh.Password(c.node.Password))
+		if withKeyboard {
+			methods = append(methods, c.keyboardInteractive())
+		}
 	}
 
 	if len(methods) == 0 {
@@ -185,13 +253,45 @@ func (c *client) authMethods() ([]ssh.AuthMethod, error) {
 	return methods, nil
 }
 
+// keyboardInteractive 兜底那次补上的那条方法：每一问都填同一枚密码。
+//
+// 顺带把 PAM 的 instruction 记下来——过期的账号在「认证阶段就被拒」这条路上，原因只出现在
+// 这里（banner 收不到）。两段式认证（密码 + 令牌）走不通：第二段必然被填成同一个值。
+func (c *client) keyboardInteractive() ssh.AuthMethod {
+	return ssh.KeyboardInteractive(
+		func(name, instruction string, questions []string, echos []bool) ([]string, error) {
+			if s := strings.TrimSpace(instruction); s != "" {
+				c.interaction = append(c.interaction, s)
+			}
+			answers := make([]string, len(questions))
+			for i := range answers {
+				answers[i] = c.node.Password
+			}
+			return answers, nil
+		})
+}
+
+// interactionText 把 PAM 说过的话接成一段；同一句只说一次（PAM 会把「密码没改成」重复几轮）。
+func (c *client) interactionText() string {
+	seen := make(map[string]bool, len(c.interaction))
+	var out []string
+	for _, s := range c.interaction {
+		if s == "" || seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	return strings.Join(out, "\n")
+}
+
 // authMethodDesc 握手实际会用上的登录方式（给执行期日志留痕，不参与分类）。
 //
-// 「配了密钥没有」是纸上的事实：两个都配时由库自己挑，而库挑的顺序是先密钥后密码——
-// 所以有密钥就记「密钥」。这一段只回答「怎么登的」，不回答「为什么没登上去」。
+// 材料分开之后（ADR-0070）一台只有一种：有私钥就是密钥，没有就是密码——`authMethods` 只挂
+// 那一条，所以「实际用的」与「配置里有的」是同一个值，不必在握手过程里打点。
 func (c *client) authMethodDesc() string {
 	switch {
-	case c.node.Key != "":
+	case c.keyOnly():
 		return "密钥"
 	case c.node.Password != "":
 		return "密码"

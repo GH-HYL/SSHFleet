@@ -31,15 +31,30 @@ func NoticeLine(n contract.Notice) Line {
 		return manifestheaderdropped()
 	case contract.NoticeUnusedKey:
 		return unusedkeynotice(n.Rows)
+	case contract.NoticeUnusedPassword:
+		return unusedpasswordnotice(n.Rows)
 	}
 	return Line{}
 }
 
 // UnusedKeyNotice 是「清单里配了私钥、这次没加 -k」的那句提示。
-//
-// 只说前五行、多于一行的说「共 N 行」——清单可能几百行，一句提示刷满屏没有意义。
-// 逐字照老版，不带颜色（老版这一句就是纯文本，没套 [INFO]）。
 func unusedkeynotice(rows []int) Line {
+	return rowNotice(rows, "配了私钥", "本次没加 -k，这一台会用密码登录", "本次没加 -k，这几台会用密码登录")
+}
+
+// UnusedPasswordNotice 是「清单里配了密码、这次加了 -k」的那句提示（ADR-0070）。
+//
+// 与上一条同形、同落点、同一次运行只出一行：那几台的密码不参与认证，只用密钥。
+func unusedpasswordnotice(rows []int) Line {
+	return rowNotice(rows, "配了密码", "本次加了 -k，这一台只用密钥登录", "本次加了 -k，这几台只用密钥登录")
+}
+
+// rowNotice 两条「清单某几行配了什么」共用的骨架：只说前五行、多于一行的说「共 N 行」——
+// 清单可能几百行，一句提示刷满屏没有意义。逐字照老版，不带颜色（老版这一句就是纯文本，
+// 没套 [INFO]）。
+//
+// what 是「配了私钥」／「配了密码」；one／many 是收尾那半句（单行与多行只差抬头与收尾）。
+func rowNotice(rows []int, what, one, many string) Line {
 	if len(rows) == 0 {
 		return Line{}
 	}
@@ -52,22 +67,17 @@ func unusedkeynotice(rows []int) Line {
 		parts = append(parts, strconv.Itoa(r))
 	}
 	list := strings.Join(parts, "、")
-	tail := "这几台会用密码登录"
+	tail := many
 	switch {
 	case len(rows) > shown:
-		list = fmt.Sprintf("共 %d 行配了私钥（如第 %s 行）", len(rows), list)
+		list = fmt.Sprintf("共 %d 行%s（如第 %s 行）", len(rows), what, list)
 	case len(rows) == 1:
-		list = keyRows(list)
-		tail = "这一台会用密码登录"
+		list = "第 " + list + " 行" + what
+		tail = one
 	default:
-		list = keyRows(list)
+		list = "第 " + list + " 行" + what
 	}
-	return Line{s: fmt.Sprintf("[提示] 清单%s，本次没加 -k，%s\n", list, tail)}
-}
-
-// keyRows 是「第 X 行配了私钥」那半句：单行与多行两个分支只差抬头，句子本身一处成形。
-func keyRows(list string) string {
-	return "第 " + list + " 行配了私钥"
+	return Line{s: fmt.Sprintf("[提示] 清单%s，%s\n", list, tail)}
 }
 
 // UploadSkippedLine 与 `UploadSkippedText` 同一句话，给屏幕用（交互路径上老版在

@@ -18,6 +18,7 @@ package execute
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -70,6 +71,9 @@ type fakeTarget struct {
 	dropAfter  int
 	// refuseDedupe 置真后判重那条循环退非 0（像壳不认这条）：用来验退回逐文件问那一路。
 	refuseDedupeOn bool
+
+	// conns 是来过几条 TCP 连接：兜底那次「只补一次」靠它数（认证在握手期，服务端看得见）。
+	conns int
 }
 
 // lieAboutSize 让接下来的 n 次枚举报出偏移 size 的大小。
@@ -213,6 +217,26 @@ func (f *fakeTarget) sizeLie() (int64, bool) {
 // 端口取 `127.0.0.1:0` 由系统分配，不抢固定端口，也不碰网络。
 func startFakeTarget(t *testing.T) *fakeTarget {
 	t.Helper()
+	return startFakeTargetAuth(t, authPasswordAny)
+}
+
+// targetAuth 假目标机认哪几种认证：默认收一切密码；另外三种造认证那一摊的三种形态。
+type targetAuth int
+
+const (
+	// authPasswordAny 密码随便过（默认）。服务端报的方法清单里有 password。
+	authPasswordAny targetAuth = iota
+	// authKeyboardOnly 只认 keyboard-interactive：密码关掉，模拟加固过的 sshd。
+	authKeyboardOnly
+	// authRejectAll 密码与 kbd 都拒：造「方法发出去了被拒」。
+	authRejectAll
+	// authKbdExpired 走 kbd 时先说「密码必须马上改」，然后仍拒：造过期账号那条路。
+	authKbdExpired
+)
+
+// startFakeTargetAuth 起一台指定认证形态的，测试结束自动关。
+func startFakeTargetAuth(t *testing.T, mode targetAuth) *fakeTarget {
+	t.Helper()
 
 	_, priv, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -223,9 +247,31 @@ func startFakeTarget(t *testing.T) *fakeTarget {
 		t.Fatalf("主机密钥转签名器失败：%v", err)
 	}
 
-	cfg := &ssh.ServerConfig{
+	cfg := &ssh.ServerConfig{}
+	switch mode {
+	case authKeyboardOnly:
+		cfg.KeyboardInteractiveCallback = func(ssh.ConnMetadata, ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+			return nil, nil
+		}
+	case authRejectAll:
+		cfg.PasswordCallback = func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) {
+			return nil, errors.New("密码不对")
+		}
+		cfg.KeyboardInteractiveCallback = func(ssh.ConnMetadata, ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+			return nil, errors.New("密码不对")
+		}
+	case authKbdExpired:
+		cfg.KeyboardInteractiveCallback = func(_ ssh.ConnMetadata, ch ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+			// 先问一句、再说「密码必须马上改」，然后仍拒——真机上过期账号就是这个形状。
+			if _, err := ch("", "You are required to change your password immediately (administrator enforced).",
+				[]string{"Password: "}, []bool{false}); err != nil {
+				return nil, err
+			}
+			return nil, errors.New("密码已过期")
+		}
+	default:
 		// 收一切登录：假目标机不判身份，身份那一路归真机集成用例。
-		PasswordCallback: func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) { return nil, nil },
+		cfg.PasswordCallback = func(ssh.ConnMetadata, []byte) (*ssh.Permissions, error) { return nil, nil }
 	}
 	cfg.AddHostKey(signer)
 
@@ -238,6 +284,13 @@ func startFakeTarget(t *testing.T) *fakeTarget {
 	t.Cleanup(ft.stop)
 	go ft.serve(cfg)
 	return ft
+}
+
+// connCount 到目前为止来过几条 TCP 连接——兜底「只补一次」靠它数。
+func (f *fakeTarget) connCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.conns
 }
 
 // stop 关掉监听，并放开卡住的闸门；已经在跑的连接由各自的会话收尾。
@@ -285,6 +338,9 @@ func (f *fakeTarget) serve(cfg *ssh.ServerConfig) {
 		if err != nil {
 			return
 		}
+		f.mu.Lock()
+		f.conns++
+		f.mu.Unlock()
 		go f.handleConn(nc, cfg)
 	}
 }

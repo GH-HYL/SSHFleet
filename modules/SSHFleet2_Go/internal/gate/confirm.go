@@ -17,7 +17,7 @@ import (
 	"sshfleet2/internal/message"
 )
 
-// showNotices 印解析站路上攒下的那几句提示（表头被移除、清单里配了私钥却没加 -k）。
+// showNotices 印解析站路上攒下的那几句提示（表头被移除、配了私钥却没加 -k、加了 -k 却还配着密码）。
 //
 // 位置在一至四层判完之后、第七层之前：被拒绝的那次走不到这里，屏上就不会先冒出
 // 「已移除表头」（ADR-0052 决定五）；而「这次别出屏」关的是确认段本身，不是这些事实——
@@ -63,7 +63,7 @@ func confirmFlow(p *contract.Plan) (Refusal, message.Line) {
 	}
 
 	// 五、参数屏 → 上传内容树 → 并发建议（可能重显一次屏）→ 确认问句。
-	ask.Show(message.ConfirmScreen(p, mask.InlineRecordIf(p.Resources.Manifest), maskedNewPassword(p), false))
+	ask.Show(message.ConfirmScreen(p, mask.InlineRecordIf(p.Resources.Manifest, p.Run.Encrypted), maskedNewPassword(p), false))
 	if p.Task.Upload != nil {
 		ask.Show(message.UploadTree(p))
 	}
@@ -73,7 +73,7 @@ func confirmFlow(p *contract.Plan) (Refusal, message.Line) {
 	}
 	if adopted.Text() != "" {
 		// 采纳了建议：参数屏重显一次，并发数那一行加粗并注明（ADR-0040 决定三）。
-		ask.Show(message.ConfirmScreen(p, mask.InlineRecordIf(p.Resources.Manifest), maskedNewPassword(p), true))
+		ask.Show(message.ConfirmScreen(p, mask.InlineRecordIf(p.Resources.Manifest, p.Run.Encrypted), maskedNewPassword(p), true))
 	}
 
 	switch ask.AskWith(message.Line{}, message.ExecConfirmPrompt(), true) {

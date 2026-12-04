@@ -36,8 +36,8 @@ func Run(l contract.Ledger, paths archive.Paths) (warnings []message.Line, canno
 	}
 
 	// 遮在报告站这一侧做，两处产出共用同一份已遮的值：贴出去的命令行与清单只有一个版。
-	maskedArgv := mask.CommandLine(body.Argv)
-	maskedManifest := mask.InlineRecordIf(l.Resources.Manifest)
+	maskedArgv := mask.CommandLine(body.Argv, body.Encrypted)
+	maskedManifest := mask.InlineRecordIf(l.Resources.Manifest, body.Encrypted)
 	// 新密码印之前自己遮：密文里装的是明文（遮秘密不产生字段，谁要谁现算）。
 	maskedPassword := mask.Secret(body.NewPassword)
 
@@ -60,7 +60,7 @@ func Run(l contract.Ledger, paths archive.Paths) (warnings []message.Line, canno
 			Origin: err.Error(),
 		}}
 	}
-	if err := mask.WriteManifestCopy(l.Resources.Manifest, paths.Assets); err != nil {
+	if err := mask.WriteManifestCopy(l.Resources.Manifest, paths.Assets, body.Encrypted); err != nil {
 		return warnings, &contract.CannotStart{Where: contract.WhereOutput, Reason: contract.CannotStartReason{
 			Kind:   contract.CannotStartReportManifest,
 			Origin: err.Error(),

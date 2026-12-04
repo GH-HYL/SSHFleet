@@ -23,7 +23,7 @@ func TestWriteManifestCopyMasksCredentialColumns(t *testing.T) {
 	if err := os.MkdirAll(assets, 0o755); err != nil {
 		t.Fatalf("建 assets 失败：%v", err)
 	}
-	if err := WriteManifestCopy(src, assets); err != nil {
+	if err := WriteManifestCopy(src, assets, false); err != nil {
 		t.Fatalf("写副本失败：%v", err)
 	}
 
@@ -59,7 +59,7 @@ func TestWriteManifestCopyKeepsEveryOtherByte(t *testing.T) {
 	if err := os.MkdirAll(assets, 0o755); err != nil {
 		t.Fatalf("建 assets 失败：%v", err)
 	}
-	if err := WriteManifestCopy(src, assets); err != nil {
+	if err := WriteManifestCopy(src, assets, false); err != nil {
 		t.Fatalf("写副本失败：%v", err)
 	}
 
@@ -72,6 +72,33 @@ func TestWriteManifestCopyKeepsEveryOtherByte(t *testing.T) {
 		"\n"
 	if string(data) != want {
 		t.Fatalf("副本该等于原件、只换掉凭据那两段：\n got=%q\nwant=%q", data, want)
+	}
+}
+
+// 加密开着：清单里那两列是密文文件的路径，没有明文可遮，副本与原件逐字节相同
+// （连 CRLF 与末尾换行都不动——不遮就不该顺手改别的）。
+func TestWriteManifestCopyIsVerbatimWhenEncrypted(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "nodes.csv")
+	body := "\ufeff10.0.0.1,22,root,keys/pw.txt,/k/id_rsa,pass.txt\r\n" +
+		"10.0.0.2,22,root,keys/pw2.txt,,\r\n"
+	if err := os.WriteFile(src, []byte(body), 0o644); err != nil {
+		t.Fatalf("造清单失败：%v", err)
+	}
+	assets := filepath.Join(dir, "assets")
+	if err := os.MkdirAll(assets, 0o755); err != nil {
+		t.Fatalf("建 assets 失败：%v", err)
+	}
+	if err := WriteManifestCopy(src, assets, true); err != nil {
+		t.Fatalf("写副本失败：%v", err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(assets, "nodes.csv"))
+	if err != nil {
+		t.Fatalf("副本没落下：%v", err)
+	}
+	if string(data) != body {
+		t.Fatalf("加密开着时副本该与原件逐字节相同：\n got=%q\nwant=%q", data, body)
 	}
 }
 
@@ -89,7 +116,7 @@ func TestWriteManifestCopySkipsNonFiles(t *testing.T) {
 		{"不存在", filepath.Join(dir, "nope.csv")},
 	}
 	for _, c := range cases {
-		if err := WriteManifestCopy(c.src, assets); err != nil {
+		if err := WriteManifestCopy(c.src, assets, false); err != nil {
 			t.Fatalf("%s 不该报错：%v", c.name, err)
 		}
 	}

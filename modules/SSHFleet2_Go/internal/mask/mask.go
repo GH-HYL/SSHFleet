@@ -73,32 +73,42 @@ func Scrub(text string, secrets ...string) string {
 
 // CommandLine 把整条命令行里带凭据的那几段遮掉，其余原样留着。
 //
-// 三个位置会带秘密：`--change-password` 的取值（改密模式的新密码，加密时是密文文件路径，
-// 两种都得遮）、`-f` 的内联清单（`-f 1.2.3.4,22,root,pw` 把密码写在命令行里）、以及
-// `-f=` 这种等号写法。逐段判，不按位置猜——`-c 'echo -f 1.2.3.4,...'` 里的那段是正文，
-// 不是清单。
+// 三个位置会带秘密：`--change-password` 的取值（改密模式的新密码）、`-f` 的内联清单
+// （`-f 1.2.3.4,22,root,pw` 把密码写在命令行里）、以及 `-f=` 这种等号写法。逐段判，
+// 不按位置猜——`-c 'echo -f 1.2.3.4,...'` 里的那段是正文，不是清单。
+//
+// encrypted（配置 `[credential] encrypt` 的原值）开着时，这三处装的是密文文件的路径，
+// 一个都不遮——理由与 `InlineRecord` 同一条。
 //
 // 报告与日志里贴命令行只能贴这一版（老版 common.MaskCommandLine 同口径）。
-func CommandLine(argv []string) []string {
+func CommandLine(argv []string, encrypted bool) []string {
 	out := make([]string, len(argv))
 	maskNext := false
 	for i, a := range argv {
 		switch {
 		case maskNext:
-			out[i] = Secret(a)
+			out[i] = credentialCell(a, encrypted)
 			maskNext = false
 		case a == "--change-password":
 			out[i] = a
 			maskNext = true
 		case strings.HasPrefix(a, "--change-password="):
-			out[i] = "--change-password=" + Secret(strings.TrimPrefix(a, "--change-password="))
+			out[i] = "--change-password=" + credentialCell(strings.TrimPrefix(a, "--change-password="), encrypted)
 		case looksLikeInlineList(a):
-			out[i] = InlineRecord(a)
+			out[i] = InlineRecord(a, encrypted)
 		case strings.HasPrefix(a, "-f=") && looksLikeInlineList(strings.TrimPrefix(a, "-f=")):
-			out[i] = "-f=" + InlineRecord(strings.TrimPrefix(a, "-f="))
+			out[i] = "-f=" + InlineRecord(strings.TrimPrefix(a, "-f="), encrypted)
 		default:
 			out[i] = a
 		}
 	}
 	return out
+}
+
+// credentialCell 一格凭据值：加密开着时它是密文文件的路径，原样留着。
+func credentialCell(s string, encrypted bool) string {
+	if encrypted {
+		return s
+	}
+	return Secret(s)
 }

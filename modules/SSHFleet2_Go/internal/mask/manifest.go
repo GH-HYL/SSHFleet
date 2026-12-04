@@ -21,8 +21,11 @@ import (
 // 三种情况什么都不做（照老版）：路径空着（这次用的是内联记录）、不是一个普通文件、
 // 读不出来。内联记录没有文件可备份——它已经随 `report.txt` 那一段遮过一遍了。
 //
+// encrypted（配置 `[credential] encrypt` 的原值）开着时那两列是密文文件的路径，文件里
+// 没有明文可遮，照原字节复制一份就是脱敏副本。
+//
 // 逐行处理，行序、空行、注释行、引号原样保留：用户拿副本当清单再跑一次也要能跑。
-func WriteManifestCopy(src, destDir string) error {
+func WriteManifestCopy(src, destDir string, encrypted bool) error {
 	if src == "" {
 		return nil
 	}
@@ -36,9 +39,13 @@ func WriteManifestCopy(src, destDir string) error {
 	}
 
 	var out strings.Builder
-	for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
-		out.WriteString(maskManifestLine(line))
-		out.WriteString("\n")
+	if encrypted {
+		out.Write(data)
+	} else {
+		for _, line := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
+			out.WriteString(maskManifestLine(line))
+			out.WriteString("\n")
+		}
 	}
 
 	dst := filepath.Join(destDir, filepath.Base(src))

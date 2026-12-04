@@ -35,7 +35,7 @@ func TestInlineRecordMasksCredentialColumns(t *testing.T) {
 		{"10.0.0.1,22,root,\"p,w\",/k,kp", "10.0.0.1,22,root,****,/k,****"}, // 引号里的逗号不算分列
 	}
 	for _, c := range cases {
-		if got := InlineRecordIf(c.in); got != c.want {
+		if got := InlineRecordIf(c.in, false); got != c.want {
 			t.Fatalf("InlineRecordIf(%q)\n got=%q\nwant=%q", c.in, got, c.want)
 		}
 	}
@@ -44,7 +44,7 @@ func TestInlineRecordMasksCredentialColumns(t *testing.T) {
 // 遮过之后原文不许出现在结果里——这条是这一整件事的目的。
 func TestInlineRecordHidesPassword(t *testing.T) {
 	const in = "10.0.0.1,22,root,hunter2,/k/id_rsa,secretpass"
-	got := InlineRecord(in)
+	got := InlineRecord(in, false)
 	for _, secret := range []string{"hunter2", "secretpass"} {
 		if strings.Contains(got, secret) {
 			t.Fatalf("%q 还在结果里：%s", secret, got)
@@ -91,7 +91,7 @@ func TestCommandLineMasksCredentialPositions(t *testing.T) {
 		},
 	}
 	for _, c := range cases {
-		got := CommandLine(c.argv)
+		got := CommandLine(c.argv, false)
 		if len(got) != len(c.want) {
 			t.Fatalf("%s：段数不对：%v", c.name, got)
 		}
@@ -106,7 +106,7 @@ func TestCommandLineMasksCredentialPositions(t *testing.T) {
 // 遮完不该动调用方的切片：报告与日志各拿一份，谁改都不该影响对方。
 func TestCommandLineDoesNotTouchCallerSlice(t *testing.T) {
 	argv := []string{"sshfleet2", "-f", "10.0.0.1,22,root,hunter2"}
-	_ = CommandLine(argv)
+	_ = CommandLine(argv, false)
 	if argv[2] != "10.0.0.1,22,root,hunter2" {
 		t.Fatalf("原切片被改了：%v", argv)
 	}
@@ -131,6 +131,40 @@ func TestScrubUsesSameForm(t *testing.T) {
 	}
 }
 
+// 加密开着时那几格是密文文件的路径：原样留着，一个字符都不遮（ADR-0009 更新记录）。
+//
+// 期望值是字面量：同一组输入在加密关着时必须遮，开着时不许动——两档并排放在一起，
+// 谁把开关接反了立刻红。
+func TestEncryptedKeepsPathsAndStillMasksPlaintext(t *testing.T) {
+	const inline = "10.0.0.1,22,root,/mnt/c/keys/pw.txt,/k/id_rsa,pass.txt"
+	if got := InlineRecordIf(inline, true); got != inline {
+		t.Fatalf("加密开着不该遮路径：\n got=%q\nwant=%q", got, inline)
+	}
+	// 关着时同一条记录就是明文，照遮（前二后二）。
+	if got := InlineRecordIf(inline, false); !strings.Contains(got, "/m****xt") {
+		t.Fatalf("加密关着该照遮：%q", got)
+	}
+
+	const argv = "sshfleet2,--change-password,/mnt/c/keys/new.txt,-f,10.0.0.1,22,root,/mnt/c/keys/pw.txt"
+	in := strings.Split(argv, ",")
+	if got := CommandLine(in, true); strings.Join(got, ",") != argv {
+		t.Fatalf("加密开着不该遮路径：%v", got)
+	}
+	if got := CommandLine(in, false); strings.Join(got, ",") == argv {
+		t.Fatalf("加密关着必须遮，实际原样：%v", got)
+	}
+}
+
+// 空格保持空：加密开着时没写的那格不该凭空多出四个星号（两种开关都一样）。
+func TestEmptyCredentialCellStaysEmpty(t *testing.T) {
+	for _, encrypted := range []bool{false, true} {
+		const in = "10.0.0.1,22,root,,/k/id_rsa,"
+		if got := InlineRecordIf(in, encrypted); got != in {
+			t.Fatalf("encrypted=%v：空段被动过了 %q", encrypted, got)
+		}
+	}
+}
+
 // 引号不成对的值不遮、原样返回：读不出就不是内联清单。
 //
 // 这四条与 `criterion.ReadCSVRows` 那条用例是同一组输入——取值侧读不出、遮罩侧也不认，
@@ -142,7 +176,7 @@ func TestInlineRecordIfLeavesMalformedAlone(t *testing.T) {
 		`10.0.0.1,22,root,pw"`,
 		`10.0.0.1,22,ro"ot,pw`,
 	} {
-		if got := InlineRecordIf(raw); got != raw {
+		if got := InlineRecordIf(raw, false); got != raw {
 			t.Errorf("畸形值不该被遮：%q → %q", raw, got)
 		}
 	}

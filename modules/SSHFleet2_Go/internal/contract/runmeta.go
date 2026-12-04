@@ -81,6 +81,12 @@ type RunMetaBody struct {
 	// 备份原料时报告站要它（代填文件的原件要进 `assets/`），而「是不是一个存在的普通文件」
 	// 由报告站备份时现判——与清单那份同一处判据（空值、目录、找不到，一律跳过）。
 	AnswerRaw string `json:"answer_raw,omitempty"`
+
+	// Encrypted 是配置 `[credential] encrypt` 的原值：报告站印命令行与清单之前要按它判
+	// 「凭据那几格是密文文件的路径还是明文」——开着时不遮（ADR-0009 更新记录）。
+	//
+	// 与上面几格同一条理由：报告站手上没有配置，这一格只有解析站取得到。
+	Encrypted bool `json:"encrypted,omitempty"`
 }
 
 // 封法常量：两处（封与解）共用，改格式只改这里一处。

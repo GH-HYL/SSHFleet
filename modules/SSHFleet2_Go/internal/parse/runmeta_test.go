@@ -14,6 +14,13 @@ import (
 // 期望值不是被测代码现算的：这串是格式定稿后录下来的固定样本。
 const runMetaVector = "ARMJAw/HpBLHcCrKV+2Ort1bx2JVFzHoxzPxvcAsHDbuZWaYygYM7daO1PKY7qCpyIT5bzmGnwt8Woj7tb1dA5PiQBnDbZtYcnR0kCJk8PX+26NanE6Kczq0MhAXBntIdg16zo4PqUV0LYkDKGGF+fLyrkJJqrp1EMPCHJnBhLn1DZ0g3tMeT/w0VX1F94HhOAqujA/lIczVMbQYhVaxlXrB1RKxSGvjDy37h1+jaRqEsc7foSuIaimHV3chsbydVbgmmxAGa5fmM5BzxTk7nOad+w6WYh8Oi5tCz9TmV+mEKYQpZugx2LrtyDIvSEcLT8XaEzcPg9mzEGcXd/jhS8gg8HNqMYlN4x1bVw8unCxQPXC5RKMyXco42f2pszA="
 
+// runMetaEncryptedVector 同一份内容、`[credential] encrypt` 开着的那一版。
+//
+// 加密开关（`Encrypted`）是报告站判「遮不遮」的唯一依据：开着时凭据那几格是密文文件路径，
+// 不遮（ADR-0009 更新记录）。它若封不进去或解不出来，报告站会把路径遮成 `/m****xt`——
+// 所以这一串也录一份，两侧各比一条。
+const runMetaEncryptedVector = "ATxnLo0Vf9ieLGvTrUxXSyrKB8trjLOYwX+WJHbVB+2HZ57Spu8s+i//EREZv8coNaH8mu7y81swvBkUeuLLguLcqIynJqbWJ80crZTwemH6rHER3wUbQ61qG4Z/PQpk8fTcgNGoQYHW43srNlAAFkP9ekgk4IBW30Dv0UJGAqnDYt/n3kXUfxHEcUilqmTUfPIAQO6ptU4qvab3WqrWxcP4l9JHJ3HS1w8MdEd9mje0dKi7idP9Rw2YQWHRZ0JDS8njfa1fpJLLYPRsnL6Xpw08KPB1J9Q16FrGgYh4eERZmeK/tWn0e81SKYzVPkosugSZ2jPSO/zA3RRNfrvPjT91tuD+fNidbZa0s+dsBMjId2W8gCs1uZBHrIo5PFqWKcr8d/P/ey4q6eJMATPPKA=="
+
 // runMetaSample 是两处固定样本共用的那份内容：命令行、模式、原值、执行参数，
 // 加两样呈现口径（提示开关、判据文件的展示路径）。
 func runMetaSample() contract.RunMetaBody {
@@ -41,6 +48,19 @@ func TestSealRunMetaMatchesRecordedVector(t *testing.T) {
 	}
 	if got := base64.StdEncoding.EncodeToString(sealed); got != runMetaVector {
 		t.Fatalf("封出来的字节与录下的样本对不上\n got=%s\nwant=%s", got, runMetaVector)
+	}
+}
+
+// 加密开关开着的那一版也要对得上录下的样本：报告站按这一格判「遮不遮」。
+func TestSealRunMetaEncryptedVectorMatches(t *testing.T) {
+	sample := runMetaSample()
+	sample.Encrypted = true
+	sealed, reason, bad := sealRunMeta(sample)
+	if bad {
+		t.Fatalf("封不起来：%v", reason)
+	}
+	if got := base64.StdEncoding.EncodeToString(sealed); got != runMetaEncryptedVector {
+		t.Fatalf("加密开着时封出来的字节与录下的样本对不上\n got=%s", got)
 	}
 }
 

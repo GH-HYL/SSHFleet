@@ -36,6 +36,27 @@ func TestOpenRunMetaFromRecordedVector(t *testing.T) {
 	}
 }
 
+// 加密开关开着的那一版：报告站靠这一格判「遮不遮」（开着时凭据格是密文文件路径）。
+// 这一串由 internal/parse 的 `TestSealRunMetaEncryptedVectorMatches` 封出来。
+const runMetaEncryptedVector = "ATxnLo0Vf9ieLGvTrUxXSyrKB8trjLOYwX+WJHbVB+2HZ57Spu8s+i//EREZv8coNaH8mu7y81swvBkUeuLLguLcqIynJqbWJ80crZTwemH6rHER3wUbQ61qG4Z/PQpk8fTcgNGoQYHW43srNlAAFkP9ekgk4IBW30Dv0UJGAqnDYt/n3kXUfxHEcUilqmTUfPIAQO6ptU4qvab3WqrWxcP4l9JHJ3HS1w8MdEd9mje0dKi7idP9Rw2YQWHRZ0JDS8njfa1fpJLLYPRsnL6Xpw08KPB1J9Q16FrGgYh4eERZmeK/tWn0e81SKYzVPkosugSZ2jPSO/zA3RRNfrvPjT91tuD+fNidbZa0s+dsBMjId2W8gCs1uZBHrIo5PFqWKcr8d/P/ey4q6eJMATPPKA=="
+
+func TestOpenRunMetaCarriesEncryptedFlag(t *testing.T) {
+	sealed, err := base64.StdEncoding.DecodeString(runMetaEncryptedVector)
+	if err != nil {
+		t.Fatalf("样本本身解不开：%v", err)
+	}
+	got, reason, bad := openRunMeta(contract.RunMeta(sealed))
+	if bad {
+		t.Fatalf("开不开：%s", reason.Kind)
+	}
+	if !got.Encrypted {
+		t.Fatal("加密开关没跟着过来：报告站会把密文文件路径也遮掉")
+	}
+	if len(got.Argv) == 0 || got.Argv[0] != "sshfleet2" {
+		t.Fatalf("同一份样本的其余内容也该照旧：%+v", got)
+	}
+}
+
 func TestOpenRunMetaRejectsShort(t *testing.T) {
 	_, reason, bad := openRunMeta(contract.RunMeta{1, 2, 3})
 	if !bad {

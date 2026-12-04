@@ -197,6 +197,45 @@ func TestBuildNodesWarnsUnusedKey(t *testing.T) {
 	}
 }
 
+// 加了 -k 却还配着密码：不报错，但留一句提示，说清这几台只用密钥登录（ADR-0070 决定三）。
+//
+// 纸上的密码**照旧带着**——改密模式要拿它当旧密码；「不参与认证」是执行站那一步的事。
+func TestBuildNodesWarnsPasswordWithKey(t *testing.T) {
+	cfg := &settings{account: account{Port: 22, User: "root"}}
+
+	nodes, notices, fail := buildNodes([][]string{
+		{"10.0.0.1", "22", "root", "pw", "/k/id_rsa"},
+		{"10.0.0.2", "22", "root", "", "/k/id_rsa"},
+	}, cfg, true)
+	if fail != nil {
+		t.Fatalf("不该起不来：%s", message.CannotStartBody(*fail).Text())
+	}
+	if len(notices) != 1 || notices[0].Kind != contract.NoticeUnusedPassword {
+		t.Fatalf("没提醒「配了密码、加 -k 时不用它」：%v", notices)
+	}
+	if len(notices[0].Rows) != 1 || notices[0].Rows[0] != 1 {
+		t.Fatalf("行号要给对（只报写了密码的那一行）：%v", notices[0].Rows)
+	}
+	if nodes[0].Password != "pw" {
+		t.Fatalf("纸上的密码不该被抹掉：%q", nodes[0].Password)
+	}
+}
+
+// 没加 -k 时不提这一条：密码就是这次的认证材料，没什么可提醒的。
+func TestBuildNodesNoPasswordNoticeWithoutKey(t *testing.T) {
+	cfg := &settings{account: account{Port: 22, User: "root", Password: "pw"}}
+
+	_, notices, fail := buildNodes([][]string{{"10.0.0.1", "22", "root", "", ""}}, cfg, false)
+	if fail != nil {
+		t.Fatalf("不该起不来：%s", message.CannotStartBody(*fail).Text())
+	}
+	for _, n := range notices {
+		if n.Kind == contract.NoticeUnusedPassword {
+			t.Fatalf("没加 -k 不该出这一条：%v", notices)
+		}
+	}
+}
+
 // 整条解析路径：读配置、读判据表、读清单，最后纸上「对谁做」那一格有值、
 // 提示挂在纸上（由塔尖打）、运行上下文封好了。01 号单留下的那条路径级断点在这里合上。
 func TestRunFillsNodesAndNotices(t *testing.T) {

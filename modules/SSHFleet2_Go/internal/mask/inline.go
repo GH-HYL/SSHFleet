@@ -18,7 +18,14 @@ import (
 // InlineRecord 遮一条内联节点记录的凭据段（第 4 段密码、第 6 段口令）。
 //
 // 遮出来与 `Secret` 同一个样子：整个工程只有一种遮法（建站 07 规格第六节）。
-func InlineRecord(s string) string {
+//
+// encrypted 是配置 `[credential] encrypt` 的原值：开着时那两段装的是**密文文件的路径**，
+// 不是密码——路径不是秘密，遮掉它反而让屏与报告里认不出用的是哪份凭据文件（ADR-0009
+// 的更新记录）。关着时那两段就是明文，照遮。
+func InlineRecord(s string, encrypted bool) string {
+	if encrypted {
+		return s
+	}
 	fields, ok := singleRecord(s)
 	if !ok {
 		return s
@@ -32,9 +39,9 @@ func InlineRecord(s string) string {
 }
 
 // InlineRecordIf 是内联清单就遮，否则原样返回（调用方不必自己判形状）。
-func InlineRecordIf(s string) string {
+func InlineRecordIf(s string, encrypted bool) string {
 	if looksLikeInlineList(s) {
-		return InlineRecord(s)
+		return InlineRecord(s, encrypted)
 	}
 	return s
 }

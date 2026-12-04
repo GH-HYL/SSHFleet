@@ -15,6 +15,11 @@ const (
 
 	// NoticeUnusedKey 「清单某几行配了私钥，本次没加 -k」——带行号。
 	NoticeUnusedKey NoticeKind = "unused_key"
+
+	// NoticeUnusedPassword 「清单某几行配了密码，本次加了 -k」——带行号。
+	//
+	// 那几台的密码不参与认证（ADR-0070）：加 -k 就是只用密钥。
+	NoticeUnusedPassword NoticeKind = "unused_password"
 )
 
 // Notice 一条提示。哪个 Kind 要用哪几格，写在 Kind 的注释里；用不上的格留零值。
@@ -22,6 +27,6 @@ type Notice struct {
 	Kind NoticeKind
 
 	// Rows 是清单里的行号（从 1 数，与使用者打开文件看到的行号一致）。
-	// 只有 NoticeUnusedKey 用。
+	// NoticeUnusedKey 与 NoticeUnusedPassword 用它。
 	Rows []int
 }

@@ -69,6 +69,9 @@ func runMetaBodyOf(p *contract.Plan, argv []string, cfg *settings) contract.RunM
 		ShowCategoryTips:  cfg.enable.ShowCategoryTips,
 		ErrorKeywordsPath: displayPath(errorKeywordsPath),
 
+		// 加密开关：报告站印命令行与清单时要按它判「遮不遮」（开着时那几格是密文文件路径）。
+		Encrypted: p.Run.Encrypted,
+
 		// 两张表格的开关：报告站要，执行站不要，所以只封进这一段（建站 07 的 01 号单）。
 		OutputToXlsx:  cfg.enable.OutputToXlsx,
 		ResultsToXlsx: cfg.enable.ResultsToXlsx,
