@@ -51,11 +51,27 @@ func main() {
 	// 登记一直活到进程结束，中途不撤；执行段的信号由同一条通道进来，只取消。
 	intr := interrupt.Begin(func() { finish(exitcode.Interrupted) })
 
-	// 步骤 2：建工具日志。建不起来就是「起不来」，此时连日志都没有，那屏不带日志行。
+	// 步骤 3 起：解析站给结局，闸门判放不放行。它排在建日志之前——只有它走到配置那一环，
+	// 才知道这一趟是不是站在运行根里。
+	//
+	// 解析站另交一条**延后的**「起不来」（材料读不到、判据表不齐）：那件事要等闸门判完前面
+	// 几层才报得出口，所以它不进纸、也不在这一站用，先接着（ADR-0052 决定五）。
+	say, plan, krun, fail, later := parse.Run(os.Args, appVersion)
+
+	// 步骤 2：建工具日志，但只在「这一趟站在运行根里」时建。判据是那份配置读没读到手：历史根
+	// 与配置同一个基准，都是工作目录，敲错的目录不该因为跑了一次就长出一个 `history`。
+	// 不建时日志句柄留 nil——本包每个方法对 nil 都是空动作，下面几十处调用一行不用改；
+	// `toolPath` 同时置空，那一屏才不会再报一个不存在的日志。
+	// 建不起来仍是「起不来」，此时连日志都没有，那屏不带日志行。
 	// 两格落点由归档包发（本包不拼路径），本包只把这两格递给日志包。
 	toolDir, toolFile := archive.ToolLog(contract.HistoryDir)
 	toolPath := archive.ToolLogPath(contract.HistoryDir)
-	lg, err := log.Init(toolDir, toolFile)
+	var err error
+	if fail != nil && !fail.ConfigRead {
+		toolPath = ""
+	} else {
+		lg, err = log.Init(toolDir, toolFile)
+	}
 
 	// fatal 是「起不来」的唯一收尾：落日志、打那一屏、按种类退。
 	// 那一屏向 message 要——纸上只装事实（哪一环、哪句话、带不带日志行），成品的话只在
@@ -72,11 +88,6 @@ func main() {
 	}
 	lg.Startup(toolDir, toolFile)
 
-	// 步骤 3 起：解析站给结局，闸门判放不放行。
-	//
-	// 解析站另交一条**延后的**「起不来」（材料读不到、判据表不齐）：那件事要等闸门判完前面
-	// 几层才报得出口，所以它不进纸、也不在这一站用，先接着（ADR-0052 决定五）。
-	say, plan, krun, fail, later := parse.Run(os.Args, appVersion)
 	switch {
 	case fail != nil:
 		logPath := toolPath

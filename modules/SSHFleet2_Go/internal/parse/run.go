@@ -26,11 +26,15 @@ func Run(argv []string, version string) (message.Line, *contract.Plan, *contract
 	cfg, err := load()
 	if err != nil {
 		// 配置这一步失败时日志还没建起来（老版步骤 1 在步骤 2 之前），所以那一屏不带「日志：」行。
-		return message.Line{}, nil, nil, cannotStartReasonBeforeLog("config", contract.CannotStartReason{
+		// 但「读不到」分两种：文件在、内容不合规——这一趟确实站在运行根里，日志该留；文件都不在
+		// ——那是敲错的一个目录，塔尖按这一格决定连 `history` 都不建。
+		bad := cannotStartReasonBeforeLog("config", contract.CannotStartReason{
 			Kind:   contract.CannotStartConfigLoad,
 			Place:  shownConfigPath,
 			Origin: err.Error(),
-		}), nil
+		})
+		bad.ConfigRead = configPresent()
+		return message.Line{}, nil, nil, bad, nil
 	}
 
 	name := "sshfleet2"
@@ -58,7 +62,10 @@ func Run(argv []string, version string) (message.Line, *contract.Plan, *contract
 	// 按「起不来」报——不静默降级成明文，那等于把这一格的意义抹掉。
 	sealed, reason, bad := sealRunMeta(runMetaBodyOf(plan, argv, cfg))
 	if bad {
-		return message.Line{}, nil, nil, cannotStartReasonBeforeLog("cli", reason), nil
+		// 走到这儿配置已经读到手：运行根成立，日志该留。
+		sealedBad := cannotStartReasonBeforeLog("cli", reason)
+		sealedBad.ConfigRead = true
+		return message.Line{}, nil, nil, sealedBad, nil
 	}
 	plan.RunMeta = sealed
 	return message.Line{}, plan, nil, nil, ending

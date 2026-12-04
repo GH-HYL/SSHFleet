@@ -18,6 +18,11 @@ type CannotStart struct {
 	// 装不了——否则谁都能自己拼一句塞给屏幕（ADR-0032 第四条）。
 	NoLog bool
 
+	// ConfigRead 为真表示这一屏之前，工作目录里那份配置**读到了手**（内容可能不合规）。
+	// 塔尖照它决定这一趟要不要建工具日志：读到了就是站在运行根里，该留；读不到就是敲错的
+	// 一个目录，一个字节都不留——历史根跟配置同一个基准，都是工作目录。
+	ConfigRead bool
+
 	// Reason 是这一屏的原因：类别加参数，句子由 `message` 按类别成形（ADR-0044）。
 	Reason CannotStartReason
 }

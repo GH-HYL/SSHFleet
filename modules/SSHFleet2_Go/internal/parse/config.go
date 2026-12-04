@@ -140,6 +140,16 @@ var required = [][2]string{
 	{"interpreter", "command"},
 }
 
+// configPresent 报工作目录下有没有那份配置：在，才说明这里就是运行根。
+//
+// 它只说一件事，不说「读不读得懂」——读不懂也是站在运行根里，那份日志该留。塔尖据此决定
+// 工具日志建不建：历史根落在工作目录，判据只能是这个。塔尖不读文件系统（ADR-0032 第五条），
+// 所以这一格由本包出，与 `load` 读的是同一个常量。
+func configPresent() bool {
+	_, err := os.Stat(configPath)
+	return err == nil
+}
+
 // Load 读配置并校验。返回的错误已经是给使用者看的那一段话（三行套由 message 拼好，这里只给内容）。
 func load() (*settings, error) {
 	data, err := os.ReadFile(configPath)
