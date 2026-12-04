@@ -53,7 +53,7 @@ func unusedpasswordnotice(rows []int) Line {
 // 清单可能几百行，一句提示刷满屏没有意义。逐字照老版，不带颜色（老版这一句就是纯文本，
 // 没套 [INFO]）。
 //
-// what 是「配了私钥」／「配了密码」；one／many 是收尾那半句（单行与多行只差抬头与收尾）。
+// what 是「配了私钥」／「配了密码」；one／many 是收尾那半句：单行与多行只差收尾，抬头共用一处。
 func rowNotice(rows []int, what, one, many string) Line {
 	if len(rows) == 0 {
 		return Line{}
@@ -68,14 +68,13 @@ func rowNotice(rows []int, what, one, many string) Line {
 	}
 	list := strings.Join(parts, "、")
 	tail := many
-	switch {
-	case len(rows) > shown:
+	if len(rows) > shown {
 		list = fmt.Sprintf("共 %d 行%s（如第 %s 行）", len(rows), what, list)
-	case len(rows) == 1:
+	} else {
 		list = "第 " + list + " 行" + what
+	}
+	if len(rows) == 1 {
 		tail = one
-	default:
-		list = "第 " + list + " 行" + what
 	}
 	return Line{s: fmt.Sprintf("[提示] 清单%s，%s\n", list, tail)}
 }
