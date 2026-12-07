@@ -107,30 +107,36 @@ func kbdNoBackend(text string) bool {
 	return strings.Contains(text, "unexpected message type 51")
 }
 
-// noMethodFact 是「一个方法都没被接受」那格写在库原文前面的一句工具自己的话。
+// noMethodMessage 是「一个方法都没被接受」那一格的正文：工具自己那句在前，库原文接在后面。
 //
-// 库那句只说「没有可报的」，不说我们报过什么；照着它去查密码，查不出东西。这句补两件：
-// 本次报了哪几种、目标机一种都不接受，以及往哪走。库原文照旧接在后面，一个字不改
-// （ADR-0021 决定第 8 条、ADR-0069 决定四）。
+// 库原文一个字不改（ADR-0021 决定第 8 条、ADR-0069 决定四）；那句与原文之间的「；原文：」
+// 也只在这里拼一次——分几处拼，改一处就跟别的支走形了。
+func noMethodMessage(reported []string, noBackend bool, raw string) string {
+	return noMethodFact(reported, noBackend) + "；原文：\n" + raw
+}
+
+// noMethodFact 是那句工具自己的话：本次报了哪几种、目标机一种都不接受、往哪走。
+//
+// 库那句只说「没有可报的」，不说我们报过什么；照着它去查密码，查不出东西。
 //
 // noBackend 是「对方没有后端」那一支：它确实收了键盘交互，只是拿不出后端，说法与
 // 「一种都不接受」不同——这一支要指向 `UsePAM`，别指去查密码。
 func noMethodFact(reported []string, noBackend bool) string {
 	if len(reported) == 0 {
-		return "本次没有可报的认证方式，目标机一种都不接受；请先在清单或配置里给出密码或私钥；原文："
+		return "本次没有可报的认证方式，目标机一种都不接受；请先在清单或配置里给出密码或私钥"
 	}
 	head := "本次报了" + strings.Join(reported, "与")
 	if noBackend {
-		return head + "，目标机收了键盘交互却没有后端（多为目标机关着 UsePAM）；改用密钥请在第 5 列写私钥路径并加 -k，或把目标机的 UsePAM 打开；原文："
+		return head + "，目标机收了键盘交互却没有后端（多为目标机关着 UsePAM）；改用密钥请在第 5 列写私钥路径并加 -k，或把目标机的 UsePAM 打开"
 	}
 	advice := "改用密钥请在第 5 列写私钥路径并加 -k，或确认目标机开着密码认证或键盘交互登录"
 	for _, name := range reported {
-		if name == "密钥" {
+		if name == authNameKey {
 			advice = "请确认目标机允许这把公钥登录"
 			break
 		}
 	}
-	return head + "，目标机一种都不接受；" + advice + "；原文："
+	return head + "，目标机一种都不接受；" + advice
 }
 
 // connectMessage 把一个已定好环节名的错误写成报文。

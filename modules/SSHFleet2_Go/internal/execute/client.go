@@ -139,7 +139,7 @@ func (c *client) attempt(ctx context.Context, addr string, authMethods []ssh.Aut
 		stage := connectStageOfHandshakeError(err)
 		if stage == connectNoMethod {
 			// 这一格除了库原文，还要有工具自己的事实：报了哪几种、一条都没被接受。
-			err = errors.New(appendText(noMethodFact(c.reported, kbdNoBackend(err.Error())), err.Error()))
+			err = errors.New(noMethodMessage(c.reported, kbdNoBackend(err.Error()), err.Error()))
 		}
 		return errors.New(connectMessage(stage, err))
 	}
@@ -211,6 +211,17 @@ func (c *client) noteBeforeHint(text, note string) string {
 	return c.mergeBanner(appendText(text, note))
 }
 
+// 认证方式的名字：给人看的叫法只在这里拼。
+//
+// 报文那句「本次报了…」与执行期日志的「登录方式」都读它——两处各写一份，改名那天只会改到一处，
+// 另一处静默留着旧名。
+const (
+	authNameKey      = "密钥"
+	authNamePassword = "密码"
+	authNameKeyboard = "键盘交互"
+	authNameNone     = "未配置"
+)
+
 // authMethods 认证方法列表：密钥就只走密钥，密码就只走密码（ADR-0070）。
 //
 // 私钥解析失败即失败——**不回退密码**：配了密钥却在背后偷偷用密码登录，会让人以为密钥是好的，
@@ -244,7 +255,7 @@ func (c *client) authMethods(withKeyboard bool) ([]ssh.AuthMethod, error) {
 			return nil, errors.New(connectMessage(connectKeyParseFailed, err))
 		}
 		methods = append(methods, ssh.PublicKeys(signer))
-		c.reported = []string{"密钥"}
+		c.reported = []string{authNameKey}
 		// 加了 -k 就只有密钥：纸上的密码这一台不参与认证（ADR-0070）。那一格不清掉，
 		// 改密模式还要拿它当旧密码。
 		return methods, nil
@@ -252,10 +263,10 @@ func (c *client) authMethods(withKeyboard bool) ([]ssh.AuthMethod, error) {
 
 	if c.node.Password != "" {
 		methods = append(methods, ssh.Password(c.node.Password))
-		c.reported = []string{"密码"}
+		c.reported = []string{authNamePassword}
 		if withKeyboard {
 			methods = append(methods, c.keyboardInteractive())
-			c.reported = append(c.reported, "键盘交互")
+			c.reported = append(c.reported, authNameKeyboard)
 		}
 	}
 
@@ -320,11 +331,11 @@ func (c *client) interactionText() string {
 func (c *client) authMethodDesc() string {
 	switch {
 	case c.keyOnly():
-		return "密钥"
+		return authNameKey
 	case c.node.Password != "":
-		return "密码"
+		return authNamePassword
 	}
-	return "未配置"
+	return authNameNone
 }
 
 // isTimeout 判一个错误是不是「到点了」。
