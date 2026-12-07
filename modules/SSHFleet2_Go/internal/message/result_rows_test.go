@@ -21,7 +21,7 @@ func TestResultRowsConnectFailure(t *testing.T) {
 	want := []ResultRow{
 		{Event: "连接: 失败 - 0.000s"},
 		{Event: "执行: 失败 - 0.000s"},
-		{Event: RowEventError, Detail: "sshfleet.connect.refused: dial tcp: connection refused"},
+		{Event: RowEventError, Detail: "dial tcp: connection refused"},
 		{Event: "分类: 连接被拒"},
 		{Separator: true},
 	}

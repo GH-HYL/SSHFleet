@@ -10,6 +10,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/pem"
+	"errors"
 	"net"
 	"os"
 	"path/filepath"
@@ -128,6 +129,31 @@ func TestWrongPasswordDoesNotRetry(t *testing.T) {
 	}
 }
 
+// 目标机一种都不接受（密码认证与键盘交互都关着的机器）：报文要说清本次报了哪几种。
+//
+// 只甩库原文时，那句 `attempted methods [none]` 读起来像「工具一个方法都没发」——
+// 实际它发了两遍。使用者照着查密码，查不出东西。
+func TestNoMethodSaysWhatWeReported(t *testing.T) {
+	ft := startFakeTargetAuth(t, authPublicKeyOnly)
+	it := onlyRun(t, authPlan(t, ft, contract.Node{Password: "secret"}))
+
+	if it.Connected {
+		t.Fatalf("目标机一种都不认，却记成连上了：%q", it.ErrorText)
+	}
+	if got := ft.connCount(); got != 2 {
+		t.Fatalf("该补一次（共 2 条连接），实际 %d 条", got)
+	}
+	if !strings.Contains(it.ErrorText, "本次报了密码与键盘交互") {
+		t.Fatalf("报文该说清报了哪几种，实际 %q", it.ErrorText)
+	}
+	if !strings.Contains(it.ErrorText, "attempted methods [none]") {
+		t.Fatalf("库原文该原样留着，实际 %q", it.ErrorText)
+	}
+	if it.Category != "身份验证失败" {
+		t.Fatalf("分类该是身份验证失败，实际 %q", it.Category)
+	}
+}
+
 // 兜底那次 PAM 说的话要参与判据：过期账号在 kbd 里说「密码必须马上改」，分类不能掉。
 func TestFallbackKeepsExpiredCategory(t *testing.T) {
 	ft := startFakeTargetAuth(t, authKbdExpired)
@@ -144,6 +170,19 @@ func TestFallbackKeepsExpiredCategory(t *testing.T) {
 	}
 	if got := ft.connCount(); got != 2 {
 		t.Fatalf("该正好补一次，实际来了 %d 条连接", got)
+	}
+}
+
+// 目标机收了 keyboard-interactive 却没后端（sshd 的 `UsePAM no`）：库只给一句协议号，
+// 归到「一个方法都没被接受」那一档——别让它落成「握手失败」，把人指去查链路。
+func TestKbdNoBackendBecomesNoMethod(t *testing.T) {
+	raw := "ssh: handshake failed: ssh: unexpected message type 51 (expected 60)"
+	if got := connectStageOfHandshakeError(errors.New(raw)); got != connectNoMethod {
+		t.Fatalf("该归到 no_method，实际 %q", got)
+	}
+	fact := noMethodFact([]string{"密码", "键盘交互"}, true)
+	if !strings.Contains(fact, "没有后端") {
+		t.Fatalf("报文该点明没有后端，实际 %q", fact)
 	}
 }
 

@@ -107,7 +107,7 @@ func TestRunWritesBothTables(t *testing.T) {
 	if rows[1][13] != "" {
 		t.Fatalf("成功那台的报错原文该空着：%v", rows[1])
 	}
-	if rows[2][13] != "sshfleet.connect.refused: dial tcp: connection refused" {
+	if rows[2][13] != "dial tcp: connection refused" {
 		t.Fatalf("失败那台的报错原文不对：%v", rows[2])
 	}
 	// 端口那一格是数字：老版那张表里它就是个数，写成文本会被 Excel 按字符串排

@@ -232,6 +232,9 @@ const (
 	authRejectAll
 	// authKbdExpired 走 kbd 时先说「密码必须马上改」，然后仍拒：造过期账号那条路。
 	authKbdExpired
+	// authPublicKeyOnly 只认公钥：本工具报的 password 与 keyboard-interactive 一条都不认，
+	// 造「目标机一种都不接受」那一形态（目标机关掉密码认证、也没开键盘交互）。
+	authPublicKeyOnly
 )
 
 // startFakeTargetAuth 起一台指定认证形态的，测试结束自动关。
@@ -260,11 +263,16 @@ func startFakeTargetAuth(t *testing.T, mode targetAuth) *fakeTarget {
 		cfg.KeyboardInteractiveCallback = func(ssh.ConnMetadata, ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
 			return nil, errors.New("密码不对")
 		}
+	case authPublicKeyOnly:
+		cfg.PublicKeyCallback = func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) {
+			return nil, errors.New("不认这把公钥")
+		}
 	case authKbdExpired:
 		cfg.KeyboardInteractiveCallback = func(_ ssh.ConnMetadata, ch ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
-			// 先问一句、再说「密码必须马上改」，然后仍拒——真机上过期账号就是这个形状。
-			if _, err := ch("", "You are required to change your password immediately (administrator enforced).",
-				[]string{"Password: "}, []bool{false}); err != nil {
+			// 真 sshd 的形状：那句话在**第一问**里，instruction 是空串（OpenSSH 8.9 系）。
+			if _, err := ch("", "",
+				[]string{"You are required to change your password immediately (administrator enforced).\nChanging password for sqexp.\nCurrent password: "},
+				[]bool{false}); err != nil {
 				return nil, err
 			}
 			return nil, errors.New("密码已过期")

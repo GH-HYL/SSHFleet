@@ -57,6 +57,8 @@ func TestLogNodeConnectFailure(t *testing.T) {
 		ErrorText: "sshfleet.connect.refused: dial tcp 10.0.0.2:22: connect: connection refused",
 	}
 	got := captureNodeLog(t, res, contract.ModeCommand)
+	// 封皮「sshfleet.环境.环节: 」只在这一份日志里留：屏与交接件按 `message.WithoutEnvelope`
+	// 去掉了它，使用者看的是原文；判据也照旧对着带封皮的那份认环节名。
 	for _, want := range []string{
 		"  -  [ERROR  ]  -  【10.0.0.2】连接失败，用户 sshfleet：sshfleet.connect.refused: dial tcp 10.0.0.2:22: connect: connection refused",
 		"  -  [INFO   ]  -  【10.0.0.2】分类: 连接失败",

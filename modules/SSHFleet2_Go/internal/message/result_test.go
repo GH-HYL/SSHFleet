@@ -51,7 +51,7 @@ func TestResultLineFailure(t *testing.T) {
 
 	want := "【10.0.0.1】 连接: 成功 - 0.123s\n" +
 		"【10.0.0.1】 执行: 失败 - 0.456s\n" +
-		"【10.0.0.1】 错误详情: sshfleet.run.rejected: rejected by remote\n" +
+		"【10.0.0.1】 错误详情: rejected by remote\n" +
 		"【10.0.0.1】 分类: 执行失败(退出码3)\n" +
 		"boom\n" +
 		"==================================================\n"
@@ -71,7 +71,7 @@ func TestResultLineConnectFailure(t *testing.T) {
 	}
 
 	want := "【10.0.0.2】 连接: 失败 - 0.011s\n" +
-		"【10.0.0.2】 错误: sshfleet.connect.refused: dial tcp 10.0.0.2:22: connect: connection refused\n" +
+		"【10.0.0.2】 错误: dial tcp 10.0.0.2:22: connect: connection refused\n" +
 		"【10.0.0.2】 分类: 连接失败\n" +
 		"==================================================\n"
 

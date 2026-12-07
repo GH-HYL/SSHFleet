@@ -251,7 +251,7 @@ func writeResultsXlsx(path string, l contract.Ledger, mode contract.Mode) error 
 		}
 		errColumn := ""
 		if !message.IsSuccess(item, mode) {
-			errColumn = item.ErrorText
+			errColumn = message.WithoutEnvelope(item.ErrorText)
 		}
 		values := []any{
 			// 序号从 0 起——老版那张表就是这样（`Seq` 是下标），A/B 逐格对得上才叫一致。

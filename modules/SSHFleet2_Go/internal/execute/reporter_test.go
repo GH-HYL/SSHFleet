@@ -47,7 +47,7 @@ func TestReporterWritesThreePlaces(t *testing.T) {
 	// 两侧一起改就恒绿，等于没断言。
 	want := "【10.0.0.1】 连接: 成功 - 0.123s\n" +
 		"【10.0.0.1】 执行: 失败 - 0.456s\n" +
-		"【10.0.0.1】 错误详情: sshfleet.run.rejected: rejected by remote\n" +
+		"【10.0.0.1】 错误详情: rejected by remote\n" +
 		"【10.0.0.1】 分类: 执行失败(退出码3)\n" +
 		"line one\n" +
 		"line two\n" +

@@ -52,10 +52,10 @@ func resultlinetext(res contract.NodeResult, mode contract.Mode) string {
 		// 连上了却没跑成：失败详情也要在明细里看得到。这一行原先只在连接失败时才有，
 		// 那类结果的细节只能事后翻表格（老版 D35 改的那一处）。
 		if !IsSuccess(res, mode) && res.ErrorText != "" {
-			lines = append(lines, tagged(ip, "错误详情: "+showControlChars(res.ErrorText)))
+			lines = append(lines, tagged(ip, "错误详情: "+showControlChars(WithoutEnvelope(res.ErrorText))))
 		}
 	} else {
-		lines = append(lines, tagged(ip, "错误: "+showControlChars(UnknownIfEmpty(res.ErrorText))))
+		lines = append(lines, tagged(ip, "错误: "+showControlChars(WithoutEnvelope(UnknownIfEmpty(res.ErrorText)))))
 	}
 
 	lines = append(lines, tagged(ip, categoryLine(res)))
@@ -109,6 +109,24 @@ func UnknownIfEmpty(text string) string {
 		return unknownError
 	}
 	return text
+}
+
+// envelopePrefix 是报文开头那一截「sshfleet.环境.环节: 」，由执行侧拼（见 `internal/execute/message.go`）。
+const envelopePrefix = "sshfleet."
+
+// WithoutEnvelope 去掉报文开头那一截，只留原文。
+//
+// 封皮是给机器看的：判据靠它认环节名，执行期日志靠它按环节检索；使用者要的是原文，
+// 屏与交接件（xlsx、report.txt）不印它。不是报文的文本原样返回。
+func WithoutEnvelope(text string) string {
+	if !strings.HasPrefix(text, envelopePrefix) {
+		return text
+	}
+	i := strings.Index(text, ": ")
+	if i < 0 {
+		return text
+	}
+	return text[i+2:]
 }
 
 // controlCharPictures 会改写终端屏幕的控制字符 → 看得见的写法（Unicode 控制图示）。

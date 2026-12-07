@@ -67,6 +67,12 @@ func connectStageOfHandshakeError(err error) string {
 	if noneOnly(text) {
 		return connectNoMethod
 	}
+	// 目标机收了 keyboard-interactive、却拿不出后端（sshd 的 `UsePAM no`）：库报的是协议号，
+	// 与「服务端拒绝」不是一回事，但对使用者是同一个结论——本次报出的认证方式没走通。
+	// 落到 `handshake_failed` 会把人指去查链路，方向就错了。
+	if kbdNoBackend(text) {
+		return connectNoMethod
+	}
 	lower := strings.ToLower(text)
 	if strings.Contains(lower, "unable to authenticate") ||
 		strings.Contains(lower, "no supported methods remain") {
@@ -92,6 +98,39 @@ func noneOnly(text string) bool {
 	}
 	list := strings.Fields(rest[:j])
 	return len(list) == 1 && list[0] == "none"
+}
+
+// kbdNoBackend 报「目标机收了 keyboard-interactive，却拿不出后端」——sshd 把 `UsePAM` 关了
+// 就是这种：它照样通告这条方法，等客户端真发上来，回应用的是 `SSH_MSG_USERAUTH_INFO_RESPONSE`
+// 以外的报文（协议号 51），库把它当意外报文丢出来。
+func kbdNoBackend(text string) bool {
+	return strings.Contains(text, "unexpected message type 51")
+}
+
+// noMethodFact 是「一个方法都没被接受」那格写在库原文前面的一句工具自己的话。
+//
+// 库那句只说「没有可报的」，不说我们报过什么；照着它去查密码，查不出东西。这句补两件：
+// 本次报了哪几种、目标机一种都不接受，以及往哪走。库原文照旧接在后面，一个字不改
+// （ADR-0021 决定第 8 条、ADR-0069 决定四）。
+//
+// noBackend 是「对方没有后端」那一支：它确实收了键盘交互，只是拿不出后端，说法与
+// 「一种都不接受」不同——这一支要指向 `UsePAM`，别指去查密码。
+func noMethodFact(reported []string, noBackend bool) string {
+	if len(reported) == 0 {
+		return "本次没有可报的认证方式，目标机一种都不接受；请先在清单或配置里给出密码或私钥；原文："
+	}
+	head := "本次报了" + strings.Join(reported, "与")
+	if noBackend {
+		return head + "，目标机收了键盘交互却没有后端（多为目标机关着 UsePAM）；改用密钥请在第 5 列写私钥路径并加 -k，或把目标机的 UsePAM 打开；原文："
+	}
+	advice := "改用密钥请在第 5 列写私钥路径并加 -k，或确认目标机开着密码认证或键盘交互登录"
+	for _, name := range reported {
+		if name == "密钥" {
+			advice = "请确认目标机允许这把公钥登录"
+			break
+		}
+	}
+	return head + "，目标机一种都不接受；" + advice + "；原文："
 }
 
 // connectMessage 把一个已定好环节名的错误写成报文。

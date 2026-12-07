@@ -55,7 +55,7 @@ func ResultRows(res contract.NodeResult, mode contract.Mode) []ResultRow {
 	}
 
 	if !IsSuccess(res, mode) && res.ErrorText != "" {
-		rows = append(rows, ResultRow{Event: RowEventError, Detail: res.ErrorText})
+		rows = append(rows, ResultRow{Event: RowEventError, Detail: WithoutEnvelope(res.ErrorText)})
 	}
 
 	// 输出逐行：空行照样占一行（空行可能是输出自身的分段，`ls -l`／`df -h` 都靠它）。

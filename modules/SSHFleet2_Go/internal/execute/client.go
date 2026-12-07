@@ -47,6 +47,11 @@ type client struct {
 	// expiryPromptSeen 改密那一场里见过「密码必须马上改」那句入场信号。
 	// 只有见过它的会话，那句提示才是前提而不是失败原因（ADR-0005 修订段）。
 	expiryPromptSeen bool
+
+	// reported 本次 attempt 报出去的认证方式（给人看的名字，按 `authMethods` 的顺序）。
+	// 只服务「一个方法都没被接受」那格的报文：那一句要说出报了什么，
+	// 否则 `attempted methods [none]` 读起来像工具一个方法都没发。
+	reported []string
 }
 
 // connect 建立连接：拨号超时 = 纸上那个连接超时，握手宽限 +2 秒；主机密钥跳过校验。
@@ -131,7 +136,12 @@ func (c *client) attempt(ctx context.Context, addr string, authMethods []ssh.Aut
 			return errors.New(msg(envConnect, connectHandshakeTimeout,
 				fmt.Sprintf("handshake not completed within %v", c.timeout+handshakeGrace)))
 		}
-		return errors.New(connectMessage(connectStageOfHandshakeError(err), err))
+		stage := connectStageOfHandshakeError(err)
+		if stage == connectNoMethod {
+			// 这一格除了库原文，还要有工具自己的事实：报了哪几种、一条都没被接受。
+			err = errors.New(appendText(noMethodFact(c.reported, kbdNoBackend(err.Error())), err.Error()))
+		}
+		return errors.New(connectMessage(stage, err))
 	}
 	_ = rawConn.SetDeadline(time.Time{})
 	c.conn = ssh.NewClient(sshConn, chans, reqs)
@@ -234,6 +244,7 @@ func (c *client) authMethods(withKeyboard bool) ([]ssh.AuthMethod, error) {
 			return nil, errors.New(connectMessage(connectKeyParseFailed, err))
 		}
 		methods = append(methods, ssh.PublicKeys(signer))
+		c.reported = []string{"密钥"}
 		// 加了 -k 就只有密钥：纸上的密码这一台不参与认证（ADR-0070）。那一格不清掉，
 		// 改密模式还要拿它当旧密码。
 		return methods, nil
@@ -241,13 +252,16 @@ func (c *client) authMethods(withKeyboard bool) ([]ssh.AuthMethod, error) {
 
 	if c.node.Password != "" {
 		methods = append(methods, ssh.Password(c.node.Password))
+		c.reported = []string{"密码"}
 		if withKeyboard {
 			methods = append(methods, c.keyboardInteractive())
+			c.reported = append(c.reported, "键盘交互")
 		}
 	}
 
 	if len(methods) == 0 {
 		// 老版原话，一个字不改：这一句不是报文（它没有环节名好挂），是工具在说「没法开认证」。
+		c.reported = nil
 		return nil, errors.New(message.NoAuthMethod())
 	}
 	return methods, nil
@@ -255,20 +269,34 @@ func (c *client) authMethods(withKeyboard bool) ([]ssh.AuthMethod, error) {
 
 // keyboardInteractive 兜底那次补上的那条方法：每一问都填同一枚密码。
 //
-// 顺带把 PAM 的 instruction 记下来——过期的账号在「认证阶段就被拒」这条路上，原因只出现在
-// 这里（banner 收不到）。两段式认证（密码 + 令牌）走不通：第二段必然被填成同一个值。
+// 顺带把 PAM 说的话记下来——过期的账号在「认证阶段就被拒」这条路上，原因只出现在这里
+// （banner 收不到）。真 sshd 有两种写法：新一些的把话放 `instruction`，OpenSSH 8.9 系
+// 放在**第一问**里、`instruction` 是空串。所以 instruction 为空时取第一问，两种都收得到；
+// 不把每一问都收进来，是因为后面几问只有 `New password:` 这类照答提示，进原文只是噪音。
+// 两段式认证（密码 + 令牌）走不通：第二段必然被填成同一个值。
 func (c *client) keyboardInteractive() ssh.AuthMethod {
 	return ssh.KeyboardInteractive(
 		func(name, instruction string, questions []string, echos []bool) ([]string, error) {
-			if s := strings.TrimSpace(instruction); s != "" {
-				c.interaction = append(c.interaction, s)
-			}
+			c.noteInteraction(instruction, questions)
 			answers := make([]string, len(questions))
 			for i := range answers {
 				answers[i] = c.node.Password
 			}
 			return answers, nil
 		})
+}
+
+// noteInteraction 记下这一轮 PAM 说的话：优先取 instruction，空的才退到第一问。
+func (c *client) noteInteraction(instruction string, questions []string) {
+	if s := strings.TrimSpace(instruction); s != "" {
+		c.interaction = append(c.interaction, s)
+		return
+	}
+	if len(questions) > 0 {
+		if s := strings.TrimSpace(questions[0]); s != "" {
+			c.interaction = append(c.interaction, s)
+		}
+	}
 }
 
 // interactionText 把 PAM 说过的话接成一段；同一句只说一次（PAM 会把「密码没改成」重复几轮）。
