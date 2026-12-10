@@ -77,12 +77,11 @@ docs/越界记录/
 tools/**/__pycache__/
 personal/**/__pycache__/
 
-# 个人技能：工作区 skills/person 是技能实体（~/.workbuddy/skills/person 链过来），随仓库跟踪。
-# engineering / productivity 不在其内——它们是 mattpocock/skills 的上游副本，update_skills.py
-# 每次整目录换掉，进版本库只会天天冲突；要复现就重跑更新脚本。逐层放行，理由同上一条。
+# 技能：工作区 skills/ 整族随仓库跟踪。person 是技能实体（链到 ~/.workbuddy/skills/person），
+# engineering / productivity 是 mattpocock/skills 的副本，同样入库存档。逐层放行，理由同上一条。
 !skills/
-!skills/person/
-!skills/person/**
+!skills/**
+!skills/**/
 
 # 代码
 !modules/
@@ -102,7 +101,6 @@ modules/build/
 
 # ---- 以下为个人使用内容，刻意不纳入追踪（白名单已天然排除，此处仅作说明）----
 #   审计交接.md                    本地过渡文档（重构完成后即失效，不进对外仓库）
-#   skills/                       本地 Agent 技能
 #   test/                         本地测试语料与样本
 #   build/  release/              构建中间产物与发布产物
 #
