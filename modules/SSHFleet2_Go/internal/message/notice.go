@@ -31,22 +31,13 @@ func NoticeLine(n contract.Notice) Line {
 		return manifestheaderdropped()
 	case contract.NoticeUnusedKey:
 		return unusedkeynotice(n.Rows)
-	case contract.NoticeUnusedPassword:
-		return unusedpasswordnotice(n.Rows)
 	}
 	return Line{}
 }
 
-// UnusedKeyNotice 是「清单里配了私钥、这次没加 -k」的那句提示。
+// UnusedKeyNotice 是「清单第 7 列写了私钥口令、这次没加 -k」的那句提示。
 func unusedkeynotice(rows []int) Line {
-	return rowNotice(rows, "配了私钥", "本次没加 -k，这一台会用密码登录", "本次没加 -k，这几台会用密码登录")
-}
-
-// UnusedPasswordNotice 是「清单里配了密码、这次加了 -k」的那句提示（ADR-0070）。
-//
-// 与上一条同形、同落点、同一次运行只出一行：那几台的密码不参与认证，只用密钥。
-func unusedpasswordnotice(rows []int) Line {
-	return rowNotice(rows, "配了密码", "本次加了 -k，这一台只用密钥登录", "本次加了 -k，这几台只用密钥登录")
+	return rowNotice(rows, "配了私钥口令", "本次没加 -k，这一台会用密码登录", "本次没加 -k，这几台会用密码登录")
 }
 
 // rowNotice 两条「清单某几行配了什么」共用的骨架：只说前五行、多于一行的说「共 N 行」——

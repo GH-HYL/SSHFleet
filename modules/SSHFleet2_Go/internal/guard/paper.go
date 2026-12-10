@@ -100,6 +100,10 @@ var paperFields = []PaperField{
 	{"Node", "Password", PaperFact},
 	{"Node", "Key", PaperFact},
 	{"Node", "KeyPassword", PaperFact},
+	// su 的两格与它那一台的下发串：账号与口令是事实，成品串与 RunParams.Downlink 同类。
+	{"Node", "SuUser", PaperFact},
+	{"Node", "SuPassword", PaperFact},
+	{"Node", "Downlink", PaperFact},
 
 	// 执行参数与解析时的问题（plan.go）
 	{"RunParams", "Answer", PaperFact},

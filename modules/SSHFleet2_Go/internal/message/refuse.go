@@ -190,6 +190,44 @@ func RefuseSudoConflict() FatalBody {
 	return shell(HeadCompliance, "--sudo 与 --no-sudo 只能给一个（两个都不给=按配置里的值）")
 }
 
+// RefuseIdentityConflict 三个身份开关里有两个同给：指名是**哪两个**。
+//
+// 三对的话不一样：`--sudo`／`--no-sudo` 是老一对（照旧只说「只能给一个」），带 `--su` 的
+// 两对要说清它们是两件事——提权到 root 与切到另一个账号，别让人以为只是写法不同。
+func RefuseIdentityConflict(pair string) FatalBody {
+	switch pair {
+	case contract.FlagPairSudo:
+		return RefuseSudoConflict()
+	case contract.FlagPairSudoSu:
+		return shell(HeadCompliance, "--su 与 --sudo 只能给一个\n"+
+			"--sudo 是提权到 root，--su 是切到清单第 5 列的账号，两者不是一回事")
+	case contract.FlagPairNoSuSu:
+		return shell(HeadCompliance, "--su 与 --no-sudo 只能给一个\n"+
+			"--no-sudo 是以登录用户执行，--su 是切到清单第 5 列的账号执行")
+	}
+	return shell(HeadCompliance, "--sudo、--no-sudo、--su 三个身份开关只能给一个")
+}
+
+// RefuseSuWithTransfer `--su` 撞上传或下载：射程只到命令与脚本。
+func RefuseSuWithTransfer(mode string) FatalBody {
+	return shell(HeadCompliance, problemhint(
+		"--su 不能和 "+mode+" 一起用",
+		"传输的提权走另一条通道（整条 SFTP 会话以 root 起），与 su 的口令问答不是一回事"))
+}
+
+// RefuseSuWithPasswd `--su` 撞批量改密：改的是登录账号自己的口令，与执行身份无关。
+func RefuseSuWithPasswd() FatalBody {
+	return shell(HeadCompliance, "--su 不能和 --change-password 一起用\n"+
+		"改的是登录账号自己的口令，与执行身份无关")
+}
+
+// RefuseSuWithAnswer `--su` 撞代填：两条都要独占 stdin。
+func RefuseSuWithAnswer() FatalBody {
+	return shell(HeadCompliance, problemhint(
+		"--su 不能和 -a 一起用",
+		"两条都要独占 stdin；su 只等一个固定的起跑标记，代填要认触发词，撞在一条流上会互相读走"))
+}
+
 // RefuseManifestMissing 没给 `-f`：节点清单是必填项，这一次连它都没有。
 //
 // 主语是 `-f`，不是某份文件——**这是参数缺失，不是清单校验**：那一刻清单还不存在，

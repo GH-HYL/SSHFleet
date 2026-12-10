@@ -25,32 +25,39 @@ import (
 // 私钥只带走路径，正文与口令到执行站认证那一步再读（那里才用得上 SSH 库）；
 // 老版在清单这一步就验 PEM，两版的差别记在 06 号单的 Comments 里。
 
-// nodeColumns 清单的列语义：1 IP、2 端口、3 用户名、4 密码、5 私钥、6 私钥口令。
-const nodeColumns = 6
+// nodeColumns 清单的列语义：1 IP、2 端口、3 用户名、4 登录材料（密码登录＝密码、密钥登录＝
+// 私钥路径）、5 su 目标账号、6 su 目标口令、7 私钥口令。
+//
+// 判据是「常用在前、稀有殿后」：前六列是常用面，第 7 列只服务「密钥登录且私钥带口令」。
+const nodeColumns = 7
 
 // rowCred 一行预检出来的凭据。
 //
-// 配置里那两个默认值也放在这里：它们与逐行解出来的值走同一条路（加密开着时要先解），
+// 配置里那几个默认值也放在这里：它们与逐行解出来的值走同一条路（加密开着时要先解），
 // 放在同一格里，逐行补全时不必再判断「这个值解过没有」。
 type rowCred struct {
 	password        string
 	keyPass         string
+	suPass          string
 	defaultPassword string
 	configKeyPass   string
+	configSuPass    string
 }
 
 // buildNodes 把清单补成一台台的机器。返回节点、要打给使用者的提示、以及「起不来」。
-func buildNodes(rows [][]string, cfg *settings, useKey bool) ([]contract.Node, []contract.Notice, *contract.CannotStart) {
-	creds, fail := precheckCredentials(rows, cfg)
+//
+// useKey 定第 4 列的分义（密钥登录＝私钥路径，密码登录＝密码），su 定要不要补 su 账号与口令。
+// 两者都是「这次怎么跑」的一部分，所以由调用方给，不在这里回看命令行。
+func buildNodes(rows [][]string, cfg *settings, useKey, su bool) ([]contract.Node, []contract.Notice, *contract.CannotStart) {
+	creds, fail := precheckCredentials(rows, cfg, useKey, su)
 	if fail != nil {
 		return nil, nil, fail
 	}
 
 	var (
-		nodes   []contract.Node
-		bad     []contract.CannotStartRow
-		unused  []int
-		onlyKey []int
+		nodes  []contract.Node
+		bad    []contract.CannotStartRow
+		unused []int
 	)
 	for idx, raw := range rows {
 		row := padRow(raw)
@@ -77,49 +84,74 @@ func buildNodes(rows [][]string, cfg *settings, useKey bool) ([]contract.Node, [
 			rowErrs = append(rowErrs, contract.CannotStartReason{Kind: contract.CannotStartRowUserMissing})
 		}
 
-		// 私钥：写了 -k 才用密钥登录，路径取「清单第 5 列 > 配置 credential.key」。
+		// 第 4 列按 -k 分义：密钥登录时是私钥路径（清单第 4 列 > 配置 credential.key）；
+		// 密码登录时是这一台的密码（清单第 4 列 > 配置 account.password）。
 		keyPath := ""
+		password := ""
 		if useKey {
-			keyPath = strings.TrimSpace(row[4])
+			keyPath = strings.TrimSpace(row[3])
 			if keyPath == "" {
 				keyPath = cfg.credentialCfg.Key
 			}
 			if keyPath == "" {
 				rowErrs = append(rowErrs, contract.CannotStartReason{Kind: contract.CannotStartRowKeyMissing})
 			}
-		} else if strings.TrimSpace(row[4]) != "" {
-			unused = append(unused, lineNo)
-		}
-
-		// 密码：清单第 4 列解出来的 > 私钥节点留空 > 配置默认解出来的。
-		password := creds[idx].password
-		if password == "" && keyPath == "" {
-			if cfg.account.Password == "" {
-				rowErrs = append(rowErrs, contract.CannotStartReason{Kind: contract.CannotStartRowPasswordMissing})
-			} else {
-				password = creds[idx].defaultPassword
+		} else {
+			password = creds[idx].password
+			if password == "" {
+				if cfg.account.Password == "" {
+					rowErrs = append(rowErrs, contract.CannotStartReason{Kind: contract.CannotStartRowPasswordMissing})
+				} else {
+					password = creds[idx].defaultPassword
+				}
 			}
 		}
 
 		// 私钥口令只与**清单里那个私钥**成对；私钥取自配置时它不参与。
+		// 没加 -k 却写了第 7 列：这一格这次用不上，开工前说一声。
 		keyPass := ""
 		if keyPath != "" {
-			if keyPath == strings.TrimSpace(row[4]) {
+			if keyPath == strings.TrimSpace(row[3]) {
 				keyPass = creds[idx].keyPass
 			} else {
 				keyPass = creds[idx].configKeyPass
+			}
+		} else if strings.TrimSpace(row[6]) != "" {
+			unused = append(unused, lineNo)
+		}
+
+		// su 账号与口令：账号逐台不同，所以逐行补（第 5 列 > 配置 account.su_user，
+		// 第 6 列 > 配置 credential.su_password）。不发 --su 的这一趟不判这两列。
+		suUser, suPass := "", ""
+		if su {
+			suUser = strings.TrimSpace(row[4])
+			if suUser == "" {
+				suUser = cfg.account.SuUser
+			}
+			if suUser == "" {
+				rowErrs = append(rowErrs, contract.CannotStartReason{Kind: contract.CannotStartRowSuUserMissing})
+			} else if suUserBad(suUser) {
+				// 以 `-` 开头会被 su 当成选项；含空白说明这一格被拆成了两段。
+				rowErrs = append(rowErrs, contract.CannotStartReason{Kind: contract.CannotStartRowSuUserBad, Value: suUser})
+			}
+
+			suPass = creds[idx].suPass
+			if suPass == "" {
+				if cfg.credentialCfg.SuPassword == "" {
+					rowErrs = append(rowErrs, contract.CannotStartReason{Kind: contract.CannotStartRowSuPasswordMissing})
+				} else {
+					suPass = creds[idx].configSuPass
+				}
+			}
+			// 口令按行送进 stdin：里面有换行，后半截会被当正文（ADR-0073 决定 1）。
+			if strings.ContainsAny(suPass, "\r\n") {
+				rowErrs = append(rowErrs, contract.CannotStartReason{Kind: contract.CannotStartRowSuPasswordNewline})
 			}
 		}
 
 		if len(rowErrs) > 0 {
 			bad = append(bad, contract.CannotStartRow{Line: lineNo, IP: ip, Items: rowErrs})
 			continue
-		}
-
-		// 加了 -k 却还配着密码：这一台的密码不参与认证（ADR-0070），开工前说一声。
-		// 纸上的那一格照旧带着——改密模式要拿它当旧密码。
-		if useKey && password != "" {
-			onlyKey = append(onlyKey, lineNo)
 		}
 
 		nodes = append(nodes, contract.Node{
@@ -129,15 +161,14 @@ func buildNodes(rows [][]string, cfg *settings, useKey bool) ([]contract.Node, [
 			Password:    password,
 			Key:         keyPath,
 			KeyPassword: keyPass,
+			SuUser:      suUser,
+			SuPassword:  suPass,
 		})
 	}
 
 	var notices []contract.Notice
 	if len(unused) > 0 {
 		notices = append(notices, contract.Notice{Kind: contract.NoticeUnusedKey, Rows: unused})
-	}
-	if len(onlyKey) > 0 {
-		notices = append(notices, contract.Notice{Kind: contract.NoticeUnusedPassword, Rows: onlyKey})
 	}
 	if len(bad) > 0 {
 		return nil, nil, cannotStartReason("nodelist", contract.CannotStartReason{
@@ -148,16 +179,25 @@ func buildNodes(rows [][]string, cfg *settings, useKey bool) ([]contract.Node, [
 	return nodes, notices, nil
 }
 
+// suUserBad 账号名里 su 认不了的东西：以 `-` 开头（会被当选项）、含空白（这一格被拆成了两段）。
+func suUserBad(name string) bool {
+	return strings.HasPrefix(name, "-") || strings.ContainsAny(name, " \t")
+}
+
 // precheckCredentials 第一遍：把每一行与配置里的密码／口令解成明文，一处不对就整批停。
+//
+// 只解这一趟真会用到的格子：密码登录才解第 4 列（密钥登录时那一格是私钥路径，永远明文），
+// 密钥登录才解第 7 列，加了 `--su` 才解第 6 列。用不到的格子写着密文文件名也不该拦下这一趟。
 //
 // 报错格式照老版：先一句「CSV凭据预检查失败，共 N 处错误：」，再一行一处。
 // 回显的值像路径就原样给（排查要看的就是它），不像路径的遮起来——加密刚打开时清单常
 // 还是明文密码，而这段字要进终端与工具日志。
-func precheckCredentials(rows [][]string, cfg *settings) ([]rowCred, *contract.CannotStart) {
+func precheckCredentials(rows [][]string, cfg *settings, useKey, su bool) ([]rowCred, *contract.CannotStart) {
 	creds := make([]rowCred, len(rows))
 
 	defaultPassword, defErr := resolveSecret(cfg.account.Password, cfg)
 	configKeyPass, confErr := resolveSecret(cfg.credentialCfg.KeyPassword, cfg)
+	configSuPass, suErr := resolveSecret(cfg.credentialCfg.SuPassword, cfg)
 
 	var bad []contract.CannotStartRow
 	for idx, raw := range rows {
@@ -165,31 +205,49 @@ func precheckCredentials(rows [][]string, cfg *settings) ([]rowCred, *contract.C
 		lineNo := idx + 1
 		creds[idx].defaultPassword = defaultPassword
 		creds[idx].configKeyPass = configKeyPass
+		creds[idx].configSuPass = configSuPass
 
-		if rawPass := strings.TrimSpace(row[3]); rawPass != "" {
-			plain, err := resolveSecret(rawPass, cfg)
-			if err != nil {
-				bad = append(bad, credRow(lineNo, row[0], "密码", rawPass, err))
-				continue
+		if !useKey {
+			if rawPass := strings.TrimSpace(row[3]); rawPass != "" {
+				plain, err := resolveSecret(rawPass, cfg)
+				if err != nil {
+					bad = append(bad, credRow(lineNo, row[0], "密码", rawPass, err))
+					continue
+				}
+				creds[idx].password = plain
 			}
-			creds[idx].password = plain
 		}
-		if rawPass := strings.TrimSpace(row[5]); rawPass != "" {
-			plain, err := resolveSecret(rawPass, cfg)
-			if err != nil {
-				bad = append(bad, credRow(lineNo, row[0], "口令", rawPass, err))
-				continue
+		if useKey {
+			if rawPass := strings.TrimSpace(row[6]); rawPass != "" {
+				plain, err := resolveSecret(rawPass, cfg)
+				if err != nil {
+					bad = append(bad, credRow(lineNo, row[0], "私钥口令", rawPass, err))
+					continue
+				}
+				creds[idx].keyPass = plain
 			}
-			creds[idx].keyPass = plain
+		}
+		if su {
+			if rawPass := strings.TrimSpace(row[5]); rawPass != "" {
+				plain, err := resolveSecret(rawPass, cfg)
+				if err != nil {
+					bad = append(bad, credRow(lineNo, row[0], "su 口令", rawPass, err))
+					continue
+				}
+				creds[idx].suPass = plain
+			}
 		}
 	}
 
 	// 配置里的默认密码只在有人真的用它时才报错（清单每行都写了密码就不必管它）。
-	if needsDefault(rows) && defErr != nil {
+	if needsDefault(rows, useKey) && defErr != nil {
 		bad = append(bad, configRow(contract.CannotStartRowCredConfigPassword, defErr))
 	}
 	if confErr != nil {
 		bad = append(bad, configRow(contract.CannotStartRowCredConfigKeyPassword, confErr))
+	}
+	if suErr != nil {
+		bad = append(bad, configRow(contract.CannotStartRowCredConfigSuPassword, suErr))
 	}
 
 	if len(bad) > 0 {
@@ -201,11 +259,16 @@ func precheckCredentials(rows [][]string, cfg *settings) ([]rowCred, *contract.C
 	return creds, nil
 }
 
-// needsDefault 有没有哪一行要靠配置里的默认密码（清单没写密码、也没有私钥）。
-func needsDefault(rows [][]string) bool {
+// needsDefault 有没有哪一行要靠配置里的默认密码（密码登录、清单第 4 列留空）。
+//
+// 密钥登录的那一趟不吃默认密码：第 4 列那时装的是私钥路径。
+func needsDefault(rows [][]string, useKey bool) bool {
+	if useKey {
+		return false
+	}
 	for _, raw := range rows {
 		row := padRow(raw)
-		if strings.TrimSpace(row[3]) == "" && strings.TrimSpace(row[4]) == "" {
+		if strings.TrimSpace(row[3]) == "" {
 			return true
 		}
 	}
@@ -281,7 +344,7 @@ func resolveSecret(raw string, cfg *settings) (string, error) {
 // 那句话住 `message`，这里只留一个能认出「是这一种」的值。
 var errNoSecretDir = errors.New(message.CredentialRelativeWithoutSecretDir())
 
-// padRow 把短行列补到六列：缺的列按空值处理，由各自的补全规则去兜底。
+// padRow 把短行列补到七列：缺的列按空值处理，由各自的补全规则去兜底；多出来的列丢掉。
 func padRow(row []string) []string {
 	out := make([]string, nodeColumns)
 	copy(out, row)

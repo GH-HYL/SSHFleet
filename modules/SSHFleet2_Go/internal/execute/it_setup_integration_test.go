@@ -32,12 +32,14 @@ import (
 const testConfig = `[account]
 port     = 22
 user     = "@USER@"
+su_user  = ""
 password = "@PASS@"
 
 [credential]
 encrypt      = false
 key          = ""
 key_password = ""
+su_password  = ""
 secret_dir   = ""
 
 [execution]

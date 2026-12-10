@@ -34,4 +34,11 @@ const WhereCLI = "cli"
 //
 // 解析站把它记进 `Problem.Option`，闸门按它认出是哪一对冲突——两处比的是同一个串，
 // 所以只许有这一份：一处改了另一处没改，闸门那条判据会静默不响。
-const FlagPairSudo = "--sudo --no-sudo"
+//
+// 三个身份开关两两互斥，所以一共有三对；名字沿用开关本来的写法（顺序按帮助里的次序）：
+// 报错那一句直接拿它说话，不必再翻一遍命令行。
+const (
+	FlagPairSudo   = "--sudo --no-sudo"
+	FlagPairSudoSu = "--sudo --su"
+	FlagPairNoSuSu = "--no-sudo --su"
+)

@@ -36,7 +36,7 @@ func logSessionHead(lg *log.Logger, p *contract.Plan, limit int) {
 	}
 	lg.Info(fmt.Sprintf("执行参数：执行超时 %d 秒，连接超时 %d 秒，执行身份 %s",
 		message.TimeoutSeconds(p.Mode, p.Run.TimeoutExecute, p.Run.TimeoutTransfer),
-		p.Run.TimeoutConnect, message.IdentityLabel(p.Run)))
+		p.Run.TimeoutConnect, message.IdentityLabel(p)))
 	lg.Info(fmt.Sprintf("开始执行任务：节点 %d 个，并发 %d，模式 %s",
 		len(p.Nodes), limit, message.LogName(p.Mode)))
 
@@ -103,16 +103,13 @@ func scriptBlock(p *contract.Plan) []string {
 	text := "交给 SSH 执行：\n" +
 		"  命令行： " + p.Run.Downlink + "\n" +
 		"  stdin：  脚本 " + p.Task.Script.Path + " 的内容（" + p.Run.Interpreter + " 解释）\n" +
-		"  说明：   " + envNote(p.Run) + scriptIdentity(p.Run) + "执行 stdin 送来的脚本"
+		"  说明：   " + envNote(p.Run) + scriptIdentity(p) + "执行 stdin 送来的脚本"
 	return indentLines(text)
 }
 
-// scriptIdentity 脚本模式「说明」里那个身份：老版写「以 root 身份」或「以登录用户身份」。
-func scriptIdentity(run contract.RunParams) string {
-	if run.Sudo {
-		return "以 root 身份"
-	}
-	return "以登录用户身份"
+// scriptIdentity 脚本模式「说明」里那个身份：三态——root／登录用户／su 之后的账号。
+func scriptIdentity(p *contract.Plan) string {
+	return "以 " + message.IdentityLabel(p) + " 身份"
 }
 
 // downBlock 交代下发行：命令行、stdin、说明三行，整块缩进两格自成一段。
@@ -132,7 +129,7 @@ func downBlock(p *contract.Plan) []string {
 	return indentLines("交给 SSH 执行：\n" +
 		"  命令行： " + command + "\n" +
 		"  stdin：  " + stdin + "\n" +
-		"  说明：   " + envNote(p.Run) + "把 stdin 送来的命令" + commandWho(p.Run.Interpreter, p.Run.Sudo))
+		"  说明：   " + envNote(p.Run) + "把 stdin 送来的命令" + commandWho(p.Run.Interpreter, message.IdentityLabel(p)))
 }
 
 // indent 日志正文逐行缩进两格（说明块在日志里自成一段）。
@@ -154,15 +151,24 @@ func envNote(run contract.RunParams) string {
 		what = "判断目标机编码、把提示语钉成英文"
 	}
 	if len(run.Env) > 0 {
+		if run.Su {
+			// su 那一支 PATH 归目标账号，日志里要写准，否则事后看这一段会以为 PATH 也导了。
+			return "先导入配置文件里的环境变量（PATH 除外，归目标账号），再" + what + "，然后"
+		}
 		return "先导入配置文件里的环境变量，再" + what + "，然后"
 	}
 	return "先" + what + "，然后"
 }
 
 // commandWho 「说明」行的谓语：这条命令交给谁执行。
-func commandWho(interpreter string, asRoot bool) string {
-	if asRoot {
+//
+// identity 是 `message.IdentityLabel` 那一格的取值——三处说法同源，加第三态时不必再翻一遍。
+func commandWho(interpreter, identity string) string {
+	switch identity {
+	case "root":
 		return "交给 root 身份的 " + interpreter + "（sudo）执行"
+	case "登录用户":
+		return "交给登录用户的 " + interpreter + " 执行"
 	}
-	return "交给登录用户的 " + interpreter + " 执行"
+	return "交给 " + identity + " 身份的 " + interpreter + "（su）执行"
 }

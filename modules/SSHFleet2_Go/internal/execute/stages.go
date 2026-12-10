@@ -18,4 +18,9 @@ const (
 	// run 命令执行
 	runTimeout  = "timeout"  // 命令跑太久，到点收场
 	runRejected = "rejected" // 目标机接受了连接，但拒绝执行这条命令（没跑起来，没有退出码）
+
+	// run 里 su 那一支的两条现象：一边是口令过期转成改密问答，一边是压根没见到起跑标记。
+	// 两条都是现象，不是结论——归哪一类由判据表说。
+	runSuPasswordExpired = "su_password_expired"
+	runSuNotStarted      = "su_not_started"
 )

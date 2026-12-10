@@ -44,9 +44,9 @@ var sectionRenames = map[string]map[string]string{
 //
 // 放行的只是「新工程多出来的」；老工程有、新工程没有的照样报——这一条防的是重写时丢料。
 var newOnlyKeys = map[string][]string{
-	"SSHFleet.conf":             {"execution.transfer_retry"},
-	"SSHFleet-for-linux.conf":   {"execution.transfer_retry"},
-	"SSHFleet-for-windows.conf": {"execution.transfer_retry"},
+	"SSHFleet.conf":             {"execution.transfer_retry", "account.su_user", "credential.su_password"},
+	"SSHFleet-for-linux.conf":   {"execution.transfer_retry", "account.su_user", "credential.su_password"},
+	"SSHFleet-for-windows.conf": {"execution.transfer_retry", "account.su_user", "credential.su_password"},
 }
 
 // contentSet 一个配置文件拿去对账的内容集合：

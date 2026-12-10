@@ -111,12 +111,35 @@ func TestReadManifestReportsSyntaxError(t *testing.T) {
 	}
 }
 
+// 七列：短行补齐、第 8 列起忽略且不报错（多余的列不该让这一行起不来）。
+func TestNodeColumns(t *testing.T) {
+	if nodeColumns != 7 {
+		t.Fatalf("清单是七列，got %d", nodeColumns)
+	}
+	short := padRow([]string{"10.0.0.1"})
+	if len(short) != 7 {
+		t.Fatalf("短行要补齐到七格：%v", short)
+	}
+	if short[6] != "" {
+		t.Fatalf("补出来的是空格子：%q", short[6])
+	}
+
+	cfg := &settings{account: account{Port: 22, User: "root", Password: "pw"}}
+	nodes, _, fail := buildNodes([][]string{{"10.0.0.1", "22", "root", "pw", "", "", "", "多余"}}, cfg, false, false)
+	if fail != nil {
+		t.Fatalf("第 8 列不该让这一行起不来：%s", message.CannotStartBody(*fail).Text())
+	}
+	if len(nodes) != 1 || nodes[0].Password != "pw" {
+		t.Fatalf("多出来的列该被丢掉，其余照旧：%+v", nodes)
+	}
+}
+
 // —— 逐台补全 ——
 
 func TestBuildNodesFallsBackToConfig(t *testing.T) {
 	cfg := &settings{account: account{Port: 10022, User: "jx", Password: "cfg-pw"}}
 
-	nodes, _, fail := buildNodes([][]string{{"10.0.0.1"}}, cfg, false)
+	nodes, _, fail := buildNodes([][]string{{"10.0.0.1"}}, cfg, false, false)
 	if fail != nil {
 		t.Fatalf("不该起不来：%s", message.CannotStartBody(*fail).Text())
 	}
@@ -132,7 +155,7 @@ func TestBuildNodesFallsBackToConfig(t *testing.T) {
 func TestBuildNodesPrefersListColumns(t *testing.T) {
 	cfg := &settings{account: account{Port: 22, User: "cfg", Password: "cfg-pw"}}
 
-	nodes, _, fail := buildNodes([][]string{{"10.0.0.2", "2222", "root", "list-pw"}}, cfg, false)
+	nodes, _, fail := buildNodes([][]string{{"10.0.0.2", "2222", "root", "list-pw"}}, cfg, false, false)
 	if fail != nil {
 		t.Fatalf("不该起不来：%s", message.CannotStartBody(*fail).Text())
 	}
@@ -150,7 +173,7 @@ func TestBuildNodesCollectsAllErrors(t *testing.T) {
 		{"10.0.0.1", "0", "root", "pw"},
 		{"10.0.0.300", "22", "root", "pw"},
 		{"", "22", "root", "pw"},
-	}, cfg, false)
+	}, cfg, false, false)
 	if fail == nil {
 		t.Fatal("三行都坏，应当起不来")
 	}
@@ -171,7 +194,7 @@ func TestBuildNodesCollectsAllErrors(t *testing.T) {
 func TestBuildNodesNeedsKeyWhenKeyMode(t *testing.T) {
 	cfg := &settings{account: account{Port: 22, User: "root", Password: "pw"}}
 
-	_, _, fail := buildNodes([][]string{{"10.0.0.1", "22", "root", "pw"}}, cfg, true)
+	_, _, fail := buildNodes([][]string{{"10.0.0.1", "22", "root"}}, cfg, true, false)
 	if fail == nil {
 		t.Fatal("用了 -k 没私钥应当起不来")
 	}
@@ -180,59 +203,89 @@ func TestBuildNodesNeedsKeyWhenKeyMode(t *testing.T) {
 	}
 }
 
-// 清单里配了私钥却没加 -k：不报错，但留一句提示。
+// 清单第 7 列写了私钥口令却没加 -k：不报错，但留一句提示。
 func TestBuildNodesWarnsUnusedKey(t *testing.T) {
 	cfg := &settings{account: account{Port: 22, User: "root", Password: "pw"}}
 
-	_, notices, fail := buildNodes([][]string{{"10.0.0.1", "22", "root", "pw", "/k/id_rsa"}}, cfg, false)
+	_, notices, fail := buildNodes([][]string{{"10.0.0.1", "22", "root", "pw", "", "", "kpass"}}, cfg, false, false)
 	if fail != nil {
 		t.Fatalf("加 -k 之外不该起不来：%s", message.CannotStartBody(*fail).Text())
 	}
 	// 纸上只装种类与事实：句子由 message 照 Kind 成形（`TestUnusedKeyNotice` 管那句话）。
 	if len(notices) != 1 || notices[0].Kind != contract.NoticeUnusedKey {
-		t.Fatalf("没提醒「配了私钥没用上」：%v", notices)
+		t.Fatalf("没提醒「配了私钥口令没用上」：%v", notices)
 	}
 	if len(notices[0].Rows) != 1 || notices[0].Rows[0] != 1 {
 		t.Fatalf("行号要给对：%v", notices[0].Rows)
 	}
 }
 
-// 加了 -k 却还配着密码：不报错，但留一句提示，说清这几台只用密钥登录（ADR-0070 决定三）。
-//
-// 纸上的密码**照旧带着**——改密模式要拿它当旧密码；「不参与认证」是执行站那一步的事。
-func TestBuildNodesWarnsPasswordWithKey(t *testing.T) {
+// -k 时第 4 列装的是私钥路径，第 7 列是它的口令：两格同源取用。
+func TestBuildNodesKeyColumns(t *testing.T) {
 	cfg := &settings{account: account{Port: 22, User: "root"}}
 
-	nodes, notices, fail := buildNodes([][]string{
-		{"10.0.0.1", "22", "root", "pw", "/k/id_rsa"},
-		{"10.0.0.2", "22", "root", "", "/k/id_rsa"},
-	}, cfg, true)
+	nodes, notices, fail := buildNodes([][]string{{"10.0.0.1", "22", "root", "/k/id_rsa", "", "", "kpass"}}, cfg, true, false)
 	if fail != nil {
 		t.Fatalf("不该起不来：%s", message.CannotStartBody(*fail).Text())
 	}
-	if len(notices) != 1 || notices[0].Kind != contract.NoticeUnusedPassword {
-		t.Fatalf("没提醒「配了密码、加 -k 时不用它」：%v", notices)
+	if len(notices) != 0 {
+		t.Fatalf("这一行没有用得上的列：%v", notices)
 	}
-	if len(notices[0].Rows) != 1 || notices[0].Rows[0] != 1 {
-		t.Fatalf("行号要给对（只报写了密码的那一行）：%v", notices[0].Rows)
+	if nodes[0].Key != "/k/id_rsa" || nodes[0].KeyPassword != "kpass" {
+		t.Fatalf("私钥与口令没取对：%+v", nodes[0])
 	}
-	if nodes[0].Password != "pw" {
-		t.Fatalf("纸上的密码不该被抹掉：%q", nodes[0].Password)
+	if nodes[0].Password != "" {
+		t.Fatalf("-k 时第 4 列是私钥路径，不该再有一个密码：%q", nodes[0].Password)
 	}
 }
 
-// 没加 -k 时不提这一条：密码就是这次的认证材料，没什么可提醒的。
-func TestBuildNodesNoPasswordNoticeWithoutKey(t *testing.T) {
-	cfg := &settings{account: account{Port: 22, User: "root", Password: "pw"}}
+// su 的两列：账号取第 5 列、口令取第 6 列；留空时按配置兜底。
+func TestBuildNodesSuColumns(t *testing.T) {
+	cfg := &settings{account: account{Port: 22, User: "root", Password: "pw", SuUser: "cfgops"}, credentialCfg: credentialCfg{SuPassword: "cfg-su-pw"}}
 
-	_, notices, fail := buildNodes([][]string{{"10.0.0.1", "22", "root", "", ""}}, cfg, false)
+	nodes, _, fail := buildNodes([][]string{
+		{"10.0.0.1", "22", "root", "pw", "ops", "ops-pw"},
+		{"10.0.0.2", "22", "root", "pw", "", ""},
+	}, cfg, false, true)
 	if fail != nil {
 		t.Fatalf("不该起不来：%s", message.CannotStartBody(*fail).Text())
 	}
-	for _, n := range notices {
-		if n.Kind == contract.NoticeUnusedPassword {
-			t.Fatalf("没加 -k 不该出这一条：%v", notices)
-		}
+	if nodes[0].SuUser != "ops" || nodes[0].SuPassword != "ops-pw" {
+		t.Fatalf("第 5、6 列没取对：%+v", nodes[0])
+	}
+	if nodes[1].SuUser != "cfgops" || nodes[1].SuPassword != "cfg-su-pw" {
+		t.Fatalf("账号与口令没按配置兜底：%+v", nodes[1])
+	}
+}
+
+// --su 下缺账号、缺口令、口令带换行、账号写法不对：各报一条，行号是清单里的行号。
+func TestBuildNodesSuCannotStart(t *testing.T) {
+	cfg := &settings{account: account{Port: 22, User: "root", Password: "pw"}}
+
+	cases := []struct {
+		name string
+		row  []string
+		want string
+	}{
+		{"缺账号", []string{"10.0.0.1", "22", "root", "pw", "", "ops-pw"}, "su 目标账号为空"},
+		{"缺口令", []string{"10.0.0.1", "22", "root", "pw", "ops", ""}, "su 目标口令为空"},
+		{"口令含换行", []string{"10.0.0.1", "22", "root", "pw", "ops", "a\nb"}, "su 目标口令里有换行"},
+		{"账号以短横开头", []string{"10.0.0.1", "22", "root", "pw", "-ops", "ops-pw"}, "su 目标账号的写法不对"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, _, fail := buildNodes([][]string{c.row}, cfg, false, true)
+			if fail == nil {
+				t.Fatal("应当起不来")
+			}
+			say := message.CannotStartBody(*fail).Text()
+			if !strings.Contains(say, c.want) {
+				t.Fatalf("话不对：%s", say)
+			}
+			if !strings.Contains(say, "行 1") {
+				t.Fatalf("要带行号：%s", say)
+			}
+		})
 	}
 }
 

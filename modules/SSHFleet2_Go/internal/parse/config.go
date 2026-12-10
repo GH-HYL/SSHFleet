@@ -30,20 +30,26 @@ const (
 	defaultTransferRetry = 1
 )
 
-// account 登录账号。
+// account 登录账号，外加 su 要切过去的那个账号。
 type account struct {
 	Port     int
 	User     string
 	Password string
+
+	// SuUser 是 `--su` 要切的账号的兜底值：清单第 5 列留空时用它。
+	SuUser string
 }
 
-// credentialCfg 凭据。password／key_password 的值语义随 Encrypt 变：
+// credentialCfg 凭据。password／key_password／su_password 的值语义随 Encrypt 变：
 // 关着加密时是密码本身，开着时是凭据文件的绝对路径。
 type credentialCfg struct {
 	Encrypt     bool
 	Key         string
 	KeyPassword string
 	SecretDir   string
+
+	// SuPassword 是 su 目标账号口令的兜底值：清单第 6 列留空时用它。
+	SuPassword string
 }
 
 // execution 执行身份与三个超时。帮助那一屏也从这里取四格。
@@ -101,8 +107,8 @@ type settings struct {
 
 // knownKeys 是认识的节与键：多一个就报「未识别字段」。
 var knownKeys = map[string]map[string]bool{
-	"account":     {"port": true, "user": true, "password": true},
-	"credential":  {"encrypt": true, "key": true, "key_password": true, "secret_dir": true},
+	"account":     {"port": true, "user": true, "password": true, "su_user": true},
+	"credential":  {"encrypt": true, "key": true, "key_password": true, "secret_dir": true, "su_password": true},
 	"execution":   {"sudo": true, "timeout_connect": true, "timeout_execute": true, "timeout_transfer": true, "transfer_retry": true},
 	"enable":      {"output_to_xlsx": true, "results_to_xlsx": true, "show_category_tips": true},
 	"interactive": {"regex": true, "case_sensitive": true},
@@ -119,10 +125,12 @@ var required = [][2]string{
 	{"account", "port"},
 	{"account", "user"},
 	{"account", "password"},
+	{"account", "su_user"},
 	{"credential", "encrypt"},
 	{"credential", "key"},
 	{"credential", "key_password"},
 	{"credential", "secret_dir"},
+	{"credential", "su_password"},
 	{"execution", "sudo"},
 	{"execution", "timeout_connect"},
 	{"execution", "timeout_execute"},
@@ -307,8 +315,10 @@ func decode(raw rawConfig) (*settings, error) {
 	}{
 		{"account", "user", &cfg.account.User},
 		{"account", "password", &cfg.account.Password},
+		{"account", "su_user", &cfg.account.SuUser},
 		{"credential", "key", &cfg.credentialCfg.Key},
 		{"credential", "key_password", &cfg.credentialCfg.KeyPassword},
+		{"credential", "su_password", &cfg.credentialCfg.SuPassword},
 		{"credential", "secret_dir", &cfg.credentialCfg.SecretDir},
 		{"interpreter", "command", &cfg.interpreter.Command},
 	} {
@@ -500,10 +510,14 @@ func resolveCredentialPaths(cfg *settings) error {
 		if cfg.credentialCfg.KeyPassword, err = normalizeConfigPath("credential.key_password", cfg.credentialCfg.KeyPassword); err != nil {
 			return err
 		}
+		if cfg.credentialCfg.SuPassword, err = normalizeConfigPath("credential.su_password", cfg.credentialCfg.SuPassword); err != nil {
+			return err
+		}
 		return nil
 	}
 	cfg.account.Password = strings.TrimSpace(cfg.account.Password)
 	cfg.credentialCfg.KeyPassword = strings.TrimSpace(cfg.credentialCfg.KeyPassword)
+	cfg.credentialCfg.SuPassword = strings.TrimSpace(cfg.credentialCfg.SuPassword)
 	return nil
 }
 

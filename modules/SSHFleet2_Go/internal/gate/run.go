@@ -183,6 +183,22 @@ func argumentRefusal(p *contract.Plan) Refusal {
 		return refuse(message.RefuseNoShellWithOtherMode())
 	}
 
+	// `--su` 的射程只到命令与脚本：撞上传、下载、批量改密、代填各说一句话。
+	// 排在改密那一段之前——同一次给了 `--su` 与 `--change-password` 时，要说的是这两者
+	// 互斥，而不是改密的哪一条附带判据。
+	if p.Run.Su {
+		switch {
+		case upload != nil:
+			return refuse(message.RefuseSuWithTransfer("-u"))
+		case download != nil:
+			return refuse(message.RefuseSuWithTransfer("-d"))
+		case passwd != nil:
+			return refuse(message.RefuseSuWithPasswd())
+		case p.Run.Answer != "":
+			return refuse(message.RefuseSuWithAnswer())
+		}
+	}
+
 	// 改密与四个批量参数互斥：老版把这一段放在进任何模式分支之前（顺序也照它）。
 	if passwd != nil {
 		switch {
@@ -226,10 +242,12 @@ func argumentRefusal(p *contract.Plan) Refusal {
 		return refuse(message.RefuseUploadNeedsPath())
 	}
 
-	// 执行身份：一对开关同时写就是自相矛盾。事实由解析站记（纸上只有一个结论字段，
-	// 装不下「两个都给」），这里只照那条事实下结论。
-	if flagConflict(p, contract.FlagPairSudo) {
-		return refuse(message.RefuseSudoConflict())
+	// 执行身份：三个开关两两互斥，同时给两个就是自相矛盾。事实由解析站记（纸上只有一个
+	// 结论字段，装不下「两个都给」），这里只照那条事实下结论；三对各自指名是哪两个。
+	for _, pair := range []string{contract.FlagPairSudo, contract.FlagPairSudoSu, contract.FlagPairNoSuSu} {
+		if flagConflict(p, pair) {
+			return refuse(message.RefuseIdentityConflict(pair))
+		}
 	}
 
 	// -c 给了但只有空白（给空串算没给，落进「模式零个」那一条）。

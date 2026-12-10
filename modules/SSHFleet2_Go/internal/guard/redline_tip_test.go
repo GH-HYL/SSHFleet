@@ -79,12 +79,14 @@ func writeRedlineConfig(t *testing.T) string {
 	body := `[account]
 port = 22
 user = "root"
+su_user = ""
 password = "pw"
 
 [credential]
 encrypt = false
 key = ""
 key_password = ""
+su_password = ""
 secret_dir = ""
 
 [execution]

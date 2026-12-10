@@ -1,0 +1,119 @@
+package execute
+
+// su 那一支的两件事：输出怎么剥、没切过去怎么归类。
+//
+// 期望值写死字面量：剥法由 ADR-0073 决定 6 钉住（先剥标记、再剥第 0 字节的前缀），
+// 分类名是随包 `config/keywords_error.conf` 第一组里那五条。
+
+import (
+	"strings"
+	"testing"
+
+	"sshfleet2/internal/contract"
+)
+
+// TestStripSuMarker 剥标记：位置不限，标记自己那个换行一并去掉。
+func TestStripSuMarker(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"紧跟在提示语后面", "Password: \x1eSSHFLEET.SU.OK\x1e\nuid=0(root)", "Password: uid=0(root)"},
+		{"前面没有提示语", "\x1eSSHFLEET.SU.OK\x1e\nhello", "hello"},
+		{"没有标记就原样交回", "Password: su: Authentication failure", "Password: su: Authentication failure"},
+	}
+	for _, c := range cases {
+		if got := stripSuMarker(c.in); got != c.want {
+			t.Errorf("%s：得到 %q，想要 %q", c.name, got, c.want)
+		}
+	}
+}
+
+// TestStripOrder 次序不能反：标记先到时前缀不在第 0 字节，先剥前缀就漏掉它。
+func TestStripOrder(t *testing.T) {
+	// 合并流里标记先到、提示语后到的那一档。
+	raw := "\x1eSSHFLEET.SU.OK\x1e\nPassword: id 输出"
+	if got := stripPasswordPrompt(stripSuMarker(raw)); got != "id 输出" {
+		t.Fatalf("按正确次序剥完应是命令输出：%q", got)
+	}
+
+	// 反过来的次序（先剥前缀、后剥标记）会把 `Password: ` 留下：这条用例钉的是「不能反」。
+	reversed := stripSuMarker(stripPasswordPrompt(raw))
+	if !strings.HasPrefix(reversed, "Password: ") {
+		t.Fatalf("反着剥会留下前缀——正说明次序要紧：%q", reversed)
+	}
+}
+
+// TestStripPasswordPromptOnlyAtHead 只剥第 0 字节处那一次，行中间的 `Password: ` 不动。
+func TestStripPasswordPromptOnlyAtHead(t *testing.T) {
+	if got := stripPasswordPrompt("ok\nPassword: 在中间"); got != "ok\nPassword: 在中间" {
+		t.Fatalf("行中间那一段不该动：%q", got)
+	}
+}
+
+// suCategories 手搓一份判据表，形状与次序照随包 `keywords_error.conf` 的第一组：
+// 五条 su 类在前，「密码过期」在它们之后。
+func suCategories() contract.Tables {
+	return contract.Tables{
+		Categories: []contract.Category{
+			{Name: "su 目标账号口令已过期", Keywords: []string{"sshfleet.run.su_password_expired", "Changing password for", "Current password:"}},
+			{Name: "su 目标账号不存在", Keywords: []string{"does not exist or the user entry does not contain all the required fields", "user * does not exist"}},
+			{Name: "su 目标账号不允许登录", Keywords: []string{"su: using restricted shell", "This account is currently not available"}},
+			{Name: "su 认证失败", Keywords: []string{"su: Authentication failure", "su: Permission denied", "incorrect password"}},
+			{Name: "su 身份切换异常", Keywords: []string{"sshfleet.run.su_not_started"}},
+			{Name: "密码过期", Keywords: []string{"You are required to change your password immediately"}},
+		},
+	}
+}
+
+// TestSuVerdict 没有退出码的那几种原文各落进自己那一类；兜底那一类抢不走具体类。
+func TestSuVerdict(t *testing.T) {
+	tables := suCategories()
+
+	notStarted := "sshfleet.run.su_not_started: no startup marker seen, identity not switched"
+	cases := []struct {
+		name string
+		text string
+		want string
+	}{
+		{"口令错", notStarted + "\nsu: Authentication failure", "su 认证失败"},
+		{"策略拒或 faillock", notStarted + "\nsu: Permission denied", "su 认证失败"},
+		{"账号不存在", notStarted + "\nuser ops does not exist", "su 目标账号不存在"},
+		{"受限 shell", notStarted + "\nsu: using restricted shell /usr/sbin/nologin", "su 目标账号不允许登录"},
+		{"口令过期", notStarted + "\nChanging password for ops", "su 目标账号口令已过期"},
+		{"认不出", notStarted + "\nsu: Error in service module", "su 身份切换异常"},
+	}
+	for _, c := range cases {
+		res := contract.NodeResult{ErrorText: c.text}
+		if got := categoryOf(contract.ModeCommand, tables, &res, ""); got != c.want {
+			t.Errorf("%s：得到 %q，想要 %q", c.name, got, c.want)
+		}
+	}
+}
+
+// TestSuVerdictWithoutExitCodeStaysOutOfCommandFailure 退出码为空时不会掉进「执行失败」那一档。
+func TestSuVerdictWithoutExitCodeStaysOutOfCommandFailure(t *testing.T) {
+	tables := suCategories()
+	res := contract.NodeResult{
+		ErrorText: "sshfleet.run.su_not_started: no startup marker seen, identity not switched\nsu: Authentication failure",
+	}
+	got := categoryOf(contract.ModeCommand, tables, &res, "")
+	if strings.HasPrefix(got, "执行失败") {
+		t.Fatalf("没有退出码不该报执行失败：%q", got)
+	}
+	if got != "su 认证失败" {
+		t.Fatalf("分类不对：%q", got)
+	}
+}
+
+// TestSuPasswordExpiredBeatsPasswordExpired su 的过期类必须赢过通用的「密码过期」。
+func TestSuPasswordExpiredBeatsPasswordExpired(t *testing.T) {
+	tables := suCategories()
+	res := contract.NodeResult{
+		ErrorText: "sshfleet.run.su_password_expired: change-password conversation detected, session closed\nChanging password for ops\nYou are required to change your password immediately",
+	}
+	if got := categoryOf(contract.ModeCommand, tables, &res, ""); got != "su 目标账号口令已过期" {
+		t.Fatalf("su 的过期类该排在「密码过期」之前：%q", got)
+	}
+}

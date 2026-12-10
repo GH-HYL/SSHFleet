@@ -51,11 +51,16 @@ func ConfirmScreen(p *contract.Plan, manifest, maskedPassword string, concurrenc
 func confirmRows(p *contract.Plan, manifest, maskedPassword string, concurrencyAdopted bool) [][2]string {
 	var t [][2]string
 
-	// 执行身份行只在上传／下载／改密出现：命令与脚本的身份要么与登录用户一致、要么被
-	// --no-shell 剥掉，不生效的身份摆一行没有信息量（老版 2026-10-28 定）。
+	// 执行身份行只在上传／下载／改密出现，外加命令与脚本加了 `--su` 的那一趟：
+	// 那三种模式的身份恒与登录用户或 root 有关，摆一行没有信息量（老版 2026-10-28 定）；
+	// `--su` 不一样——切到哪个账号是这次要确认的事，不写出来按下回车才知道跑错了。
 	switch p.Mode {
 	case contract.ModeUpload, contract.ModeDownload, contract.ModePasswd:
-		t = append(t, [2]string{"执行身份", IdentityLabel(p.Run)})
+		t = append(t, [2]string{"执行身份", IdentityLabel(p)})
+	case contract.ModeCommand, contract.ModeScript:
+		if p.Run.Su {
+			t = append(t, [2]string{"执行身份", IdentityLabel(p)})
+		}
 	}
 
 	// 解释器行只在命令／脚本模式出现，且只在解释器不是 bash 时占一行——默认值不必提醒。
@@ -132,12 +137,42 @@ func answerRows(p *contract.Plan) [][2]string {
 // IdentityLabel 「执行身份」那一格的值：取**实际生效**的那一个，不是使用者要的那一个
 // （`--sudo --no-shell` 下两者不同，记的必须是前者，老版 `Args.Identity()` 同一条）。
 //
-// 确认屏那一行与执行期日志那一格是同一个判断，只在这里成形；老版也只有一处。
-func IdentityLabel(run contract.RunParams) string {
-	if run.Sudo && !run.NoShell {
+// 确认屏那一行、执行期日志那两处是同一个判断，只在这里成形；老版也只有一处。
+// 第三态是 su：账号逐台不同，所以要看纸上的节点——全场一致才写得出一个账号名。
+func IdentityLabel(p *contract.Plan) string {
+	if p.Run.Su {
+		return suIdentity(p)
+	}
+	if p.Run.Sudo && !p.Run.NoShell {
 		return "root"
 	}
 	return "登录用户"
+}
+
+// suIdentity 第三态的那一格：`su:<账号>`；同一次里账号不止一个时写「su:多账号」，
+// 不拿第一台冒充全场。
+func suIdentity(p *contract.Plan) string {
+	first := ""
+	multi := false
+	for _, n := range p.Nodes {
+		if n.SuUser == "" {
+			continue
+		}
+		if first == "" {
+			first = n.SuUser
+			continue
+		}
+		if n.SuUser != first {
+			multi = true
+		}
+	}
+	switch {
+	case multi:
+		return "su:多账号"
+	case first != "":
+		return "su:" + first
+	}
+	return "su"
 }
 
 // concurrencyText 是并发数那一格：没指定 -n 时补一句「全部并行」，让人知道这个数从哪来。

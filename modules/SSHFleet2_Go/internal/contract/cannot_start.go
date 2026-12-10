@@ -150,6 +150,14 @@ const (
 	CannotStartRowKeyMissing      CannotStartKind = "row_key_missing"
 	CannotStartRowPasswordMissing CannotStartKind = "row_password_missing"
 
+	// su 那四条：`--su` 下才判。前两条与缺密码同形（哪一格空着），第三条是账号的写法
+	// su 认不了，第四条是「这一格送不进 stdin」——口令按行读，里面有一个换行，后半截
+	// 会被当正文。
+	CannotStartRowSuUserMissing     CannotStartKind = "row_su_user_missing"
+	CannotStartRowSuUserBad         CannotStartKind = "row_su_user_bad"
+	CannotStartRowSuPasswordMissing CannotStartKind = "row_su_password_missing"
+	CannotStartRowSuPasswordNewline CannotStartKind = "row_su_password_newline"
+
 	// 凭据预检的三条：Place 是那一格（密码／口令），Value 是回显（可能被遮蔽），Origin 是
 	// 系统原话（没有就留空）。
 	CannotStartRowCredMissing    CannotStartKind = "row_cred_missing"
@@ -158,6 +166,7 @@ const (
 	// 两条配置级的：Origin 是系统原话。
 	CannotStartRowCredConfigPassword    CannotStartKind = "row_cred_config_password"
 	CannotStartRowCredConfigKeyPassword CannotStartKind = "row_cred_config_key_password"
+	CannotStartRowCredConfigSuPassword  CannotStartKind = "row_cred_config_su_password"
 )
 
 // 提交前那几处「取值不对」（03 号单最后一批）：代填 `-a`、改密 `--change-password`、

@@ -52,6 +52,11 @@ func (c *client) runCommand(ctx context.Context, p *contract.Plan, res *contract
 		c.runAnswer(ctx, p, res)
 		return
 	}
+	// `--su`：stdin 归 su 的口令与正文，写法与其余分支差在「分两次写」，单列一支。
+	if p.Run.Su {
+		c.runSuCommand(ctx, p, res)
+		return
+	}
 	session, err := c.conn.NewSession()
 	if err != nil {
 		res.ErrorText = c.mergeBanner(msg(envSession, sessionCreateFailed, err.Error()))
@@ -108,8 +113,27 @@ func runWithTimeout(parent context.Context, session *ssh.Session, command string
 	done := make(chan error, 1)
 	go func() { done <- session.Run(command) }()
 
+	return waitDone(parent, ctx, session, done, timeout)
+}
+
+// waitSession 与 runWithTimeout 同一条收场逻辑，只是命令已经 Start 出去了：
+// su 那一支要先拿到 stdin 管道里那行口令的写权限，所以不能一步 Run 到底。
+func waitSession(parent context.Context, session *ssh.Session, timeout time.Duration) (err error, timedOut bool, cancelled bool) {
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	defer cancel()
+
+	done := make(chan error, 1)
+	go func() { done <- session.Wait() }()
+
+	return waitDone(parent, ctx, session, done, timeout)
+}
+
+// waitDone 等一次执行收场：正常返回、到点收场、被外部喊停三条路。
+//
+// 超时经 context 表达：到点就关会话，远端那条命令随之收手。
+func waitDone(parent, ctx context.Context, session *ssh.Session, done <-chan error, timeout time.Duration) (error, bool, bool) {
 	select {
-	case err = <-done:
+	case err := <-done:
 		return err, false, false
 	case <-ctx.Done():
 		_ = session.Close()

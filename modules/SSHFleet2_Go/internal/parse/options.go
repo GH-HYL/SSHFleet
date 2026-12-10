@@ -19,7 +19,8 @@ type option struct {
 	batchOrder int
 }
 
-// options 二十条：十三条带值、七条开关。顺序即帮助显示顺序（老版同序）。
+// options 二十一条：十三条带值、八条开关。顺序即帮助显示顺序（老版同序，`--su` 排在两个
+// 身份开关之后）。
 var options = []option{
 	{"-c", "--command", true, 1},
 	{"-s", "--script", true, 2},
@@ -29,6 +30,7 @@ var options = []option{
 	{"-p", "--path", true, 7},
 	{"", "--sudo", false, 14},
 	{"", "--no-sudo", false, 15},
+	{"", "--su", false, 16},
 	{"-t", "--timeout", true, 10},
 	{"-T", "--connect-timeout", true, 11},
 	{"-n", "--number", true, 8},
@@ -99,6 +101,7 @@ func helpRowsOf(f execution) []helpRow {
 		{long: "--remark"},
 		{long: "--sudo", tag: message.HelpTagCurrentConfig(f.Sudo)},
 		{long: "--no-sudo"},
+		{long: "--su"},
 		{long: "--yes"},
 		{long: "--answer"},
 		{long: "--no-shell"},

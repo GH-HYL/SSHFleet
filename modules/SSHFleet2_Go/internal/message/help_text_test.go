@@ -30,10 +30,10 @@ func TestHelpDescByLongName(t *testing.T) {
 	}
 }
 
-// 十九条说明各归其位：表里漏一条，`parse` 侧那条判据就会红在「取不到」上。
+// 二十条说明各归其位：表里漏一条，`parse` 侧那条判据就会红在「取不到」上。
 func TestHelpDescCoversEveryOption(t *testing.T) {
-	if len(helpDescs) != 19 {
-		t.Fatalf("说明 want 19 条（二十个选项里 --no-sudo 单独两版），got %d", len(helpDescs))
+	if len(helpDescs) != 20 {
+		t.Fatalf("说明 want 20 条（二十一个选项里 --no-sudo 单独两版），got %d", len(helpDescs))
 	}
 }
 

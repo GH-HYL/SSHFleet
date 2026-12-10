@@ -256,8 +256,8 @@ func (c *client) authMethods(withKeyboard bool) ([]ssh.AuthMethod, error) {
 		}
 		methods = append(methods, ssh.PublicKeys(signer))
 		c.reported = []string{authNameKey}
-		// 加了 -k 就只有密钥：纸上的密码这一台不参与认证（ADR-0070）。那一格不清掉，
-		// 改密模式还要拿它当旧密码。
+		// 加了 -k 就只有密钥：清单第 4 列这一趟装的是私钥路径，不是密码（ADR-0072 决定 5），
+		// 所以这一格本来就是空的，没有「留着当旧密码」那种事。
 		return methods, nil
 	}
 

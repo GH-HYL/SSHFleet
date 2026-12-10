@@ -42,7 +42,98 @@ func sealDownlink(p *contract.Plan) {
 			return
 		}
 	}
+	// su 那一支的下发串逐台一条：账号取自清单第 5 列，可能每台不同。拼装仍在这里做，
+	// 执行站只取成品。
+	if p.Run.Su {
+		sealSuDownlink(p)
+		return
+	}
 	p.Run.Downlink, p.Run.Stdin = downlinkOf(p)
+}
+
+// sealSuDownlink 给每台拼一条带 su 包裹的下发串。
+//
+// 纸上那个 `Run.Downlink` 只在「全场账号一致」时才填得出来：它是一条串，装不下两个账号。
+// 不一致时留空，日志照「每台一条」说——拿第一台的串冒充全场会比空着更误导。
+func sealSuDownlink(p *contract.Plan) {
+	if len(p.Nodes) == 0 {
+		p.Run.Downlink, p.Run.Stdin = suDownlinkOf(p, "")
+		return
+	}
+
+	first := ""
+	same := true
+	for i := range p.Nodes {
+		command, body := suDownlinkOf(p, p.Nodes[i].SuUser)
+		p.Nodes[i].Downlink = command
+		p.Run.Stdin = body
+		if i == 0 {
+			first = command
+			continue
+		}
+		if command != first {
+			same = false
+		}
+	}
+	if same {
+		p.Run.Downlink = first
+	}
+}
+
+// suDownlinkOf 一台机器在 su 分支下的下发串与 stdin 正文。
+//
+// 形态照 ADR-0073 决定 2：外层仍是工具那层 `sh -c`，里面是 `su - -s /bin/sh <账号> -c '<内层>'`。
+// 外层那层不省：它是「先设环境、再起解释器」的容器，与 su 的 `-c` 不是同一层。
+func suDownlinkOf(p *contract.Plan, suUser string) (downlink, stdin string) {
+	run := p.Run
+	// `--no-shell`：工具的外壳、`[env]` 与编码片段都不塞，正文落在命令行上；
+	// su 的包裹与起跑标记照加（开发者 2026-12-10 定的口径）。
+	if run.NoShell {
+		if p.Task.Command == nil {
+			return "", ""
+		}
+		return suWrapped(suMarker+p.Task.Command.Text, suUser), ""
+	}
+
+	if p.Task.Script != nil {
+		name := filepath.Base(p.Task.Script.Path)
+		inner := suEnvHead(run.Env, run.English) + suMarker + scriptInvocation(run.Interpreter, name)
+		return suWrapped(inner, suUser), p.Task.Script.Body
+	}
+	if p.Task.Command != nil {
+		inner := suEnvHead(run.Env, run.English) + suMarker + run.Interpreter
+		return suWrapped(inner, suUser), p.Task.Command.Text
+	}
+	return "", ""
+}
+
+// suWrapped 把内层那段包成 su 的一次调用，再交给工具那层 `sh -c`。
+func suWrapped(inner, suUser string) string {
+	call := "su - -s /bin/sh " + criterion.SingleQuoted(suUser) + " -c " + criterion.SingleQuoted(inner)
+	return "sh -c " + criterion.SingleQuoted(call)
+}
+
+// suMarker 起跑标记：紧贴解释器之前打印，回答「命令到底开跑没有」（ADR-0074 决定 1）。
+//
+// 尾随的空格与分号让它可以接在环境段后面，也可以接在 `--no-shell` 的原命令前面。
+const suMarker = `printf "\036SSHFLEET.SU.OK\036\n"; `
+
+// suEnvHead su 分支的环境段：与 `envHead` 同序，只是 PATH 不导出。
+//
+// PATH 归目标账号的 profile：工具拿标准目录盖过去，目标机 profile 里加的目录就没了，
+// 命令会找不到。其余变量只有工具设，没有裁决问题。
+func suEnvHead(env map[string]string, english bool) string {
+	if len(env) == 0 {
+		return envHead(nil, english)
+	}
+	rest := make(map[string]string, len(env))
+	for name, value := range env {
+		if name == "PATH" {
+			continue
+		}
+		rest[name] = value
+	}
+	return envHead(rest, english)
 }
 
 // downlinkOf 拼这一次的下发行与 stdin 正文。**全场唯一的装配点。**

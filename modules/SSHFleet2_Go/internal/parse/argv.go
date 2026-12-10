@@ -198,19 +198,32 @@ func buildPlan(cfg *settings, s scanned) (*contract.Plan, *contract.KeyRun, *con
 	p.Run.Key = given["--key"]
 	p.Run.Answer = vals["--answer"]
 	p.Run.Remark = vals["--remark"]
-	// 执行身份：纸上只留一个结论——「这一次到底用不用 sudo」。命令行给了哪个开关就按哪个算，
-	// 都没给留着配置里的值。
+	// 执行身份：纸上只留一个结论——「这一次到底用不用 sudo」「这一次要不要切账号」。命令行给了
+	// 哪个开关就按哪个算，都没给留着配置里的值。
 	//
 	// 「两个都给」不装进纸（一个布尔装不下两个事实），改成由解析站记一条 Problem：命令行
 	// 原样在这儿看得见，闸门照它拒。使用者看到的仍是一句话的拒绝，不会被静默覆盖。
-	sudoGiven, noSudoGiven := given["--sudo"], given["--no-sudo"]
+	sudoGiven, noSudoGiven, suGiven := given["--sudo"], given["--no-sudo"], given["--su"]
 	// 「给没给」与「用不用」是两条事实：改密那两条互斥问的是前者（配置默认是 root 时，
 	// 没给开关也不该报错）。
 	p.Run.SudoGiven = sudoGiven || noSudoGiven
+	// 三个身份开关两两互斥：三对都要记，只记一条会让另外两对静默通过。
 	if sudoGiven && noSudoGiven {
 		p.Problems = append(p.Problems, contract.Problem{
 			Kind:   contract.ProblemFlagConflict,
 			Option: contract.FlagPairSudo,
+		})
+	}
+	if sudoGiven && suGiven {
+		p.Problems = append(p.Problems, contract.Problem{
+			Kind:   contract.ProblemFlagConflict,
+			Option: contract.FlagPairSudoSu,
+		})
+	}
+	if noSudoGiven && suGiven {
+		p.Problems = append(p.Problems, contract.Problem{
+			Kind:   contract.ProblemFlagConflict,
+			Option: contract.FlagPairNoSuSu,
 		})
 	}
 	if sudoGiven {
@@ -219,6 +232,9 @@ func buildPlan(cfg *settings, s scanned) (*contract.Plan, *contract.KeyRun, *con
 	if noSudoGiven {
 		p.Run.Sudo = false
 	}
+	// 切账号与提权是两种结论，落到同一格上的只有「这次怎么定身份」——su 为真时 Sudo 一定是假
+	// （两者同给已经记成冲突），下游读哪一格都不会自相矛盾。
+	p.Run.Su = suGiven
 
 	// 认出五种模式：给的这些原样装进任务格，零个／多个都只记事实，由闸门下结论。
 	// -p 单独一格——命令与脚本模式下它不属于任何一种任务，却仍要判「不能搭配」。
@@ -329,7 +345,7 @@ func materials(p *contract.Plan, cfg *settings, given map[string]bool, vals map[
 		if m.headerDropped {
 			p.Notices = append(p.Notices, contract.Notice{Kind: contract.NoticeManifestHeader})
 		}
-		nodes, notices, fail := buildNodes(m.rows, cfg, given["--key"])
+		nodes, notices, fail := buildNodes(m.rows, cfg, given["--key"], given["--su"])
 		if fail != nil {
 			return fail
 		}

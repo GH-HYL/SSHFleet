@@ -55,8 +55,9 @@ func WriteManifestCopy(src, destDir string, encrypted bool) error {
 	return nil
 }
 
-// maskManifestLine 遮一行：只替换凭据那两段（第 4 列密码、第 6 列口令）在**原行**里占的那几个
-// 字符，其余字节一个都不动——副本要像 `cp` 出来的一样，BOM、引号、空白、列序统统照原样。
+// maskManifestLine 遮一行：只替换凭据那三段（第 4 列密码或私钥路径、第 6 列 su 口令、
+// 第 7 列私钥口令）在**原行**里占的那几个字符，其余字节一个都不动——副本要像 `cp` 出来的
+// 一样，BOM、引号、空白、列序统统照原样。
 //
 // 为什么不再按 CSV 读出来再拼回去：`encoding/csv` 读的时候会吃掉 BOM，写的时候按它自己的
 // 规矩决定加不加引号，拼出来那一行跟原件对不上（BOM 没了、原本带引号的变成不带）。
@@ -81,7 +82,7 @@ func maskManifestLine(line string) string {
 	out := line
 	// 从右往左替换：先动后面的段，前面那些段的偏移才不会被前一次替换搅乱。
 	for i := len(spans) - 1; i >= 0; i-- {
-		if i != credentialPassword && i != credentialPassphrase {
+		if !isCredentialColumn(i) {
 			continue
 		}
 		sp := spans[i]

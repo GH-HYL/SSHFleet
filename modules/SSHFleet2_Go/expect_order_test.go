@@ -282,12 +282,14 @@ var orderKeywordFiles = []string{"keywords_dangerous.conf", "keywords_error.conf
 const orderConfig = `[account]
 port = 10022
 user = "root"
+su_user = ""
 password = "` + orderPassword + `"
 
 [credential]
 encrypt = false
 key = ""
 key_password = ""
+su_password = ""
 secret_dir = ""
 
 [execution]

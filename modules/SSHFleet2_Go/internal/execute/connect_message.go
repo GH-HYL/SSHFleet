@@ -127,9 +127,9 @@ func noMethodFact(reported []string, noBackend bool) string {
 	}
 	head := "本次报了" + strings.Join(reported, "与")
 	if noBackend {
-		return head + "，目标机收了键盘交互却没有后端（多为目标机关着 UsePAM）；改用密钥请在第 5 列写私钥路径并加 -k，或把目标机的 UsePAM 打开"
+		return head + "，目标机收了键盘交互却没有后端（多为目标机关着 UsePAM）；改用密钥请在第 4 列写私钥路径并加 -k，或把目标机的 UsePAM 打开"
 	}
-	advice := "改用密钥请在第 5 列写私钥路径并加 -k，或确认目标机开着密码认证或键盘交互登录"
+	advice := "改用密钥请在第 4 列写私钥路径并加 -k，或确认目标机开着密码认证或键盘交互登录"
 	for _, name := range reported {
 		if name == authNameKey {
 			advice = "请确认目标机允许这把公钥登录"

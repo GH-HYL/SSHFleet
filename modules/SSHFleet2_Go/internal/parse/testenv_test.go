@@ -22,11 +22,13 @@ func writeTempConfig(t *testing.T) string {
 port = 22
 user = "root"
 password = "pw"
+su_user = ""
 
 [credential]
 encrypt = false
 key = ""
 key_password = ""
+su_password = ""
 secret_dir = ""
 
 [execution]

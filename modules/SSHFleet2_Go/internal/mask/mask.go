@@ -32,15 +32,29 @@ func Secret(s string) string {
 	return string(r[:2]) + marker + string(r[len(r)-2:])
 }
 
-// credentialColumns 是凭据在一条节点记录里的段号（0 起）：第 4 段密码、第 6 段口令。
+// credentialColumns 是凭据在一条节点记录里的段号（0 起）：第 4 段密码或私钥路径、
+// 第 6 段 su 目标口令、第 7 段私钥口令。
 //
 // 只在这里定义一次：内联清单、清单副本、「这算不算带凭据的记录」三处都读它。
+// 第 4 段密钥登录时是私钥路径，不是凭据；遮罩这一层不知道这次加没加 `-k`，所以照遮——
+// 副本是给人排查用的，遮掉一个路径只是少一截线索，反过来漏掉一个口令是事故。
 const (
 	credentialPassword   = 3
-	credentialPassphrase = 5
+	credentialSuPassword = 5
+	credentialPassphrase = 6
 )
 
-var credentialColumns = []int{credentialPassword, credentialPassphrase}
+var credentialColumns = []int{credentialPassword, credentialSuPassword, credentialPassphrase}
+
+// isCredentialColumn 这一段是不是凭据（清单副本按段号替换时用）。
+func isCredentialColumn(idx int) bool {
+	for _, col := range credentialColumns {
+		if col == idx {
+			return true
+		}
+	}
+	return false
+}
 
 // maskCredentialFields 把一条节点记录里的两个凭据段遮掉。
 //

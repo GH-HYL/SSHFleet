@@ -11,8 +11,8 @@ import (
 // cli/args.go 的 helpEntries 与 pflag 登记处抄的字面量——期望值独立于被测代码。
 
 func TestOptionTableShape(t *testing.T) {
-	if len(options) != 20 {
-		t.Fatalf("选项 want 20 条，got %d", len(options))
+	if len(options) != 21 {
+		t.Fatalf("选项 want 21 条，got %d", len(options))
 	}
 	takes := 0
 	for _, o := range options {
@@ -49,8 +49,8 @@ func TestHelpEntriesGroups(t *testing.T) {
 			blanks++
 		}
 	}
-	if groups != 5 || opts != 20 || blanks != 4 {
-		t.Errorf("组/选项/空行 want 5/20/4，got %d/%d/%d", groups, opts, blanks)
+	if groups != 5 || opts != 21 || blanks != 4 {
+		t.Errorf("组/选项/空行 want 5/21/4，got %d/%d/%d", groups, opts, blanks)
 	}
 
 	// 组标题逐字
@@ -134,6 +134,7 @@ func TestOptionNamesMatchLegacy(t *testing.T) {
 		{"-p", "--path", true},
 		{"", "--sudo", false},
 		{"", "--no-sudo", false},
+		{"", "--su", false},
 		{"-t", "--timeout", true},
 		{"-T", "--connect-timeout", true},
 		{"-n", "--number", true},

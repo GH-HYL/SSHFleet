@@ -335,9 +335,17 @@ func rowItemText(r contract.CannotStartReason) string {
 	case contract.CannotStartRowUserMissing:
 		return "用户名为空：清单第 3 列没写，配置 account.user 也没配"
 	case contract.CannotStartRowKeyMissing:
-		return "用了 -k，但没有找到可用的私钥——在第 5 列写私钥路径，或把统一私钥配到配置 credential.key"
+		return "用了 -k，但没有找到可用的私钥——在第 4 列写私钥路径，或把统一私钥配到配置 credential.key"
 	case contract.CannotStartRowPasswordMissing:
 		return "密码为空：清单第 4 列没写，配置 account.password 也没配"
+	case contract.CannotStartRowSuUserMissing:
+		return "su 目标账号为空：清单第 5 列没写，配置 account.su_user 也没配"
+	case contract.CannotStartRowSuUserBad:
+		return "su 目标账号的写法不对（" + r.Value + "）：不能以 - 开头，也不能含空白"
+	case contract.CannotStartRowSuPasswordMissing:
+		return "su 目标口令为空：清单第 6 列没写，配置 credential.su_password 也没配"
+	case contract.CannotStartRowSuPasswordNewline:
+		return "su 目标口令里有换行：口令按行送下去，换行之后那一截会被当成命令正文"
 
 	// 凭据预检那几条：`<哪一格>文件<怎么不对> → <回显>`，系统原话括在末尾。
 	case contract.CannotStartRowCredMissing:
@@ -350,6 +358,8 @@ func rowItemText(r contract.CannotStartReason) string {
 		return "配置 account.password：" + r.Origin
 	case contract.CannotStartRowCredConfigKeyPassword:
 		return "配置 credential.key_password：" + r.Origin
+	case contract.CannotStartRowCredConfigSuPassword:
+		return "配置 credential.su_password：" + r.Origin
 	}
 	panic("起不来：逐行报告里的类别 " + string(r.Kind) + " 没有模板")
 }
