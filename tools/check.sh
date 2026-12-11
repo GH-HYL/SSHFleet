@@ -25,7 +25,11 @@
 #
 # 两种情形都先过一道跳过名单：skills/、mattpocock-skills/、.dsh/、tools/、personal/、
 # docs/agents/ 六个整目录，加上根目录的 AGENTS.md，一律不查——约束类文件指名道姓写路径，
-# 不受这四条纪律管。名单只有 doc_scope_filter 那一处，改名单改那里。
+# 不受这四条纪律管。
+#
+# 审计与排查底本同样不查：`docs/issues/*/audit*`、`docs/issues/*/findings-<日期>.md`。
+# 它们是「做判断所依据的原始材料」，形态就是逐条指到锚、段落与文档——不指位置的证据没法复核。
+# 名单只有 doc_scope_filter 那一处，改名单改那里。
 #
 # ①③ 查整个文件，手动跑也查；②④ 只在提交时做——② 看本次新增的 ADR 文件，
 # ④ 只看本次新增的行。存量里「第 X 节」有几十处，按整份文件判会让碰一下就红。
@@ -153,9 +157,10 @@ touched_ask() {
 doc_scope_empty=""
 doc_check() {
 	# 谁不进文档检查：技能正文（路径常是举例）、脚本与个人工具（不承载文档）、
-	# 以及约束类文件（照 docs/agents/按需-写文档.md，它们指名道姓写路径，不受这些纪律管）。
+	# 约束类文件（照 docs/agents/按需-写文档.md，它们指名道姓写路径，不受这些纪律管），
+	# 以及审计与排查底本（同上，逐条指到锚与段落才有用）。
 	doc_scope_filter() {
-		grep -vE '^(skills|mattpocock-skills|\.dsh|tools|personal|docs/agents)/|^AGENTS\.md$' || true
+		grep -vE '^(skills|mattpocock-skills|\.dsh|tools|personal|docs/agents)/|^AGENTS\.md$|^docs/issues/[^/]+/(audit|findings-[0-9]{4}-[0-9]{2}-[0-9]{2})[^/]*(/|$)' || true
 	}
 
 	local scope
