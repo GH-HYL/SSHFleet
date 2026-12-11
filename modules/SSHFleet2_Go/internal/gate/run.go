@@ -65,6 +65,12 @@ func Run(p *contract.Plan, skipConfirm bool) (Refusal, message.Line) {
 	} else {
 		notes = message.JoinLines(notes, note)
 	}
+	// 材料那一层（ADR-0052 决定二的第五、六层）：脚本体空、太大、最外层写了 return。
+	// 排在判决之后——判决那一层用得到正文，先由它说；三种脚本只要命中一条就跑不出正确结果，
+	// 所以都在开跑前拒，一个节点都不连。
+	if r := scriptRefusal(p); r != nil {
+		return r, notes
+	}
 	// 信封合法性排在最后一道：前面几条判的都是「这次给的东西对不对」，
 	// 这一条判的是「纸本身有没有被造错」——它不该抢在人的毛病前面报。
 	if r := envelopeRefusal(p); r != nil {
@@ -78,6 +84,26 @@ func Run(p *contract.Plan, skipConfirm bool) (Refusal, message.Line) {
 	}
 	r, note := confirmRefusal(p)
 	return r, message.JoinLines(notes, note)
+}
+
+// scriptRefusal 脚本体那三条：空、超上限、最外层 return（ADR-0075 决定 7、8）。
+//
+// 三条都照解析站量好的事实判（`p.Task.Script.Facts`），闸门不看脚本文本、也不读文件。
+// 同一次只报头一条：修好它重跑，才看得见下一条。
+func scriptRefusal(p *contract.Plan) Refusal {
+	s := p.Task.Script
+	if s == nil {
+		return nil
+	}
+	switch {
+	case s.Facts.Empty:
+		return refuse(message.RefuseScriptEmpty())
+	case s.Facts.LimitMB > 0 && s.Facts.Bytes > s.Facts.LimitMB*1024*1024:
+		return refuse(message.RefuseScriptTooLarge(s.Facts.Bytes, s.Facts.LimitMB))
+	case s.Facts.TopReturn:
+		return refuse(message.RefuseScriptTopReturn())
+	}
+	return nil
 }
 
 // envelopeRefusal 验信封：标签说是哪一种活，载荷就得是那一份、而且只有那一份。

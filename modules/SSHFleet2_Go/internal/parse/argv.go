@@ -319,7 +319,7 @@ func buildPlan(cfg *settings, s scanned) (*contract.Plan, *contract.KeyRun, *con
 //
 // 交回失败只交一条：再往后读也没有意义，而且塔尖一次只报一句。
 func materials(p *contract.Plan, cfg *settings, given map[string]bool, vals map[string]string) *contract.CannotStart {
-	if fail := materialScript(p, vals); fail != nil {
+	if fail := materialScript(p, cfg, vals); fail != nil {
 		return fail
 	}
 	// 上传源的根（第五层）与它的清点（第六层）拆开：中间隔着下载目录、清单与节点，

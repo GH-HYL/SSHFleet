@@ -41,6 +41,29 @@ type CommandTask struct {
 type ScriptTask struct {
 	Path string
 	Body string
+
+	// Facts 是开跑前那三条判据要用的事实：空不空、多少字节、上限多少、最外层有没有 return。
+	//
+	// 解析站量一次写在这里，闸门照它拒——闸门不下结论，也不回头读脚本文件（ADR-0075）。
+	// 其余四种模式纸上没有这一份，零值不会被当成「量过」。
+	Facts ScriptFacts
+}
+
+// ScriptFacts 是脚本正文那三条判据的事实，全由解析站量。
+type ScriptFacts struct {
+	// Empty 是这份正文没有一条命令要跑：去掉空白之后什么都不剩；shell 家族再忽略空行与
+	// 以 # 开头的行（各家的注释符号不同，只对 shell 家族做这一层）。
+	Empty bool
+
+	// Bytes 是正文的字节数，报「多大」用。
+	Bytes int
+
+	// LimitMB 是配置 `[script] max_mb` 的原值，报「上限多少」用。
+	LimitMB int
+
+	// TopReturn 是 shell 家族里、花括号深度为 0 的地方出现了 return——那个位置在脚本体
+	// 里不合法：bash 报错后继续跑，dash 静默停下、退出码还是 0。
+	TopReturn bool
 }
 
 // UploadTask 上传模式：本机源路径，加上确认屏之前就采集好的那张表。

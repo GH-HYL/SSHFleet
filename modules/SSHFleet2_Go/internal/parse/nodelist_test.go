@@ -239,13 +239,13 @@ func TestBuildNodesKeyColumns(t *testing.T) {
 	}
 }
 
-// su 的两列：账号取第 5 列、口令取第 6 列；留空时按配置兜底。
+// su 的两列：账号只认第 5 列（配置里没有这一项），口令第 6 列留空时按配置兜底。
 func TestBuildNodesSuColumns(t *testing.T) {
-	cfg := &settings{account: account{Port: 22, User: "root", Password: "pw", SuUser: "cfgops"}, credentialCfg: credentialCfg{SuPassword: "cfg-su-pw"}}
+	cfg := &settings{account: account{Port: 22, User: "root", Password: "pw"}, credentialCfg: credentialCfg{SuPassword: "cfg-su-pw"}}
 
 	nodes, _, fail := buildNodes([][]string{
 		{"10.0.0.1", "22", "root", "pw", "ops", "ops-pw"},
-		{"10.0.0.2", "22", "root", "pw", "", ""},
+		{"10.0.0.2", "22", "root", "pw", "dba", ""},
 	}, cfg, false, true)
 	if fail != nil {
 		t.Fatalf("不该起不来：%s", message.CannotStartBody(*fail).Text())
@@ -253,8 +253,8 @@ func TestBuildNodesSuColumns(t *testing.T) {
 	if nodes[0].SuUser != "ops" || nodes[0].SuPassword != "ops-pw" {
 		t.Fatalf("第 5、6 列没取对：%+v", nodes[0])
 	}
-	if nodes[1].SuUser != "cfgops" || nodes[1].SuPassword != "cfg-su-pw" {
-		t.Fatalf("账号与口令没按配置兜底：%+v", nodes[1])
+	if nodes[1].SuUser != "dba" || nodes[1].SuPassword != "cfg-su-pw" {
+		t.Fatalf("口令没按配置兜底：%+v", nodes[1])
 	}
 }
 

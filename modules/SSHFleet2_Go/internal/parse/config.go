@@ -30,14 +30,14 @@ const (
 	defaultTransferRetry = 1
 )
 
-// account 登录账号，外加 su 要切过去的那个账号。
+// account 登录账号与凭据目录。
 type account struct {
 	Port     int
 	User     string
 	Password string
 
-	// SuUser 是 `--su` 要切的账号的兜底值：清单第 5 列留空时用它。
-	SuUser string
+	// SecretDir 是凭据目录：只给清单第 4、6、7 列写相对名时拼路径用，别处不读它。
+	SecretDir string
 }
 
 // credentialCfg 凭据。password／key_password／su_password 的值语义随 Encrypt 变：
@@ -46,10 +46,14 @@ type credentialCfg struct {
 	Encrypt     bool
 	Key         string
 	KeyPassword string
-	SecretDir   string
 
 	// SuPassword 是 su 目标账号口令的兜底值：清单第 6 列留空时用它。
 	SuPassword string
+}
+
+// scriptCfg 脚本模式的限度。正文长度只在这里量一次，闸门照它记下的事实拒。
+type scriptCfg struct {
+	MaxMB int
 }
 
 // execution 执行身份与三个超时。帮助那一屏也从这里取四格。
@@ -102,34 +106,35 @@ type settings struct {
 	Env           map[string]string
 	locale        locale
 	interpreter   interpreter
+	scriptCfg     scriptCfg
 	upload        upload
 }
 
 // knownKeys 是认识的节与键：多一个就报「未识别字段」。
 var knownKeys = map[string]map[string]bool{
-	"account":     {"port": true, "user": true, "password": true, "su_user": true},
-	"credential":  {"encrypt": true, "key": true, "key_password": true, "secret_dir": true, "su_password": true},
+	"account":     {"port": true, "user": true, "password": true, "secret_dir": true},
+	"credential":  {"encrypt": true, "key": true, "key_password": true, "su_password": true},
 	"execution":   {"sudo": true, "timeout_connect": true, "timeout_execute": true, "timeout_transfer": true, "transfer_retry": true},
 	"enable":      {"output_to_xlsx": true, "results_to_xlsx": true, "show_category_tips": true},
 	"interactive": {"regex": true, "case_sensitive": true},
 	"locale":      {"english": true},
 	"interpreter": {"command": true},
+	"script":      {"max_mb": true},
 	"upload":      {"small_file": true, "large_file": true, "medium_parallel": true},
 }
 
 // openSections 里的键名不校验（env 是任意变量名，interpreter.script 是任意后缀）。
 var openSections = map[string]bool{"env": true, "interpreter.script": true}
 
-// required 是必填清单：字段要出现，值可留空。照老版 22 条；env 那一项看的是「有没有 [env] 段」。
+// required 是必填清单：字段要出现，值可留空。照老版那批加新增的几条；env 那一项看的是「有没有 [env] 段」。
 var required = [][2]string{
 	{"account", "port"},
 	{"account", "user"},
 	{"account", "password"},
-	{"account", "su_user"},
+	{"account", "secret_dir"},
 	{"credential", "encrypt"},
 	{"credential", "key"},
 	{"credential", "key_password"},
-	{"credential", "secret_dir"},
 	{"credential", "su_password"},
 	{"execution", "sudo"},
 	{"execution", "timeout_connect"},
@@ -142,6 +147,7 @@ var required = [][2]string{
 	{"interactive", "case_sensitive"},
 	{"env", ""},
 	{"locale", "english"},
+	{"script", "max_mb"},
 	{"upload", "small_file"},
 	{"upload", "large_file"},
 	{"upload", "medium_parallel"},
@@ -308,6 +314,10 @@ func decode(raw rawConfig) (*settings, error) {
 		return nil, err
 	}
 
+	if cfg.scriptCfg.MaxMB, err = intOf(raw, "script", "max_mb"); err != nil {
+		return nil, err
+	}
+
 	// 字符串那一批：值必须写成带引号的字符串（见 stringOf）。
 	for _, f := range []struct {
 		section, key string
@@ -315,11 +325,10 @@ func decode(raw rawConfig) (*settings, error) {
 	}{
 		{"account", "user", &cfg.account.User},
 		{"account", "password", &cfg.account.Password},
-		{"account", "su_user", &cfg.account.SuUser},
+		{"account", "secret_dir", &cfg.account.SecretDir},
 		{"credential", "key", &cfg.credentialCfg.Key},
 		{"credential", "key_password", &cfg.credentialCfg.KeyPassword},
 		{"credential", "su_password", &cfg.credentialCfg.SuPassword},
-		{"credential", "secret_dir", &cfg.credentialCfg.SecretDir},
 		{"interpreter", "command", &cfg.interpreter.Command},
 	} {
 		v, err := stringOf(raw, f.section, f.key)
@@ -417,6 +426,9 @@ func validateValues(cfg *settings) error {
 	if cfg.upload.MediumParallel < 1 {
 		return fmt.Errorf("%s", message.ValueInvalidBecause("upload.medium_parallel", strconv.Itoa(cfg.upload.MediumParallel), message.ReasonPositive))
 	}
+	if cfg.scriptCfg.MaxMB < 1 {
+		return fmt.Errorf("%s", message.ValueInvalidBecause("script.max_mb", strconv.Itoa(cfg.scriptCfg.MaxMB), message.ReasonPositive))
+	}
 	if err := validateEnv(cfg.Env); err != nil {
 		return err
 	}
@@ -496,7 +508,7 @@ func validateInterpreter(it *interpreter) error {
 func resolveCredentialPaths(cfg *settings) error {
 	var err error
 	if cfg.credentialCfg.Encrypt {
-		if cfg.credentialCfg.SecretDir, err = normalizeConfigPath("credential.secret_dir", cfg.credentialCfg.SecretDir); err != nil {
+		if cfg.account.SecretDir, err = normalizeConfigPath("account.secret_dir", cfg.account.SecretDir); err != nil {
 			return err
 		}
 	}

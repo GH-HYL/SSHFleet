@@ -24,7 +24,7 @@ import (
 // materialScript 查 `-s` 那份脚本：读得到、非空、非二进制、UTF-8。
 //
 // 正文只读一次，危险检测与下发共用。
-func materialScript(p *contract.Plan, vals map[string]string) *contract.CannotStart {
+func materialScript(p *contract.Plan, cfg *settings, vals map[string]string) *contract.CannotStart {
 	script := vals["--script"]
 	if script == "" {
 		return nil
@@ -57,6 +57,9 @@ func materialScript(p *contract.Plan, vals map[string]string) *contract.CannotSt
 		// 正文整备只此一处（剥 BOM、去首尾空白）：危险检测、长度判据与实际下发
 		// 读的都是这一份。
 		p.Task.Script.Body = scriptBody(data)
+		// 开跑前那三条判据要的事实，在正文落定的同一处量：解释器这时已经定了（随模式定的，
+		// 排在本支之前），上限从配置来。
+		p.Task.Script.Facts = scriptFacts(p.Task.Script.Body, p.Run.Interpreter, cfg.scriptCfg.MaxMB)
 	}
 	return nil
 }

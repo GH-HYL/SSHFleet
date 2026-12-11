@@ -342,7 +342,7 @@ func rowItemText(r contract.CannotStartReason) string {
 	case contract.CannotStartRowPasswordMissing:
 		return "密码为空：清单第 4 列没写，配置 account.password 也没配"
 	case contract.CannotStartRowSuUserMissing:
-		return "su 目标账号为空：清单第 5 列没写，配置 account.su_user 也没配"
+		return "su 目标账号为空：清单第 5 列没写"
 	case contract.CannotStartRowSuUserBad:
 		return "su 目标账号的写法不对（" + r.Value + "）：不能以 - 开头，也不能含空白"
 	case contract.CannotStartRowSuPasswordMissing:

@@ -120,14 +120,11 @@ func buildNodes(rows [][]string, cfg *settings, useKey, su bool) ([]contract.Nod
 			unused = append(unused, lineNo)
 		}
 
-		// su 账号与口令：账号逐台不同，所以逐行补（第 5 列 > 配置 account.su_user，
-		// 第 6 列 > 配置 credential.su_password）。不发 --su 的这一趟不判这两列。
+		// su 账号与口令：账号逐台不同，只有清单第 5 列这一处（第 6 列 > 配置 credential.su_password）。
+		// 不发 --su 的这一趟不判这两列。
 		suUser, suPass := "", ""
 		if su {
 			suUser = strings.TrimSpace(row[4])
-			if suUser == "" {
-				suUser = cfg.account.SuUser
-			}
 			if suUser == "" {
 				rowErrs = append(rowErrs, contract.CannotStartReason{Kind: contract.CannotStartRowSuUserMissing})
 			} else if suUserBad(suUser) {
@@ -332,10 +329,10 @@ func resolveSecret(raw string, cfg *settings) (string, error) {
 		return "", nil
 	}
 	if !filepath.IsAbs(path) {
-		if cfg.credentialCfg.SecretDir == "" {
+		if cfg.account.SecretDir == "" {
 			return "", errNoSecretDir
 		}
-		path = filepath.Join(cfg.credentialCfg.SecretDir, path)
+		path = filepath.Join(cfg.account.SecretDir, path)
 	}
 	return credential.Secret(path, true)
 }

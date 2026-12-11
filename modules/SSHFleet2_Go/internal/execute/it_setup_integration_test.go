@@ -32,21 +32,23 @@ import (
 const testConfig = `[account]
 port     = 22
 user     = "@USER@"
-su_user  = ""
 password = "@PASS@"
+secret_dir   = ""
 
 [credential]
 encrypt      = false
 key          = ""
 key_password = ""
 su_password  = ""
-secret_dir   = ""
 
 [execution]
 sudo             = false
 timeout_connect  = 10
 timeout_execute  = 60
 timeout_transfer = 300
+
+[script]
+max_mb = 10
 
 [enable]
 output_to_xlsx     = false

@@ -251,6 +251,39 @@ func RefuseCommandEmpty() FatalBody {
 		"-c 后面跟命令原文，例如 -c \"systemctl status sshd\""))
 }
 
+// RefuseScriptEmpty 脚本正文里没有一条命令要跑。
+//
+// 「空」的口径由解析站量（去空白为空；shell 家族再忽略空行与注释行），这里只说这一屏。
+func RefuseScriptEmpty() FatalBody {
+	return shell(HeadCompliance, problem(
+		"-s 指定的脚本里没有一条命令：正文只有空白或注释",
+		"这样的脚本跑完什么都不会发生，报告里却会记一台完成",
+		"把要执行的命令写进脚本；只想跑一条命令的话直接用 -c"))
+}
+
+// RefuseScriptTooLarge 脚本正文超过配置的上限：两个数一起给，只说「太大」不知道差多远。
+func RefuseScriptTooLarge(bytes, limitMB int) FatalBody {
+	return shell(HeadCompliance, problem(
+		fmt.Sprintf("-s 指定的脚本有 %s，超过上限 %d MB", sizeText(bytes), limitMB),
+		"上限由配置 [script] max_mb 定：这么大的脚本要往每台机器各送一遍，几千台要跑很久",
+		fmt.Sprintf("把脚本裁到 %d MB 以内，或按需要调大 [script] max_mb", limitMB)))
+}
+
+// sizeText 把一个字节数写成「多少字节（多少 MB）」：两个数一起给，报大小的地方都读它。
+func sizeText(bytes int) string {
+	return fmt.Sprintf("%d 字节（%.1f MB）", bytes, float64(bytes)/(1024*1024))
+}
+
+// RefuseScriptTopReturn 脚本体最外层写了 `return`。
+//
+// 绕法是 ADR-0075 定下的那条：上传到目标机、用 `-c` 执行——那边是一条命令，`return` 合法。
+func RefuseScriptTopReturn() FatalBody {
+	return shell(HeadCompliance, problem(
+		"脚本最外层写了 return：脚本体按独立文件执行，这个位置不能用 return",
+		"有的 shell 当它是命令失败，有的直接停下、退出码还是 0——报告里看不出这一趟没跑完",
+		"把最外层的 return 改成 exit；要保留 return 的话，把脚本上传到目标机再用 -c 执行"))
+}
+
 // RefusePasswdEmpty `--change-password` 给了但只有空白。
 func RefusePasswdEmpty() FatalBody {
 	return shell(HeadCompliance, problemhint(

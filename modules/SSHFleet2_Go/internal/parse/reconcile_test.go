@@ -44,10 +44,20 @@ var sectionRenames = map[string]map[string]string{
 //
 // 放行的只是「新工程多出来的」；老工程有、新工程没有的照样报——这一条防的是重写时丢料。
 var newOnlyKeys = map[string][]string{
-	"SSHFleet.conf":             {"execution.transfer_retry", "account.su_user", "credential.su_password"},
-	"SSHFleet-for-linux.conf":   {"execution.transfer_retry", "account.su_user", "credential.su_password"},
-	"SSHFleet-for-windows.conf": {"execution.transfer_retry", "account.su_user", "credential.su_password"},
+	"SSHFleet.conf":             {"execution.transfer_retry", "credential.su_password", "script", "script.max_mb"},
+	"SSHFleet-for-linux.conf":   {"execution.transfer_retry", "credential.su_password", "script", "script.max_mb"},
+	"SSHFleet-for-windows.conf": {"execution.transfer_retry", "credential.su_password", "script", "script.max_mb"},
 	"keywords_error.conf":       {"su_prompt", "su_prompt.prompt"},
+}
+
+// movedKeys 新工程把某个键挪到了别的节：文件 → 老位置 → 新位置。
+//
+// 对账要的是「这份料一个字没少」，挪位置不算少——把老集合里那一格折成新名字再比，
+// 挪丢的（新位置也没有）照样报缺。
+var movedKeys = map[string]map[string]string{
+	"SSHFleet.conf":             {"credential.secret_dir": "account.secret_dir"},
+	"SSHFleet-for-linux.conf":   {"credential.secret_dir": "account.secret_dir"},
+	"SSHFleet-for-windows.conf": {"credential.secret_dir": "account.secret_dir"},
 }
 
 // contentSet 一个配置文件拿去对账的内容集合：
@@ -115,13 +125,29 @@ func TestConfigDirReconciles(t *testing.T) {
 
 	for _, name := range newFiles {
 		newKeys := contentSet(t, filepath.Join(newDir, name), sectionRenames[name])
-		oldKeys := contentSet(t, filepath.Join(oldDir, name), nil)
+		oldKeys := renamedKeys(contentSet(t, filepath.Join(oldDir, name), nil), movedKeys[name])
 		missing, extra := diff(newKeys, oldKeys)
 		extra = slices.DeleteFunc(extra, func(k string) bool { return slices.Contains(newOnlyKeys[name], k) })
 		if len(missing) > 0 || len(extra) > 0 {
 			t.Errorf("%s 的内容集合不一致：\n  新工程缺：%v\n  新工程多：%v", name, missing, extra)
 		}
 	}
+}
+
+// renamedKeys 按 movedKeys 把老集合里的旧位置折成新位置。
+func renamedKeys(keys []string, moves map[string]string) []string {
+	if len(moves) == 0 {
+		return keys
+	}
+	out := make([]string, 0, len(keys))
+	for _, k := range keys {
+		if to, ok := moves[k]; ok {
+			k = to
+		}
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // diff 有序集合的差集：a 有 b 没有 → extra；b 有 a 没有 → missing。

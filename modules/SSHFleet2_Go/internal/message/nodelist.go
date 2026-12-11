@@ -27,7 +27,7 @@ const ManifestGoneHint = "请检查路径是否写对；如果是内联写法，
 // 这一处不是「这一行的写法错了」，是配置缺了一项：所以句子只说找谁配、或改写成绝对路径，
 // 不催使用者去改清单。
 func CredentialRelativeWithoutSecretDir() string {
-	return "写的是相对路径，但配置里没配 credential.secret_dir；在配置的 [credential] 段配上 secret_dir，或把这一格改写成本机绝对路径"
+	return "写的是相对路径，但配置里没配 account.secret_dir；在配置的 [account] 段配上 secret_dir，或把这一格改写成本机绝对路径"
 }
 
 // ManifestHeaderDropped 是「第一行不是 IP，已当表头移除」那一行提示。

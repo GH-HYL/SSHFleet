@@ -282,21 +282,23 @@ var orderKeywordFiles = []string{"keywords_dangerous.conf", "keywords_error.conf
 const orderConfig = `[account]
 port = 10022
 user = "root"
-su_user = ""
 password = "` + orderPassword + `"
+secret_dir = ""
 
 [credential]
 encrypt = false
 key = ""
 key_password = ""
 su_password = ""
-secret_dir = ""
 
 [execution]
 sudo = true
 timeout_connect = 1
 timeout_execute = 5
 timeout_transfer = 5
+
+[script]
+max_mb = 10
 
 [enable]
 output_to_xlsx = false
