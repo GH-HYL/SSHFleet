@@ -1,19 +1,19 @@
 # AGENTS.md
 
-**这一页是入口，不装规则。** 规则平铺在 `docs/agents/` 下，分两族：`必读-` 每轮开工读，`按需-` 照动作查。这里只写一件事——什么时候读哪一份。
+**这一页是入口，不装规则。** 规则平铺在 `docs/agents/` 下，分两族：`必读` 每轮开工读，`按需-` 照动作查。这里只写一件事——什么时候读哪一份。
 
 ## 必读
 
 | 时机 | 读 |
 | --- | --- |
-| 动手之前 | `docs/agents/必读-总则.md`、`docs/agents/必读-约束.md` |
+| 动手之前 | `docs/agents/必读.md` |
 
 ## 按需
 
 | 触发场景 | 读 |
 | --- | --- |
-| 动手写代码、选落点、写测试 | `docs/agents/按需-写代码.md` |
-| 定位符号、查调用方、沿调用链追上下游 | `docs/agents/按需-查引用.md` |
+| 动手写代码、选落点、写测试（删改导出符号先 `codegraph callers`） | `docs/agents/按需-写代码.md` |
+| 定位符号、查调用方、沿调用链追上下游（先 `codegraph`，grep 只兜它看不见的三样） | `docs/agents/按需-查引用.md` |
 | 派子 agent、等它的回报、停它 | `docs/agents/按需-子agent.md` |
 | 每次跑测试（`tools/test.sh`）、连目标机 | `docs/agents/按需-测试环境.md` |
 | 起规格、拆工单、写或改 ADR／spec／工单 | `docs/agents/按需-写文档.md` |
