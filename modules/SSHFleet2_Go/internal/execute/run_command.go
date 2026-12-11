@@ -125,21 +125,80 @@ func landsPayload(p *contract.Plan) bool {
 	return p.Task.Script != nil || p.Run.Answer != ""
 }
 
-// stripToolNotices 剥掉工具自己打在合并流上的那两样，交回「落到 /tmp 没有」与「正文落盘没有」。
+// stripToolNotices 剥掉不是命令输出的那几样，交回「落到 /tmp 没有」与「正文落盘没有」。
 //
-// 两样都在工具这边写、也只有工具这边要：`/tmp` 那行只对维护者有用（某台为什么慢），
-// 载荷标记只回答「文件写好没有」——它们都不该出现在命令输出里，更不该跟着进归档与分类面
-// （ADR-0075 决定 3、5）。
+// 几样都在工具这边写、也只有工具这边要：`/tmp` 那行只对维护者有用（某台为什么慢），
+// 载荷标记只回答「文件写好没有」，那串会话上下文信令只服务认得它的终端——它们都不该
+// 出现在命令输出里，更不该跟着进归档与分类面（ADR-0075 决定 3、5）。
 //
 // expect 为假时不找标记（`--no-shell` 那一路根本没有落文件那一段），落盘就当成立。
 func stripToolNotices(raw string, expect bool) (out string, payloadTmp, landed bool) {
-	out, payloadTmp = stripPayloadDirNotice(raw)
+	out, payloadTmp = hideToolOutput(raw)
 	landed = true
 	if expect {
 		out = cutMarker(out, suPayloadMarker)
 		landed = strings.Contains(raw, suPayloadMarker)
 	}
 	return out, payloadTmp, landed
+}
+
+// hideToolOutput 剥掉「不是命令输出」的那几样，四支共用：系统那串会话上下文信令、工具自己
+// 那行 `/tmp` 兜底通知。载荷标记归 `stripToolNotices` 与 `stripPayloadMarkers` 各按自己的
+// 形态收，不在这里。
+func hideToolOutput(raw string) (out string, payloadTmp bool) {
+	return stripPayloadDirNotice(stripTerminalContext(raw))
+}
+
+// oscContextPrefix 是 systemd／UAPI 那串「分层上下文信令」的开头：`ESC ] 3008 ;`。
+//
+// 它由目标机的 `pam_systemd` 在开会话与收会话时写到终端上（`type=session`、`comm=su`、
+// `targetuser=…` 那些字段都是它带的），认得它的终端会吃掉、画分界；不认的终端——包括
+// 把字节当文本收的我们——就原样吐出来。它不是命令输出，却会跟着进 `terminal-output.txt`
+// 与分类匹配面。
+const oscContextPrefix = "\x1b]3008;"
+
+// stripTerminalContext 摘掉 OSC 3008 那几段：从开头到 ST（`ESC \`）或 BEL 为止。
+//
+// **只认 3008**：别的 OSC 是命令自己的（改标题、设颜色），一动就把 `--no-shell` 的原样
+// 下发也削了。没见到收尾的那一段（流被截断）原样留着——宁可露出乱码，也不吞掉它后面的
+// 真输出。
+func stripTerminalContext(s string) string {
+	if !strings.Contains(s, oscContextPrefix) {
+		return s
+	}
+	var b strings.Builder
+	for {
+		i := strings.Index(s, oscContextPrefix)
+		if i < 0 {
+			b.WriteString(s)
+			return b.String()
+		}
+		b.WriteString(s[:i])
+		rest := s[i+len(oscContextPrefix):]
+		end := oscContextEnd(rest)
+		if end < 0 {
+			b.WriteString(oscContextPrefix)
+			b.WriteString(rest)
+			return b.String()
+		}
+		s = rest[end:]
+	}
+}
+
+// oscContextEnd 找这一段的收尾在哪：ST 或 BEL，谁先到算谁；都不见到返回 -1。
+func oscContextEnd(rest string) int {
+	st := strings.Index(rest, "\x1b\\")
+	bel := strings.IndexByte(rest, 0x07)
+	switch {
+	case st < 0 && bel < 0:
+		return -1
+	case st < 0:
+		return bel + 1
+	case bel < 0 || st < bel:
+		return st + 2
+	default:
+		return bel + 1
+	}
 }
 
 // payloadDirNotice 是远端「脚本落在 /tmp」那一行通知的标记：`/dev/shm` 不可写时才打

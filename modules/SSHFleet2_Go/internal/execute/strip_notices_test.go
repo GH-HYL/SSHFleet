@@ -70,3 +70,29 @@ func TestStripToolNotices(t *testing.T) {
 		})
 	}
 }
+
+// OSC 3008：目标机的 pam_systemd 开会话时写在终端上的那一段，认它收尾是 ST 还是 BEL 两种都算。
+func TestStripTerminalContext(t *testing.T) {
+	start := "\x1b]3008;start=0123;user=sa;comm=su;targetuser=saok;type=session"
+	cases := []struct {
+		name string
+		in   string
+		want string
+	}{
+		{"ST 收尾", start + "\x1b\\hello", "hello"},
+		{"BEL 收尾", start + "\x07hello", "hello"},
+		{"收尾那一行", "hi\x1b]3008;end=0123\x1b\\", "hi"},
+		{"一段里两处", start + "\x1b\\mid" + start + "\x1b\\tail", "midtail"},
+		{"首行就是它", start + "\x1b\\是否继续 yes/no: yes", "是否继续 yes/no: yes"},
+		{"没有就原样", "plain output", "plain output"},
+		{"别的 OSC 不动", "\x1b]0;title\x07hello", "\x1b]0;title\x07hello"},
+		{"截断的那一段留着", "hi" + start, "hi" + start},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := stripTerminalContext(c.in); got != c.want {
+				t.Fatalf("得到 %q，想要 %q", got, c.want)
+			}
+		})
+	}
+}

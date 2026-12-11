@@ -42,8 +42,8 @@ func (c *client) runSuAnswer(ctx context.Context, p *contract.Plan, res *contrac
 		return
 	}
 
-	// `/tmp` 兜底那一行也是工具自己的：剥掉、记成事实，不进输出（ADR-0075 决定 5）。
-	raw, payloadTmp := stripPayloadDirNotice(out.String())
+	// 不是命令输出的那几样（会话上下文信令、`/tmp` 兜底那一行）剥掉，兜底记成事实、不上屏。
+	raw, payloadTmp := hideToolOutput(out.String())
 	res.PayloadTmp = payloadTmp
 	// 剥法照 su 那一支，两处的次序都不能反：先剥标记、再剥第 0 字节的提示语（ADR-0073 决定 6）。
 	stripped := trimOuterBlankLines(stripPasswordPrompt(stripPayloadMarkers(raw)))
