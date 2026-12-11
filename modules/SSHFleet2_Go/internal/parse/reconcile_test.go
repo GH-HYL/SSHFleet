@@ -47,6 +47,7 @@ var newOnlyKeys = map[string][]string{
 	"SSHFleet.conf":             {"execution.transfer_retry", "account.su_user", "credential.su_password"},
 	"SSHFleet-for-linux.conf":   {"execution.transfer_retry", "account.su_user", "credential.su_password"},
 	"SSHFleet-for-windows.conf": {"execution.transfer_retry", "account.su_user", "credential.su_password"},
+	"keywords_error.conf":       {"su_prompt", "su_prompt.prompt"},
 }
 
 // contentSet 一个配置文件拿去对账的内容集合：

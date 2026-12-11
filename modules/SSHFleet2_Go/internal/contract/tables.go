@@ -41,4 +41,10 @@ type Tables struct {
 	ExitCategories   []Category // 第二组：目的命令自己以非 0 收场时用
 	PasswdSteps      []PasswdStep
 	PasswdCategories []Category
+
+	// SuPrompts 是 su 的口令提示语候选（`config/keywords_error.conf` 的 `[[su_prompt]]`）。
+	//
+	// 闸门量一件事：`--su` 配 `-a` 时，代填的触发词不许命中它——否则那条规则会抢在
+	// 口令前面往 su 的提示里写一条不相干的内容（ADR-0076 决定 4）。必填，缺了起不来。
+	SuPrompts []string
 }

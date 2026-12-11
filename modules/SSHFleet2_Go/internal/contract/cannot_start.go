@@ -54,6 +54,9 @@ const (
 	CannotStartPasswdEmptyStep CannotStartKind = "passwd_empty_step"
 	// CannotStartPasswdNoSignal 是改密模式下「密码过期」那一分类没有关键词：一个字都不带。
 	CannotStartPasswdNoSignal CannotStartKind = "passwd_no_signal"
+	// CannotStartSuPromptEmpty 是 su 提示语候选表里有一条 prompt 空着：Place 是那一节的标题，
+	// Index 是条目序号。
+	CannotStartSuPromptEmpty CannotStartKind = "su_prompt_empty"
 )
 
 // 解析站其余十四处（03 号单）：参数用错、清单读不到、凭据预检不过三族。

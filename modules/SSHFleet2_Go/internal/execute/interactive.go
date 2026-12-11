@@ -19,6 +19,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"sshfleet2/internal/contract"
+	"sshfleet2/internal/criterion"
 )
 
 // PTY 尺寸：200 列 × 50 行，不继承本地终端尺寸——本地可能是窄窗口，远端按列宽自排版时
@@ -96,32 +97,12 @@ func (r keywordRule) find(s string, opts MatchOptions) (int, int, string, bool) 
 
 // indexFold 子串包含查找；不区分大小写时只折叠 ASCII 大小写。
 //
-// 不用 strings.ToLower：个别非 ASCII 字符转换后会变字节长度，而游标按字节推进，
-// 长度一变游标就错位。
+// 折叠那一半住 `criterion`（与闸门共用同一把尺子）：两处各写一份，判据就会各自漂。
 func indexFold(s, keyword string, caseSensitive bool) int {
 	if caseSensitive || keyword == "" {
 		return strings.Index(s, keyword)
 	}
-	return strings.Index(lowerASCII(s), lowerASCII(keyword))
-}
-
-// lowerASCII 只折叠 ASCII 大写字母；无大写时原样返回。
-func lowerASCII(s string) string {
-	var b []byte
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c < 'A' || c > 'Z' {
-			continue
-		}
-		if b == nil {
-			b = []byte(s)
-		}
-		b[i] = c + ('a' - 'A')
-	}
-	if b == nil {
-		return s
-	}
-	return string(b)
+	return strings.Index(criterion.FoldASCII(s), criterion.FoldASCII(keyword))
 }
 
 // cursorMatcher 游标匹配器：多条规则并行参与，共用一个游标，命中即推进到触发词末尾。
@@ -305,6 +286,12 @@ type sessionDriver struct {
 	session *ssh.Session
 	events  <-chan hookEvent
 	send    chan<- string
+	// onStart 在 Start 真的下发之后调一次（可为 nil）。
+	//
+	// 存在的理由只有一条：su 那一支的兜底计时器要从「会话起来了」开始数——从建钩子开始数，
+	// 慢链路上口令会在 RequestPty／Start 之前就排进发送通道，退化成「起终端先写口令」那
+	// 一格（ADR-0076 复审）。
+	onStart func()
 }
 
 // ptyHook 是 PTY 会话的输出钩子：字节写进去、事件报出来、收尾时把余下的行吐出来。
@@ -326,7 +313,7 @@ type ptyHook interface {
 // 它只管骨架：钩子收尾之后的判断（代填没送完、改密见过入场信号）仍归各自的模式——
 // 那是业务，不是协议。
 func (c *client) runPTY(ctx context.Context, res *contract.NodeResult, hook ptyHook,
-	sendCap int, downlink string, timeout time.Duration) (interactiveOutcome, bool) {
+	sendCap int, downlink string, timeout time.Duration, onStart func()) (interactiveOutcome, bool) {
 	session, stdin, err := c.startPTY()
 	if err != nil {
 		res.ErrorText = c.mergeBanner(err.Error())
@@ -341,7 +328,7 @@ func (c *client) runPTY(ctx context.Context, res *contract.NodeResult, hook ptyH
 	go pump(send, stdin)
 
 	start := time.Now()
-	outcome := c.driveSession(ctx, sessionDriver{session: session, events: hook.Events(), send: send},
+	outcome := c.driveSession(ctx, sessionDriver{session: session, events: hook.Events(), send: send, onStart: onStart},
 		downlink, timeout)
 	res.Cost = time.Since(start)
 	close(send)
@@ -373,6 +360,9 @@ func (c *client) driveSession(parent context.Context, d sessionDriver, command s
 		case <-started:
 			started = nil // 已下发，不再关注（nil 通道恒阻塞）
 			out.begun = true
+			if d.onStart != nil {
+				d.onStart()
+			}
 
 		case ev := <-d.events:
 			switch ev.kind {

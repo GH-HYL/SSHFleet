@@ -128,3 +128,66 @@ func TestLoadPasswdKeywordsRejectsDuplicateCategory(t *testing.T) {
 		t.Fatalf("两条名字不同，不该报重名：%+v", *bad)
 	}
 }
+
+// su 提示语候选表：整节必填，条目只有一个键 prompt（ADR-0076 决定 4）。
+//
+// 这里直接喂 tokenize 的产物，不落盘：判的是「这一段的形状」，与文件在哪无关。
+func TestLoadSuPrompts(t *testing.T) {
+	tokenizeOrFail := func(t *testing.T, text string) []tomlLine {
+		t.Helper()
+		lines, err := tokenize([]byte(text))
+		if err != nil {
+			t.Fatalf("样本本身不是合法的判据文件：%v", err)
+		}
+		return lines
+	}
+
+	t.Run("两条都给就两条都在", func(t *testing.T) {
+		got, bad := loadSuPrompts(tokenizeOrFail(t,
+			"[[su_prompt]]\nprompt = 'Password: '\n\n[[su_prompt]]\nprompt = '密码：'\n"))
+		if bad != nil {
+			t.Fatalf("这一份是合法的，不该报：%+v", *bad)
+		}
+		want := []string{"Password: ", "密码："}
+		if len(got) != len(want) {
+			t.Fatalf("应当读到 %d 条，实际 %d 条：%q", len(want), len(got), got)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("第 %d 条不对：得到 %q，想要 %q", i+1, got[i], want[i])
+			}
+		}
+	})
+
+	t.Run("整节缺了就起不来", func(t *testing.T) {
+		_, bad := loadSuPrompts(tokenizeOrFail(t, "[[category]]\nname = '执行超时'\n"))
+		if bad == nil {
+			t.Fatal("缺 [[su_prompt]] 应当报，不能静默放过")
+		}
+		if bad.Kind != contract.CannotStartTableEmpty || bad.Place != "su 提示语候选表" ||
+			bad.Value != "[[su_prompt]]" || bad.Origin != errorKeywordsPath {
+			t.Fatalf("这一格装错了：%+v", *bad)
+		}
+	})
+
+	t.Run("不认识的键", func(t *testing.T) {
+		_, bad := loadSuPrompts(tokenizeOrFail(t, "[[su_prompt]]\nprompt = 'Password: '\nnote = 'x'\n"))
+		if bad == nil {
+			t.Fatal("多出来的键应当报，不能静默忽略")
+		}
+		if bad.Kind != contract.CannotStartTableUnknownField || bad.Value != "note" {
+			t.Fatalf("这一格装错了：%+v", *bad)
+		}
+	})
+
+	t.Run("prompt 空着", func(t *testing.T) {
+		_, bad := loadSuPrompts(tokenizeOrFail(t,
+			"[[su_prompt]]\nprompt = 'Password: '\n\n[[su_prompt]]\nprompt = ''\n"))
+		if bad == nil {
+			t.Fatal("空的 prompt 应当报")
+		}
+		if bad.Kind != contract.CannotStartSuPromptEmpty || bad.Index != 2 {
+			t.Fatalf("这一格装错了：%+v", *bad)
+		}
+	})
+}

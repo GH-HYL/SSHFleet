@@ -11,7 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	"sshfleet2/internal/contract"
 	"sshfleet2/internal/message"
 )
 
@@ -181,10 +180,8 @@ func TestAnswerWithTablelessInterpreterStillBuilds(t *testing.T) {
 	if fail != nil {
 		t.Fatalf("解析站不该自己报错：%v", message.CannotStartBody(*fail).Text())
 	}
-	for _, pr := range p.Problems {
-		if pr.Kind == contract.ProblemInterpreterUnsupported {
-			t.Fatalf("表外解释器不该再记成「不支持」：%+v", p.Problems)
-		}
+	if len(p.Problems) > 0 {
+		t.Fatalf("表外解释器不该再记成问题：%+v", p.Problems)
 	}
 	if !strings.Contains(p.Run.Downlink, `tclsh "$f"`) {
 		t.Fatalf("下发行应当让 tclsh 读那个文件：%q", p.Run.Downlink)

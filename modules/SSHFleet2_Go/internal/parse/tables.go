@@ -31,7 +31,7 @@ func loadTables(mode contract.Mode) (contract.Tables, *contract.CannotStart) {
 	if fail != nil {
 		return contract.Tables{}, fail
 	}
-	cats, exitCats, fail := loadErrorKeywords()
+	cats, exitCats, prompts, fail := loadErrorKeywords()
 	if fail != nil {
 		return contract.Tables{}, fail
 	}
@@ -54,6 +54,7 @@ func loadTables(mode contract.Mode) (contract.Tables, *contract.CannotStart) {
 		ExitCategories:   exitCats,
 		PasswdSteps:      steps,
 		PasswdCategories: passwdCats,
+		SuPrompts:        prompts,
 	}, nil
 }
 
@@ -241,13 +242,15 @@ func validRiskLevel(level string) bool {
 const (
 	errorCategoriesKey = "category"
 	exitCategoriesKey  = "exit_code_category"
+	suPromptsKey       = "su_prompt"
 )
 
-// loadErrorKeywords 读错误分类表：两块，第一组不可为空。
-func loadErrorKeywords() ([]contract.Category, []contract.Category, *contract.CannotStart) {
+// loadErrorKeywords 读错误分类表与 su 提示语候选表（同一份文件）：前两块第一组不可为空，
+// 第三块整节必填。
+func loadErrorKeywords() ([]contract.Category, []contract.Category, []string, *contract.CannotStart) {
 	data, err := os.ReadFile(errorKeywordsPath)
 	if err != nil {
-		return nil, nil, cannotStartReason("verdict", contract.CannotStartReason{
+		return nil, nil, nil, cannotStartReason("verdict", contract.CannotStartReason{
 			Kind:   contract.CannotStartTableRead,
 			Place:  "读取错误分类关键词",
 			Value:  errorKeywordsPath,
@@ -256,7 +259,7 @@ func loadErrorKeywords() ([]contract.Category, []contract.Category, *contract.Ca
 	}
 	lines, err := tokenize(data)
 	if err != nil {
-		return nil, nil, cannotStartReason("verdict", contract.CannotStartReason{
+		return nil, nil, nil, cannotStartReason("verdict", contract.CannotStartReason{
 			Kind:   contract.CannotStartTableParse,
 			Place:  "错误分类关键词",
 			Value:  errorKeywordsPath,
@@ -265,7 +268,7 @@ func loadErrorKeywords() ([]contract.Category, []contract.Category, *contract.Ca
 	}
 	for _, section := range []string{errorCategoriesKey, exitCategoriesKey} {
 		if unknown := unknownCategoryKeys(lines, section); len(unknown) > 0 {
-			return nil, nil, cannotStartReason("verdict", contract.CannotStartReason{
+			return nil, nil, nil, cannotStartReason("verdict", contract.CannotStartReason{
 				Kind:  contract.CannotStartTableUnknownField,
 				Place: "错误分类关键词",
 				Value: strings.Join(unknown, ", "),
@@ -275,19 +278,61 @@ func loadErrorKeywords() ([]contract.Category, []contract.Category, *contract.Ca
 
 	cats, bad := buildCategories(lines, errorCategoriesKey)
 	if bad != nil {
-		return nil, nil, cannotStartReason("verdict", *bad)
+		return nil, nil, nil, cannotStartReason("verdict", *bad)
 	}
 	if len(cats) == 0 {
-		return nil, nil, cannotStartReason("verdict", contract.CannotStartReason{
+		return nil, nil, nil, cannotStartReason("verdict", contract.CannotStartReason{
 			Kind:  contract.CannotStartCategoriesEmpty,
 			Place: errorKeywordsPath,
 		})
 	}
 	exitCats, bad := buildCategories(lines, exitCategoriesKey)
 	if bad != nil {
-		return nil, nil, cannotStartReason("verdict", *bad)
+		return nil, nil, nil, cannotStartReason("verdict", *bad)
 	}
-	return cats, exitCats, nil
+	prompts, bad := loadSuPrompts(lines)
+	if bad != nil {
+		return nil, nil, nil, cannotStartReason("verdict", *bad)
+	}
+	return cats, exitCats, prompts, nil
+}
+
+// loadSuPrompts 读 su 的口令提示语候选表：一条一个 `[[su_prompt]]`，只有一个键 `prompt`。
+//
+// 必填（ADR-0076 决定 4）：整节缺了或一条都没有，闸门那条「触发词不许命中 su 提示语」就
+// 无从下手，撞一格的代价是把口令写进不相干的提示——所以按配置错误报，与其余必填项同形。
+func loadSuPrompts(lines []tomlLine) ([]string, *contract.CannotStartReason) {
+	items := arrayItems(lines, suPromptsKey)
+	out := make([]string, 0, len(items))
+	for i, item := range items {
+		for k := range item {
+			if k != "prompt" {
+				return nil, &contract.CannotStartReason{
+					Kind:  contract.CannotStartTableUnknownField,
+					Place: "su 提示语候选表",
+					Value: k,
+				}
+			}
+		}
+		text := unquote(item["prompt"])
+		if strings.TrimSpace(text) == "" {
+			return nil, &contract.CannotStartReason{
+				Kind:  contract.CannotStartSuPromptEmpty,
+				Place: "su 提示语候选表",
+				Index: i + 1,
+			}
+		}
+		out = append(out, text)
+	}
+	if len(out) == 0 {
+		return nil, &contract.CannotStartReason{
+			Kind:   contract.CannotStartTableEmpty,
+			Place:  "su 提示语候选表",
+			Value:  "[[" + suPromptsKey + "]]",
+			Origin: errorKeywordsPath,
+		}
+	}
+	return out, nil
 }
 
 // unknownCategoryKeys 分类条目里不认识的键。

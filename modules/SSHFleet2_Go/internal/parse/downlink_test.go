@@ -16,7 +16,6 @@ import (
 	"testing"
 
 	"sshfleet2/internal/contract"
-	"sshfleet2/internal/message"
 )
 
 // factoryEnv 是出厂配置里那一段 `[env]`，黄金串照它取证。
@@ -241,30 +240,5 @@ func TestExportPrefixSortsAndQuotes(t *testing.T) {
 func TestEncodingFragmentHasNoSingleQuote(t *testing.T) {
 	if strings.ContainsRune(encodingFragment, '\'') {
 		t.Fatalf("编码判断片段里出现了单引号：%s", encodingFragment)
-	}
-}
-
-// TestInterpreterTableMatchesMessageNames 表里的名字与 message 那份显示名单不许漂。
-//
-// 两处各有一份名字是规格定的（表只放机器要的，「目前支持：…」那句与顺序归 message），
-// 但名字本身必须一一对上——抄漏一个，使用者会在报错里看到工具其实不支持的名字。
-func TestInterpreterTableMatchesMessageNames(t *testing.T) {
-	got := map[string]bool{}
-	for _, n := range interpreterNames() {
-		got[n] = true
-	}
-	want := map[string]bool{}
-	for _, n := range message.SupportedInterpreters() {
-		want[n] = true
-	}
-	for n := range want {
-		if !got[n] {
-			t.Errorf("显示名单里有 %q，表里没有", n)
-		}
-	}
-	for n := range got {
-		if !want[n] {
-			t.Errorf("表里有 %q，显示名单里没有", n)
-		}
 	}
 }

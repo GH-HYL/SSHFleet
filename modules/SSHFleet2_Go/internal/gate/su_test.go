@@ -76,14 +76,6 @@ func TestSuWithOtherMode(t *testing.T) {
 			},
 			want: "--su 不能和 --change-password 一起用",
 		},
-		{
-			name: "代填",
-			edit: func(p *contract.Plan) {
-				p.Task.Command = &contract.CommandTask{Text: "id"}
-				p.Run.Answer = "y,继续"
-			},
-			want: "--su 不能和 -a 一起用",
-		},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -111,5 +103,78 @@ func TestSuAlonePasses(t *testing.T) {
 	})
 	if r, _ := Run(p, true); r != nil {
 		t.Fatalf("不该被拒：%s", firstLine(t, r.Say()))
+	}
+}
+
+// TestSuWithAnswerPasses `--su` 配 `-a` 不再互斥（ADR-0076 决定 1）：触发词离 su 的提示语
+// 够远就放行。
+func TestSuWithAnswerPasses(t *testing.T) {
+	p := planOf(contract.ModeCommand, func(p *contract.Plan) {
+		p.Task.Command = &contract.CommandTask{Text: "install.sh"}
+		p.Run.Su = true
+		p.Run.Answer = "y,是否继续"
+		p.Answers = []contract.Answer{{Value: "y", Triggers: []string{"是否继续"}}}
+		p.Tables.SuPrompts = []string{"Password: ", "密码："}
+	})
+	if r, _ := Run(p, true); r != nil {
+		t.Fatalf("触发词不碰 su 的提示语，不该被拒：%s", firstLine(t, r.Say()))
+	}
+}
+
+// TestRefuseAnswerHitsSuPrompt `--su -a` 的触发词命中 su 的口令提示语：开跑前拒。
+//
+// 命中的后果不是报错，而是那条代填抢在口令前面往 su 的提示里写东西（ADR-0076 决定 4）。
+func TestRefuseAnswerHitsSuPrompt(t *testing.T) {
+	cases := []struct {
+		name    string
+		trigger string
+		want    string
+	}{
+		{
+			name:    "英文形态整条",
+			trigger: "Password: ",
+			want:    "选项/参数合规性检查未通过：--su 不能和这条代填一起用：触发词 \"Password: \" 会命中 su 的口令提示语 \"Password: \"",
+		},
+		{
+			name:    "只命中一截也算",
+			trigger: "assword",
+			want:    "选项/参数合规性检查未通过：--su 不能和这条代填一起用：触发词 \"assword\" 会命中 su 的口令提示语 \"Password: \"",
+		},
+		{
+			name:    "中文形态",
+			trigger: "密码：",
+			want:    "选项/参数合规性检查未通过：--su 不能和这条代填一起用：触发词 \"密码：\" 会命中 su 的口令提示语 \"密码：\"",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p := planOf(contract.ModeCommand, func(p *contract.Plan) {
+				p.Task.Command = &contract.CommandTask{Text: "install.sh"}
+				p.Run.Su = true
+				p.Run.Answer = "y," + c.trigger
+				p.Answers = []contract.Answer{{Value: "y", Triggers: []string{c.trigger}}}
+				p.Tables.SuPrompts = []string{"Password: ", "密码："}
+			})
+			r, _ := Run(p, true)
+			if r == nil {
+				t.Fatal("撞上 su 的提示语，应当开跑前拒")
+			}
+			if got := firstLine(t, r.Say()); got != c.want {
+				t.Fatalf("话不对：\n got  %q\n want %q", got, c.want)
+			}
+		})
+	}
+}
+
+// 不开 `--su` 时同一条触发词不拦：那时流里没有 su 的提示语，撞不上。
+func TestAnswerHitsSuPromptOnlyUnderSu(t *testing.T) {
+	p := planOf(contract.ModeCommand, func(p *contract.Plan) {
+		p.Task.Command = &contract.CommandTask{Text: "install.sh"}
+		p.Run.Answer = "y,Password: "
+		p.Answers = []contract.Answer{{Value: "y", Triggers: []string{"Password: "}}}
+		p.Tables.SuPrompts = []string{"Password: "}
+	})
+	if r, _ := Run(p, true); r != nil {
+		t.Fatalf("不开 --su 不该按这条拒：%s", firstLine(t, r.Say()))
 	}
 }

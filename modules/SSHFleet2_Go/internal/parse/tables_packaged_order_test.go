@@ -16,7 +16,7 @@ func TestPackagedCategoryOrderPutsClientFailedFirst(t *testing.T) {
 	// 判据表路径是随包写死的相对路径，没有注入点：切到模块根，让它按 ./config 找到。
 	t.Chdir(filepath.Join("..", ".."))
 
-	cats, _, fail := loadErrorKeywords()
+	cats, _, _, fail := loadErrorKeywords()
 	if fail != nil {
 		t.Fatalf("随包判据表读不起来：%+v", *fail)
 	}

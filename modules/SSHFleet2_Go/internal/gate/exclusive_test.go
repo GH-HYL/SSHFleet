@@ -119,29 +119,6 @@ func TestAnswerAtLimitPasses(t *testing.T) {
 	}
 }
 
-// 表外解释器：解析站只记事实，闸门照它拒，并列出目前支持的那几个。
-func TestRefuseAnswerUnsupportedInterpreter(t *testing.T) {
-	plan := planOf(contract.ModeCommand, func(p *contract.Plan) {
-		p.Task.Command = &contract.CommandTask{Text: "install.sh"}
-		p.Run.Answer = "y,继续"
-		p.Problems = append(p.Problems, contract.Problem{
-			Kind:   contract.ProblemInterpreterUnsupported,
-			Option: "--answer",
-			Raw:    "tclsh",
-		})
-	})
-	r, _ := Run(plan, false)
-	if r == nil {
-		t.Fatal("表外解释器应当拒绝")
-	}
-	body := ansiEscape.ReplaceAllString(r.Say().Text(), "")
-	for _, want := range []string{"-a 代填不支持解释器", "tclsh", "目前支持：bash", "php"} {
-		if !strings.Contains(body, want) {
-			t.Fatalf("话里少了 %q：%s", want, body)
-		}
-	}
-}
-
 // —— 09 号单：三道门与并发建议（走 --yes 那条路，不问人、只留痕） ——
 
 // 上传并发建议：建议值不等于当前生效值时，非交互自动采纳并留痕；纸上那一格跟着改。

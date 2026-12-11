@@ -55,6 +55,9 @@ func reasonText(r contract.CannotStartReason) string {
 	case contract.CannotStartPasswdNoSignal:
 		return "改密缺少触发条件" + reasonTail("判据文件里「密码过期」分类没有关键词，工具认不出哪台机器要改密") +
 			hintTail("该分类在 config/keywords_error.conf，别删它")
+	case contract.CannotStartSuPromptEmpty:
+		return r.Place + "第 " + strconv.Itoa(r.Index) + " 条的 prompt 是空的" +
+			hintTail("写 su 打出来的提示原文，例如 'Password: '")
 
 	// 改密提示词表的条目层：前缀是「改密配置第 N 条 step：」。
 	case contract.CannotStartPasswdStepNoKeywords:

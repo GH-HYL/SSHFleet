@@ -128,10 +128,6 @@ const (
 	ProblemMultiMode     ProblemKind = "multi_mode"     // 同时给了多个模式
 	ProblemFlagConflict  ProblemKind = "flag_conflict"  // 一对互斥开关同时给了
 	ProblemExtraArgs     ProblemKind = "extra_args"     // 多出几段位置参数：值里的空格没加引号
-
-	// ProblemInterpreterUnsupported 是「`-a` 碰上表外的解释器」：解析站拼不出下发行，
-	// 只记这条事实交给闸门。判「不过」仍只归闸门，解析站自己不下结论。
-	ProblemInterpreterUnsupported ProblemKind = "interpreter_unsupported"
 )
 
 // Problem 一条事实：哪个选项、原值是什么、哪一处对不上。

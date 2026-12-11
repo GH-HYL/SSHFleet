@@ -76,6 +76,9 @@ func sealSuDownlink(p *contract.Plan) {
 // 形态照 ADR-0075 决定 2：外层仍是工具那层 `sh -c`，里面是 `su - -s /bin/sh <账号> -c '<内层>'`。
 // 内层段序：环境段 → 起跑标记 → 落文件 → 载荷标记 → 解释器 → 取码清理。
 // 起跑标记在落文件之前不只为了顺序好看：它排在 `cat` 之后就是互锁（ADR-0075 决定 3）。
+//
+// `-a` 那一支与不开 su 时同形（ADR-0075 决定 9）：正文编成 base64 走命令行、落同一个文件，
+// stdin 整条留给口令与代填——切了身份之后那个挑终端的程序照样能问、代填照样能答。
 func suDownlinkOf(p *contract.Plan, suUser string) (downlink, stdin string) {
 	run := p.Run
 	// `--no-shell`：工具的外壳、`[env]` 与编码片段都不塞，正文落在命令行上；
@@ -85,6 +88,20 @@ func suDownlinkOf(p *contract.Plan, suUser string) (downlink, stdin string) {
 			return "", ""
 		}
 		return suWrapped(suMarker+payloadMarker+p.Task.Command.Text, suUser), ""
+	}
+
+	if run.Answer != "" {
+		body, name := "", fixedScriptName
+		switch {
+		case p.Task.Script != nil:
+			body, name = p.Task.Script.Body, scriptFileBase(p.Task.Script.Path)
+		case p.Task.Command != nil:
+			body = p.Task.Command.Text
+		}
+		inner := suEnvHead(run.Env, run.English) + suMarker + dropHead(name) +
+			dropWriteEncoded(base64.StdEncoding.EncodeToString([]byte(body))) +
+			payloadMarker + dropRun(run.Interpreter, false)
+		return suWrapped(inner, suUser), ""
 	}
 
 	if p.Task.Script != nil {
@@ -328,8 +345,7 @@ func quoteEnvValue(v string) string {
 // 表住解析站一处：一行一个名字，只带一格机器要的东西——是不是 shell 家族。闸门那条
 // 「最外层 `return`」要它；其余各格随正文落文件一起退场（ADR-0075 影响）。
 //
-// **表里不放句子、也不放显示顺序**：「目前支持：…」那句与名字的先后归 `message`
-// （唯一改字处）。两边名字不许漂——解析站有一条用例按集合比对。
+// 表里不放句子、也不放显示顺序——面向使用者的解释器名单只剩这一张表。
 
 // interpreterInfo 解释器登记项。
 type interpreterInfo struct {
@@ -354,15 +370,6 @@ var interpreterTable = []interpreterInfo{
 	{"perl", false},
 	{"ruby", false},
 	{"php", false},
-}
-
-// interpreterNames 是表里的名字（无序）：只给对账用例用，不面向使用者。
-func interpreterNames() []string {
-	out := make([]string, 0, len(interpreterTable))
-	for _, it := range interpreterTable {
-		out = append(out, it.name)
-	}
-	return out
 }
 
 // interpreterInfoOf 按归一后的标准名查表：`/bin/sh`、`zsh5`、`perl -w`、`php8.1` 都认。

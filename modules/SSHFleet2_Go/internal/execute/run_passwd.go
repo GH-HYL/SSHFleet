@@ -30,7 +30,7 @@ const passwdCommand = ":"
 func (c *client) passwd(ctx context.Context, p *contract.Plan, res *contract.NodeResult) {
 	out := &lockedBuffer{}
 	hook := newPasswdHook(out, p, c.node.Password)
-	outcome, ok := c.runPTY(ctx, res, hook, hook.budget()+1, passwdCommand, seconds(p.Run.TimeoutExecute))
+	outcome, ok := c.runPTY(ctx, res, hook, hook.budget()+1, passwdCommand, seconds(p.Run.TimeoutExecute), nil)
 	if !ok {
 		return
 	}

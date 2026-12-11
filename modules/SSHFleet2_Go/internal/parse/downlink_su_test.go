@@ -6,6 +6,7 @@ package parse
 // 起跑标记 → 解释器），PATH 不进 `export`。
 
 import (
+	"encoding/base64"
 	"strings"
 	"testing"
 
@@ -114,6 +115,62 @@ func TestSuDownlinkNoShell(t *testing.T) {
 	}
 	if p.Run.Stdin != "" {
 		t.Fatalf("这一支 stdin 只有口令，不该有正文：%q", p.Run.Stdin)
+	}
+}
+
+// TestSuDownlinkAnswerEncodesScript `--su` 配 `-a`：正文编成 base64 走命令行、落脚本原名那个
+// 文件，stdin 整条留给口令与代填（ADR-0075 决定 9）。
+func TestSuDownlinkAnswerEncodesScript(t *testing.T) {
+	p := &contract.Plan{
+		Mode: contract.ModeScript,
+		Task: contract.Task{Script: &contract.ScriptTask{Path: "/tmp/deploy.sh", Body: "echo hi"}},
+		Run:  contract.RunParams{Su: true, Interpreter: "bash", Env: factoryEnv, Answer: "y,继续"},
+		Nodes: []contract.Node{
+			{SuUser: "ops"},
+		},
+	}
+	sealDownlink(p)
+
+	got := unescapeQuote(p.Nodes[0].Downlink)
+	encoded := base64.StdEncoding.EncodeToString([]byte("echo hi"))
+	if !strings.Contains(got, `printf %s `+encoded+` | base64 -d > "$f") || exit 1;`) {
+		t.Fatalf("正文没按 base64 落到文件：%q", got)
+	}
+	if strings.Contains(got, "echo hi") {
+		t.Fatalf("脚本文本不该出现在命令行里：%q", got)
+	}
+	if !strings.Contains(got, `f="$d"/'deploy.sh'`) {
+		t.Fatalf("落点该是脚本原名：%q", got)
+	}
+	if !strings.Contains(got, `su - -s /bin/sh 'ops' -c `) {
+		t.Fatalf("su 的包裹不对：%q", got)
+	}
+	if p.Run.Stdin != "" {
+		t.Fatalf("给了 -a 时 stdin 只有口令与代填，不该有正文：%q", p.Run.Stdin)
+	}
+	if strings.Index(got, "SSHFLEET.SU.OK") > strings.Index(got, `f="$d"`) {
+		t.Fatalf("起跑标记必须在落文件之前：%q", got)
+	}
+	if !strings.Contains(got, `printf "\036SSHFLEET.SU.GO\036\n"; bash "$f"`) {
+		t.Fatalf("载荷标记该在解释器之前：%q", got)
+	}
+}
+
+// TestSuDownlinkAnswerCommandUsesFixedName 命令模式没有脚本名：落点用固定名，解释器读它。
+func TestSuDownlinkAnswerCommandUsesFixedName(t *testing.T) {
+	p := suPlan("ops", "install.sh")
+	p.Run.Answer = "y,是否继续"
+	sealDownlink(p)
+
+	got := unescapeQuote(p.Nodes[0].Downlink)
+	if !strings.Contains(got, fixedScriptName) {
+		t.Fatalf("命令模式该用固定名落盘：%q", got)
+	}
+	if !strings.Contains(got, `bash "$f"; r=$?; rm -f "$f"; exit $r`) {
+		t.Fatalf("解释器该读那个文件：%q", got)
+	}
+	if p.Run.Stdin != "" {
+		t.Fatalf("给了 -a 时 stdin 不该有正文：%q", p.Run.Stdin)
 	}
 }
 

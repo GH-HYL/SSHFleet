@@ -41,13 +41,16 @@ var suExpireMarks = [][]byte{
 	[]byte("Current password:"),
 }
 
-// suWatch 一边把输出写进缓冲，一边盯三件事：起跑标记出现没有、载荷标记出现没有、
+// suWatch 一边盯输出，一边记三件事：起跑标记出现没有、载荷标记出现没有、
 // 改密问答开始了没有。
 //
 // 起跑标记之后仍要继续扫：载荷标记排在它后面，停下就看不见「文件没写好」那一路。
 // 改密问答只在起跑标记之前认——标记之后那句话是命令自己的。
+//
+// 它只管观测（`observe`），写往哪里由调用方定：不加代填那一路直接裹住输出缓冲，
+// 加了代填那一路裹住代填的钩子（`suAnswerHook`）。
 type suWatch struct {
-	out *lockedBuffer
+	out *lockedBuffer // 走代填那一路为 nil：那里字节由代填的钩子落缓冲，它只负责观测
 
 	mu       sync.Mutex
 	tail     []byte
@@ -67,13 +70,25 @@ func newSuWatch(out *lockedBuffer) *suWatch {
 	}
 }
 
+// Write 是「不走代填」那一路的用法：先落缓冲，再观测。走代填那一路不调它（`out` 为 nil）。
 func (w *suWatch) Write(p []byte) (int, error) {
+	if w.out == nil {
+		w.observe(p)
+		return len(p), nil
+	}
 	n, err := w.out.Write(p)
+	w.observe(p)
+	return n, err
+}
 
+// observe 看这一段字节：第一字节到了没有、两枚标记与改密问答出现没有。
+//
+// 它只回答「看到了什么」，不写任何东西——写这一半取决于走哪条会话（ADR-0076 决定 2）。
+func (w *suWatch) observe(p []byte) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.expiring || w.landed {
-		return n, err
+		return
 	}
 	w.tail = append(w.tail, p...)
 	if len(w.tail) > suWatchTail {
@@ -85,7 +100,7 @@ func (w *suWatch) Write(p []byte) (int, error) {
 	}
 	if !w.landed && bytes.Contains(w.tail, []byte(suPayloadMarker)) {
 		w.landed = true
-		return n, err
+		return
 	}
 	if !w.started {
 		for _, mark := range suExpireMarks {
@@ -96,7 +111,6 @@ func (w *suWatch) Write(p []byte) (int, error) {
 			}
 		}
 	}
-	return n, err
 }
 
 func (w *suWatch) hasMarker() bool {
@@ -168,29 +182,48 @@ func (c *client) runSuCommand(ctx context.Context, p *contract.Plan, res *contra
 	res.TimedOut, res.Cancelled = f.timedOut, f.cancelled
 
 	// 剥法两支共用：先剥标记、再剥第 0 字节的提示语（次序不能反）。
-	stripped := stripPasswordPrompt(stripPayloadMarkers(out.String()))
+	v := suVerdictOf(watch, f, trimOuterBlankLines(stripPasswordPrompt(stripPayloadMarkers(out.String()))))
+	res.Output, res.ExitCode = v.output, v.code
+	res.ErrorText = c.noteBeforeHint(v.note, v.msg)
+}
+
+// suVerdictFacts 一次 su 执行按判定表落下来的三样：命令输出、退出码、报错那一段。
+//
+// output 为空表示这一支不该写输出（口令过期、身份没切）：那时给人看的是握手原文。
+type suVerdictFacts struct {
+	output string
+	code   *int
+	note   string // 报错第一段：远端原文，或握手原文
+	msg    string // 这一支的报文；判出命令自己开跑的那一支不说话
+}
+
+// suVerdictOf su 的判定表（ADR-0075 决定 3）：两枚标记与改密问答 → 退出码与报错。
+//
+// 判据只有这一份，su 的两支（不带代填、带代填）都照它落；差别全在额外那句报文上。
+func suVerdictOf(w *suWatch, f endFacts, stripped string) suVerdictFacts {
 	switch {
-	case watch.hasLanded():
+	case w.hasLanded():
 		// 文件写好了、命令开跑了：退出码是命令自己的，输出剥干净之后就是命令的输出。
-		res.Output = trimOuterBlankLines(stripped)
-		res.ExitCode = f.exitCode
-		res.ErrorText = c.noteBeforeHint(deref(f.errText), "")
-	case watch.hasMarker():
+		return suVerdictFacts{output: stripped, code: f.exitCode, note: deref(f.errText)}
+	case w.hasMarker():
 		// 身份切过去了、正文没落盘：写文件那条命令的退出码不算本次任务的码。
-		res.Output = trimOuterBlankLines(stripped)
-		res.ExitCode = nil
-		res.ErrorText = c.noteBeforeHint(deref(f.errText),
-			msg(envRun, runPayloadNotDelivered, "no payload marker seen, script never landed"))
-	case watch.hasExpired():
+		return suVerdictFacts{
+			output: stripped,
+			note:   deref(f.errText),
+			msg:    msg(envRun, runPayloadNotDelivered, "no payload marker seen, script never landed"),
+		}
+	case w.hasExpired():
 		// 口令过期：已经关了会话，一个字节的输入都不补（ADR-0074 决定 6）。
-		res.ExitCode = nil
-		res.ErrorText = c.noteBeforeHint(strings.TrimSpace(stripped),
-			msg(envRun, runSuPasswordExpired, "change-password conversation detected, session closed"))
+		return suVerdictFacts{
+			note: strings.TrimSpace(stripped),
+			msg:  msg(envRun, runSuPasswordExpired, "change-password conversation detected, session closed"),
+		}
 	default:
 		// 没有起跑标记：身份没切过去，su 的 1 不是命令的 1——退出码置空，握手原文留着给人看。
-		res.ExitCode = nil
-		res.ErrorText = c.noteBeforeHint(strings.TrimSpace(stripped),
-			msg(envRun, runSuNotStarted, "no startup marker seen, identity not switched"))
+		return suVerdictFacts{
+			note: strings.TrimSpace(stripped),
+			msg:  msg(envRun, runSuNotStarted, "no startup marker seen, identity not switched"),
+		}
 	}
 }
 
@@ -220,12 +253,16 @@ func stripPayloadMarkers(s string) string {
 }
 
 // cutMarker 把一处标记连同紧随的换行摘掉；没有就原样返回。
+//
+// 换行连 `\r` 一起吃：终端下的输出是 `\x1e…\x1e\r\n`，只摘 `\n` 会把 `\r` 留在原位，
+// 后面归一成空行、跟着进日志与分类匹配面（ADR-0076 影响）。
 func cutMarker(s, marker string) string {
 	i := strings.Index(s, marker)
 	if i < 0 {
 		return s
 	}
-	rest := strings.TrimPrefix(s[i+len(marker):], "\n")
+	rest := strings.TrimPrefix(s[i+len(marker):], "\r\n")
+	rest = strings.TrimPrefix(rest, "\n")
 	return s[:i] + rest
 }
 

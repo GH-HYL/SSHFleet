@@ -6,6 +6,7 @@ import (
 	"sshfleet2/internal/archive"
 	"sshfleet2/internal/ask"
 	"sshfleet2/internal/contract"
+	"sshfleet2/internal/criterion"
 	"sshfleet2/internal/message"
 )
 
@@ -183,7 +184,8 @@ func argumentRefusal(p *contract.Plan) Refusal {
 		return refuse(message.RefuseNoShellWithOtherMode())
 	}
 
-	// `--su` 的射程只到命令与脚本：撞上传、下载、批量改密、代填各说一句话。
+	// `--su` 的射程只到命令与脚本：撞上传、下载、批量改密各说一句话。
+	// 与 `-a` 不再互斥——正文落文件之后 stdin 只剩口令与代填，两条分得开（ADR-0076 决定 1）。
 	// 排在改密那一段之前——同一次给了 `--su` 与 `--change-password` 时，要说的是这两者
 	// 互斥，而不是改密的哪一条附带判据。
 	if p.Run.Su {
@@ -194,8 +196,6 @@ func argumentRefusal(p *contract.Plan) Refusal {
 			return refuse(message.RefuseSuWithTransfer("-d"))
 		case passwd != nil:
 			return refuse(message.RefuseSuWithPasswd())
-		case p.Run.Answer != "":
-			return refuse(message.RefuseSuWithAnswer())
 		}
 	}
 
@@ -272,20 +272,55 @@ func argumentRefusal(p *contract.Plan) Refusal {
 		case download != nil:
 			return refuse(message.RefuseAnswerWithDownload())
 		}
-		// 表外解释器：解析站拼不出下发行，只记了一条事实，这里下结论。
-		for _, pr := range p.Problems {
-			if pr.Kind == contract.ProblemInterpreterUnsupported {
-				return refuse(message.RefuseAnswerUnsupportedInterpreter(pr.Raw))
+		// `--su` 时再加一条：触发词不许命中 su 的口令提示语，否则那条代填会抢在口令前面
+		// 往 su 的提示里写一条不相干的内容（ADR-0076 决定 4）。
+		if p.Run.Su {
+			if trigger, prompt, hit := suPromptCollision(p); hit {
+				return refuse(message.RefuseAnswerHitsSuPrompt(trigger, prompt))
 			}
 		}
 		// 长度：量的是**整条下发行**（老版上限 98304 字节，写死不开放配置）。
 		// 理由：整条远端命令行是 sshd 以 `$SHELL -c "<整条>"` 交给内核 execve 的单个 argv 串，
 		// 受 MAX_ARG_STRLEN 约束；留 25% 余量，不把线算死。
-		if line := len(p.Run.Downlink); line > answerLimit {
+		//
+		// su 那一路的串逐台一条（账号取自清单），全场一致时才填进纸上那一格——所以这里
+		// 取最长的那条量，不能因为纸上空着就放过。
+		if line := longestDownlink(p); line > answerLimit {
 			return refuse(message.RefuseAnswerTooLong(answerBody(p), line, answerLimit))
 		}
 	}
 	return nil
+}
+
+// suPromptCollision 代填的触发词与 su 的提示语撞车：命中就交回那条触发词与那句提示语。
+//
+// 判法是「把提示语当输出看，这条触发词会不会在它上面响」——尺子与执行站同一个
+// （`criterion.Matches`），不在这里另写一份（ADR-0076 决定 4）。
+// 候选表里没有的形态，这一步拦不住（ADR-0076 复审已记）。
+func suPromptCollision(p *contract.Plan) (trigger, prompt string, hit bool) {
+	for _, a := range p.Answers {
+		for _, t := range a.Triggers {
+			for _, y := range p.Tables.SuPrompts {
+				if criterion.Matches(t, y, p.Run.MatchRegex, p.Run.MatchCaseSensitive) {
+					return t, y, true
+				}
+			}
+		}
+	}
+	return "", "", false
+}
+
+// longestDownlink 这次要发出去的最长那条下发串。
+//
+// su 分支的串逐台一条，纸上那一格只在全场账号一致时才有；两处取最大，量到的就是真要发的那一条。
+func longestDownlink(p *contract.Plan) int {
+	longest := len(p.Run.Downlink)
+	for _, n := range p.Nodes {
+		if len(n.Downlink) > longest {
+			longest = len(n.Downlink)
+		}
+	}
+	return longest
 }
 
 // answerLimit 是 `-a` 下发行的字节上限（写死，不开放配置）。

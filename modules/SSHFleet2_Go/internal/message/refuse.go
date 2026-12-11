@@ -2,7 +2,6 @@ package message
 
 import (
 	"fmt"
-	"strings"
 
 	"sshfleet2/internal/contract"
 )
@@ -221,11 +220,15 @@ func RefuseSuWithPasswd() FatalBody {
 		"改的是登录账号自己的口令，与执行身份无关")
 }
 
-// RefuseSuWithAnswer `--su` 撞代填：两条都要独占 stdin。
-func RefuseSuWithAnswer() FatalBody {
-	return shell(HeadCompliance, problemhint(
-		"--su 不能和 -a 一起用",
-		"两条都要独占 stdin；su 只等一个固定的起跑标记，代填要认触发词，撞在一条流上会互相读走"))
+// RefuseAnswerHitsSuPrompt `--su` 配 `-a` 时，某条触发词会命中 su 的口令提示语。
+//
+// 撞上的后果不是报错：那条代填会抢在口令前面往 su 的提示里写一条不相干的内容，
+// 于是口令可能被当成答案送出去、整台机器白跑（ADR-0076 决定 4）。
+func RefuseAnswerHitsSuPrompt(trigger, prompt string) FatalBody {
+	return shell(HeadCompliance, problem(
+		"--su 不能和这条代填一起用：触发词 "+quote(trigger)+" 会命中 su 的口令提示语 "+quote(prompt),
+		"命中的后果不是报错——那条代填会抢在口令前面往 su 的提示里写一条不相干的内容",
+		"改这条代填的触发词，别让它匹配 su 的提示语；候选表在 config/keywords_error.conf 的 [[su_prompt]]"))
 }
 
 // RefuseManifestMissing 没给 `-f`：节点清单是必填项，这一次连它都没有。
@@ -296,14 +299,4 @@ func RefuseAnswerTooLong(body, line, limit int) FatalBody {
 		"-a 参数下发的命令太长：正文 %d 字节，下发 %d 字节，上限 %d 字节\n"+
 			"提示：请把正文控制在 7 万字节以内（代填要把正文编进命令行，长度受它限制）",
 		body, line, limit))
-}
-
-// RefuseAnswerUnsupportedInterpreter `-a` 不支持这个解释器：表外的名字没有统一的
-// 「一段程序文本」入口，硬跑只会静默不跑（perl 用 -c 甚至只做语法检查）。
-func RefuseAnswerUnsupportedInterpreter(interpreter string) FatalBody {
-	return shell(HeadCompliance, fmt.Sprintf(
-		"-a 代填不支持解释器 %q\n"+
-			"目前支持：%s\n"+
-			"提示：请改 %s 的 [interpreter]，换成上面这些；或去掉 -a 后重跑",
-		interpreter, strings.Join(SupportedInterpreters(), "、"), ConfigShownPath))
 }

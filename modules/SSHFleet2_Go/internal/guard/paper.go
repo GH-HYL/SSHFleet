@@ -152,6 +152,8 @@ var paperFields = []PaperField{
 	{"Category", "Tip", PaperConfig},
 	{"PasswdStep", "Keywords", PaperConfig},
 	{"PasswdStep", "Value", PaperConfig},
+	// su 的口令提示语候选：`[[su_prompt]]` 抄上来的原值，闸门拿它判「触发词撞没撞上」。
+	{"Tables", "SuPrompts", PaperConfig},
 
 	// 这次干什么（task.go）
 	{"Task", "Path", PaperFact},
