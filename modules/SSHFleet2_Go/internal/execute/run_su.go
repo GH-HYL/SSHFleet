@@ -23,10 +23,10 @@ import (
 
 const (
 	// suStartMarker 起跑标记的可见形态：身份切过去了，正文可以送。
-	suStartMarker = "\x1eSSHFLEET.SU.OK\x1e"
+	suStartMarker = markByte + contract.MarkerSuStart + markByte
 
 	// suPayloadMarker 载荷标记的可见形态：文件已经写好，解释器就要启动（ADR-0075 决定 2）。
-	suPayloadMarker = "\x1eSSHFLEET.SU.GO\x1e"
+	suPayloadMarker = markByte + contract.MarkerPayload + markByte
 
 	// suPasswordPrompt 是 su 的提示语：合并流第 0 字节那一截，剥掉它，它就不进输出与分类面。
 	suPasswordPrompt = "Password: "
@@ -41,10 +41,10 @@ var suExpireMarks = [][]byte{
 	[]byte("Current password:"),
 }
 
-// suWatch 一边盯输出，一边记三件事：起跑标记出现没有、载荷标记出现没有、
-// 改密问答开始了没有。
+// suWatch 一边盯输出，一边记两件事：起跑标记出现没有、改密问答开始了没有。
 //
-// 起跑标记之后仍要继续扫：载荷标记排在它后面，停下就看不见「文件没写好」那一路。
+// 载荷标记不在这里认——它决定的是「文件写好没有」，收工时手上就有完整输出，
+// 全文搜一次比逐块猜准（同一条判据别处也是这么判的）。
 // 改密问答只在起跑标记之前认——标记之后那句话是命令自己的。
 //
 // 它只管观测（`observe`），写往哪里由调用方定：不加代填那一路直接裹住输出缓冲，
@@ -55,7 +55,6 @@ type suWatch struct {
 	mu       sync.Mutex
 	tail     []byte
 	started  bool
-	landed   bool
 	expiring bool
 
 	startedCh  chan struct{}
@@ -81,34 +80,29 @@ func (w *suWatch) Write(p []byte) (int, error) {
 	return n, err
 }
 
-// observe 看这一段字节：第一字节到了没有、两枚标记与改密问答出现没有。
+// observe 看这一段字节：起跑标记到了没有、改密问答开始了没有。
 //
 // 它只回答「看到了什么」，不写任何东西——写这一半取决于走哪条会话（ADR-0076 决定 2）。
 func (w *suWatch) observe(p []byte) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.expiring || w.landed {
+	if w.expiring || w.started {
 		return
 	}
 	w.tail = append(w.tail, p...)
 	if len(w.tail) > suWatchTail {
 		w.tail = w.tail[len(w.tail)-suWatchTail:]
 	}
-	if !w.started && bytes.Contains(w.tail, []byte(suStartMarker)) {
+	if bytes.Contains(w.tail, []byte(suStartMarker)) {
 		w.started = true
 		close(w.startedCh)
-	}
-	if !w.landed && bytes.Contains(w.tail, []byte(suPayloadMarker)) {
-		w.landed = true
 		return
 	}
-	if !w.started {
-		for _, mark := range suExpireMarks {
-			if bytes.Contains(w.tail, mark) {
-				w.expiring = true
-				close(w.expiringCh)
-				break
-			}
+	for _, mark := range suExpireMarks {
+		if bytes.Contains(w.tail, mark) {
+			w.expiring = true
+			close(w.expiringCh)
+			break
 		}
 	}
 }
@@ -117,12 +111,6 @@ func (w *suWatch) hasMarker() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.started
-}
-
-func (w *suWatch) hasLanded() bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	return w.landed
 }
 
 func (w *suWatch) hasExpired() bool {
@@ -181,11 +169,12 @@ func (c *client) runSuCommand(ctx context.Context, p *contract.Plan, res *contra
 	f := endFactsOf(err, timedOut, cancelled)
 	res.TimedOut, res.Cancelled = f.timedOut, f.cancelled
 
-	// 不是命令输出的那几样（会话上下文信令、`/tmp` 兜底那一行）剥掉，兜底记成事实、不上屏。
-	raw, payloadTmp := hideToolOutput(out.String())
-	res.PayloadTmp = payloadTmp
+	// 不是命令输出的那几样（会话上下文信令、落点通知）剥掉，落点记成事实、不上屏。
+	raw, dir := hideToolOutput(out.String())
+	res.PayloadDir = dir
 	// 剥法两支共用：先剥标记、再剥第 0 字节的提示语（次序不能反）。
-	v := suVerdictOf(watch, f, trimOuterBlankLines(stripPasswordPrompt(stripPayloadMarkers(raw))))
+	landed := strings.Contains(raw, suPayloadMarker)
+	v := suVerdictOf(landed, watch, f, trimOuterBlankLines(stripPasswordPrompt(stripPayloadMarkers(raw))))
 	res.Output, res.ExitCode = v.output, v.code
 	res.ErrorText = c.noteBeforeHint(v.note, v.msg)
 }
@@ -203,9 +192,10 @@ type suVerdictFacts struct {
 // suVerdictOf su 的判定表（ADR-0075 决定 3）：两枚标记与改密问答 → 退出码与报错。
 //
 // 判据只有这一份，su 的两支（不带代填、带代填）都照它落；差别全在额外那句报文上。
-func suVerdictOf(w *suWatch, f endFacts, stripped string) suVerdictFacts {
+// 载荷标记由调用方全文搜一次传进来——它决定「文件写好没有」，收工时手上就有完整输出。
+func suVerdictOf(landed bool, w *suWatch, f endFacts, stripped string) suVerdictFacts {
 	switch {
-	case w.hasLanded():
+	case landed:
 		// 文件写好了、命令开跑了：退出码是命令自己的，输出剥干净之后就是命令的输出。
 		return suVerdictFacts{output: stripped, code: f.exitCode, note: deref(f.errText)}
 	case w.hasMarker():
@@ -213,7 +203,7 @@ func suVerdictOf(w *suWatch, f endFacts, stripped string) suVerdictFacts {
 		return suVerdictFacts{
 			output: stripped,
 			note:   deref(f.errText),
-			msg:    msg(envRun, runPayloadNotDelivered, "no payload marker seen, script never landed"),
+			msg:    payloadNotDeliveredNote(f.timedOut),
 		}
 	case w.hasExpired():
 		// 口令过期：已经关了会话，一个字节的输入都不补（ADR-0074 决定 6）。
@@ -225,7 +215,7 @@ func suVerdictOf(w *suWatch, f endFacts, stripped string) suVerdictFacts {
 		// 没有起跑标记：身份没切过去，su 的 1 不是命令的 1——退出码置空，握手原文留着给人看。
 		return suVerdictFacts{
 			note: strings.TrimSpace(stripped),
-			msg:  msg(envRun, runSuNotStarted, "no startup marker seen, identity not switched"),
+			msg:  suNotStartedNote(f.timedOut),
 		}
 	}
 }

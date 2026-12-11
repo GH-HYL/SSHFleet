@@ -1,17 +1,20 @@
 package execute
 
-// 工具自己打在合并流上的两样不该上屏：`/tmp` 兜底通知与载荷标记。
+// 工具自己打在合并流上的那几样不该上屏：两行落点通知与载荷标记。
 //
-// 它们只回答维护者的问题（某台为什么慢）与「文件写好没有」，写进输出就跟着进归档、
-// 报告与分类匹配面（ADR-0075 决定 3、5）。
+// 它们只回答维护者的问题（某台为什么慢、某台为什么没落地）与「文件写好没有」，
+// 写进输出就跟着进归档、报告与分类匹配面（ADR-0075 决定 3、5）。
 
 import (
 	"strings"
 	"testing"
+
+	"sshfleet2/internal/contract"
 )
 
 func TestStripToolNotices(t *testing.T) {
-	notice := "\x1eSSHFLEET.DIR.TMP\x1e"
+	tmpNotice := "\x1eSSHFLEET.DIR.TMP\x1e"
+	noneNotice := "\x1eSSHFLEET.DIR.NONE\x1e"
 	marker := "\x1eSSHFLEET.SU.GO\x1e"
 
 	cases := []struct {
@@ -19,7 +22,7 @@ func TestStripToolNotices(t *testing.T) {
 		raw        string
 		expect     bool
 		want       string
-		wantTmp    bool
+		wantDir    contract.PayloadDir
 		wantLanded bool
 	}{
 		{
@@ -38,11 +41,18 @@ func TestStripToolNotices(t *testing.T) {
 		},
 		{
 			name:       "落到 /tmp 那一行整行摘掉",
-			raw:        notice + "\r\n" + marker + "\r\nhi\r\n",
+			raw:        tmpNotice + "\r\n" + marker + "\r\nhi\r\n",
 			expect:     true,
 			want:       "hi\r\n",
-			wantTmp:    true,
+			wantDir:    contract.PayloadDirTmp,
 			wantLanded: true,
+		},
+		{
+			name:    "两个目录都不可写：那一行也摘掉，落点记成「哪都没落下」",
+			raw:     noneNotice + "\r\nhi\r\n",
+			expect:  true,
+			want:    "hi\r\n",
+			wantDir: contract.PayloadDirNone,
 		},
 		{
 			name:       "--no-shell 不等标记",
@@ -54,17 +64,17 @@ func TestStripToolNotices(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, tmp, landed := stripToolNotices(c.raw, c.expect)
+			got, dir, landed := stripToolNotices(c.raw, c.expect)
 			if got != c.want {
 				t.Fatalf("输出不对：得到 %q，想要 %q", got, c.want)
 			}
-			if tmp != c.wantTmp {
-				t.Fatalf("「落到 /tmp」这一格不对：得到 %v，想要 %v", tmp, c.wantTmp)
+			if dir != c.wantDir {
+				t.Fatalf("「脚本落在哪」这一格不对：得到 %q，想要 %q", dir, c.wantDir)
 			}
 			if landed != c.wantLanded {
 				t.Fatalf("「正文落盘」这一格不对：得到 %v，想要 %v", landed, c.wantLanded)
 			}
-			if strings.Contains(got, marker) || strings.Contains(got, notice) {
+			if strings.Contains(got, marker) || strings.Contains(got, tmpNotice) || strings.Contains(got, noneNotice) {
 				t.Fatalf("剥完还留着工具自己的标记：%q", got)
 			}
 		})

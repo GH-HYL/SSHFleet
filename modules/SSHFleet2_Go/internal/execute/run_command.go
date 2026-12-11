@@ -91,9 +91,9 @@ func (c *client) runCommand(ctx context.Context, p *contract.Plan, res *contract
 	start := time.Now()
 	err, timedOut, cancelled := runWithTimeout(ctx, session, command, seconds(p.Run.TimeoutExecute))
 	res.Cost = time.Since(start)
-	// 工具自己打在合并流上的那两样（`/tmp` 兜底通知、载荷标记）不上屏，只变成事实。
+	// 工具自己打在合并流上的那几样（落点通知、载荷标记）不上屏，只变成事实。
 	var delivered bool
-	res.Output, res.PayloadTmp, delivered = stripToolNotices(out.String(), landsPayload(p))
+	res.Output, res.PayloadDir, delivered = stripToolNotices(out.String(), landsPayload(p))
 	res.Output = trimOuterBlankLines(res.Output)
 
 	// 结束信号 → 事实字段（单点在 endFactsOf）。
@@ -109,12 +109,36 @@ func (c *client) runCommand(ctx context.Context, p *contract.Plan, res *contract
 		note = abortMessage(true)
 	}
 	// 正文该落盘却没落成：写文件那条命令的退出码不是本次任务的码，置空并记一条报文。
-	// 超时与中断不往这一格塞——那两件的现场是「跑到一半被收掉」，另有标志说。
-	if !delivered && !f.timedOut && !f.cancelled {
+	// 中断不往这一格塞——那件的现场是「跑到一半被按停」，另有标志说；到点收场要报，
+	// 但报的是另一条（见 `payloadNotDeliveredNote`）。
+	if !delivered && !f.cancelled {
 		res.ExitCode = nil
-		note = msg(envRun, runPayloadNotDelivered, "no payload marker seen, script never landed")
+		note = payloadNotDeliveredNote(f.timedOut)
 	}
 	res.ErrorText = c.noteBeforeHint(deref(f.errText), note)
+}
+
+// payloadNotDeliveredNote 「正文没落盘」那一条报文，三支共用（`-s`／`-a`／su 的两支）。
+//
+// 到点与写不进去分开说：超时的现场是「送到一半到点了」，该去查网络与超时配置；
+// 没超时才是「目标机写不进去」，该去查盘与权限。两条都落无码组——写文件那条命令的
+// 退出码不是本次任务的码（ADR-0075 决定 3）。
+func payloadNotDeliveredNote(timedOut bool) string {
+	if timedOut {
+		return msg(envRun, runPayloadTimeout, "payload write cut off by timeout, script never landed")
+	}
+	return msg(envRun, runPayloadNotDelivered, "no payload marker seen, script never landed")
+}
+
+// suNotStartedNote 「身份没切过去」那一条报文，su 的两支共用。
+//
+// 到点与失败分开说：到点时起跑标记还没出现，多半卡在口令或 PAM 上；没超时才轮到
+// 「su 回了话但没切过去」那一类。两种都置空退出码——su 的 1 不是命令的 1（ADR-0074）。
+func suNotStartedNote(timedOut bool) string {
+	if timedOut {
+		return msg(envRun, runSuTimeout, "timeout before startup marker, su did not finish")
+	}
+	return msg(envRun, runSuNotStarted, "no startup marker seen, identity not switched")
 }
 
 // landsPayload 这一趟要不要等载荷标记：正文落成文件的两种模式才等（`-s` 与 `-a`）。
@@ -125,28 +149,28 @@ func landsPayload(p *contract.Plan) bool {
 	return p.Task.Script != nil || p.Run.Answer != ""
 }
 
-// stripToolNotices 剥掉不是命令输出的那几样，交回「落到 /tmp 没有」与「正文落盘没有」。
+// stripToolNotices 剥掉不是命令输出的那几样，交回「脚本落在哪」与「正文落盘没有」。
 //
-// 几样都在工具这边写、也只有工具这边要：`/tmp` 那行只对维护者有用（某台为什么慢），
-// 载荷标记只回答「文件写好没有」，那串会话上下文信令只服务认得它的终端——它们都不该
-// 出现在命令输出里，更不该跟着进归档与分类面（ADR-0075 决定 3、5）。
+// 几样都在工具这边写、也只有工具这边要：落点通知只对维护者有用（某台为什么慢、
+// 某台为什么没落地），载荷标记只回答「文件写好没有」，那串会话上下文信令只服务认得
+// 它的终端——它们都不该出现在命令输出里，更不该跟着进归档与分类面（ADR-0075 决定 3、5）。
 //
 // expect 为假时不找标记（`--no-shell` 那一路根本没有落文件那一段），落盘就当成立。
-func stripToolNotices(raw string, expect bool) (out string, payloadTmp, landed bool) {
-	out, payloadTmp = hideToolOutput(raw)
+func stripToolNotices(raw string, expect bool) (out string, dir contract.PayloadDir, landed bool) {
+	out, dir = hideToolOutput(raw)
 	landed = true
 	if expect {
 		out = cutMarker(out, suPayloadMarker)
 		landed = strings.Contains(raw, suPayloadMarker)
 	}
-	return out, payloadTmp, landed
+	return out, dir, landed
 }
 
 // hideToolOutput 剥掉「不是命令输出」的那几样，四支共用：系统那串会话上下文信令、工具自己
-// 那行 `/tmp` 兜底通知。载荷标记归 `stripToolNotices` 与 `stripPayloadMarkers` 各按自己的
-// 形态收，不在这里。
-func hideToolOutput(raw string) (out string, payloadTmp bool) {
-	return stripPayloadDirNotice(stripTerminalContext(raw))
+// 打的落点通知。载荷标记归 `stripToolNotices` 与 `stripPayloadMarkers` 各按自己的形态收，
+// 不在这里。
+func hideToolOutput(raw string) (out string, dir contract.PayloadDir) {
+	return stripDirNotices(stripTerminalContext(raw))
 }
 
 // oscContextPrefix 是 systemd／UAPI 那串「分层上下文信令」的开头：`ESC ] 3008 ;`。
@@ -201,27 +225,41 @@ func oscContextEnd(rest string) int {
 	}
 }
 
-// payloadDirNotice 是远端「脚本落在 /tmp」那一行通知的标记：`/dev/shm` 不可写时才打
-// （ADR-0075 决定 5，形状在解析站的 `dropNotice`）。
-const payloadDirNotice = "\x1eSSHFLEET.DIR.TMP\x1e"
+// markByte 标记两侧包着的那个 RS 字节；名字住 `contract`，两端各自拼形态。
+const markByte = "\x1e"
 
-// stripPayloadDirNotice 把那一行通知从输出里整行摘掉，并回答「摘到没有」。
+// 落点通知的两枚标记：内存盘不可写退了 `/tmp`、两个目录都不可写（形状在解析站的
+// `dropNotice` 与 `dropNoDir`）。
+const (
+	payloadDirTmpNotice  = markByte + contract.MarkerDirTmp + markByte
+	payloadDirNoneNotice = markByte + contract.MarkerDirNone + markByte
+)
+
+// stripDirNotices 把落点通知那几行从输出里整行摘掉，交回「脚本落在哪」。
 //
 // 摘掉的原因它不属于命令的输出：留着会跟着进终端、`terminal-output.txt` 与分类匹配面。
-// 换成事实再走日志，是因为它只对维护者有用（某台为什么慢），且两千台逐台上屏会刷屏。
-func stripPayloadDirNotice(s string) (string, bool) {
-	if !strings.Contains(s, payloadDirNotice) {
-		return s, false
+// 换成事实再走日志，是因为它只对维护者有用，且两千台逐台上屏会刷屏。
+// 两枚都见到时以「哪都没落下」为准——那一台根本没跑起来。
+func stripDirNotices(s string) (string, contract.PayloadDir) {
+	dir := contract.PayloadDir("")
+	switch {
+	case strings.Contains(s, payloadDirNoneNotice):
+		dir = contract.PayloadDirNone
+	case strings.Contains(s, payloadDirTmpNotice):
+		dir = contract.PayloadDirTmp
+	}
+	if dir == "" {
+		return s, ""
 	}
 	lines := strings.Split(s, "\n")
 	kept := lines[:0]
 	for _, line := range lines {
-		if strings.Contains(line, payloadDirNotice) {
+		if strings.Contains(line, payloadDirTmpNotice) || strings.Contains(line, payloadDirNoneNotice) {
 			continue
 		}
 		kept = append(kept, line)
 	}
-	return strings.Join(kept, "\n"), true
+	return strings.Join(kept, "\n"), dir
 }
 
 // runWithTimeout 执行超时与外部取消两条路，后两个返回值把「到点收场 / 被喊停」

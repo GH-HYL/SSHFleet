@@ -54,15 +54,17 @@ func TestStripPasswordPromptOnlyAtHead(t *testing.T) {
 }
 
 // suCategories 手搓一份判据表，形状与次序照随包 `keywords_error.conf` 的第一组：
-// 五条 su 类在前，「密码过期」在它们之后。
+// su 那几条在前，「密码过期」在它们之后。两条超时类也在——su 的两支都会撞上它们。
 func suCategories() contract.Tables {
 	return contract.Tables{
 		Categories: []contract.Category{
 			{Name: "su 目标账号口令已过期", Keywords: []string{"sshfleet.run.su_password_expired", "Changing password for", "Current password:"}},
 			{Name: "su 目标账号不存在", Keywords: []string{"does not exist or the user entry does not contain all the required fields", "user * does not exist"}},
 			{Name: "su 目标账号不允许登录", Keywords: []string{"su: using restricted shell", "This account is currently not available"}},
+			{Name: "su 认证阶段超时", Keywords: []string{"sshfleet.run.su_timeout"}},
 			{Name: "su 认证失败", Keywords: []string{"su: Authentication failure", "su: Permission denied", "incorrect password"}},
 			{Name: "su 身份切换异常", Keywords: []string{"sshfleet.run.su_not_started"}},
+			{Name: "写脚本超时", Keywords: []string{"sshfleet.run.payload_timeout"}},
 			{Name: "密码过期", Keywords: []string{"You are required to change your password immediately"}},
 		},
 	}
@@ -84,6 +86,8 @@ func TestSuVerdict(t *testing.T) {
 		{"受限 shell", notStarted + "\nsu: using restricted shell /usr/sbin/nologin", "su 目标账号不允许登录"},
 		{"口令过期", notStarted + "\nChanging password for ops", "su 目标账号口令已过期"},
 		{"认不出", notStarted + "\nsu: Error in service module", "su 身份切换异常"},
+		{"认证阶段就超时", "sshfleet.run.su_timeout: timeout before startup marker, su did not finish", "su 认证阶段超时"},
+		{"写脚本超时", "sshfleet.run.payload_timeout: payload write cut off by timeout, script never landed", "写脚本超时"},
 	}
 	for _, c := range cases {
 		res := contract.NodeResult{ErrorText: c.text}
@@ -116,5 +120,24 @@ func TestSuPasswordExpiredBeatsPasswordExpired(t *testing.T) {
 	}
 	if got := categoryOf(contract.ModeCommand, tables, &res, ""); got != "su 目标账号口令已过期" {
 		t.Fatalf("su 的过期类该排在「密码过期」之前：%q", got)
+	}
+}
+
+// TestVerdictNotesSplitTimeout 到点收场与写不进去各说各的：两条报文不许合成一条。
+//
+// 合起来的代价不是丑：运维看到「没落盘」会去查盘与权限，而超时的现场是「送到一半到点了」，
+// 该查网络与超时配置。两个环节的判据不同，报出来的话就不能是同一句。
+func TestVerdictNotesSplitTimeout(t *testing.T) {
+	if got, want := payloadNotDeliveredNote(true), "sshfleet.run.payload_timeout: payload write cut off by timeout, script never landed"; got != want {
+		t.Fatalf("超时的「正文没落盘」报文不对：\n got  %q\n want %q", got, want)
+	}
+	if got, want := payloadNotDeliveredNote(false), "sshfleet.run.payload_not_delivered: no payload marker seen, script never landed"; got != want {
+		t.Fatalf("没超时的「正文没落盘」报文不对：\n got  %q\n want %q", got, want)
+	}
+	if got, want := suNotStartedNote(true), "sshfleet.run.su_timeout: timeout before startup marker, su did not finish"; got != want {
+		t.Fatalf("超时的「身份没切」报文不对：\n got  %q\n want %q", got, want)
+	}
+	if got, want := suNotStartedNote(false), "sshfleet.run.su_not_started: no startup marker seen, identity not switched"; got != want {
+		t.Fatalf("没超时的「身份没切」报文不对：\n got  %q\n want %q", got, want)
 	}
 }

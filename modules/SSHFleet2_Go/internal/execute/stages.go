@@ -19,12 +19,17 @@ const (
 	runTimeout  = "timeout"  // 命令跑太久，到点收场
 	runRejected = "rejected" // 目标机接受了连接，但拒绝执行这条命令（没跑起来，没有退出码）
 
-	// run 里 su 那一支的两条现象：一边是口令过期转成改密问答，一边是压根没见到起跑标记。
-	// 两条都是现象，不是结论——归哪一类由判据表说。
+	// run 里 su 那一支的三条现象：口令过期转成改密问答、到点还没切过去、压根没见到起跑标记。
+	// 三条都是现象，不是结论——归哪一类由判据表说。
 	runSuPasswordExpired = "su_password_expired"
+	runSuTimeout         = "su_timeout"
 	runSuNotStarted      = "su_not_started"
 
 	// runPayloadNotDelivered 是「正文没落盘」：正文该落成文件，但载荷标记没出现。
 	// 写文件那条命令的退出码不算本次任务的码，所以这一格配的是无码组（ADR-0075 决定 3）。
 	runPayloadNotDelivered = "payload_not_delivered"
+
+	// runPayloadTimeout 是「正文送到一半到点了」：落文件那一段没走完，载荷标记没出现。
+	// 与上一条分开——写不进去查盘与权限，到点查网络与超时配置，两处要查的东西不同。
+	runPayloadTimeout = "payload_timeout"
 )

@@ -26,10 +26,10 @@ func (c *client) runAnswer(ctx context.Context, p *contract.Plan, res *contract.
 		return
 	}
 
-	// 工具自己打在合并流上的那两样（`/tmp` 兜底通知、载荷标记）不上屏，只变成事实；
+	// 工具自己打在合并流上的那几样（落点通知、载荷标记）不上屏，只变成事实；
 	// 走交互分支的 `-s -a` 与 `-a` 同样要落文件，所以同样等标记。
 	var delivered bool
-	res.Output, res.PayloadTmp, delivered = stripToolNotices(out.String(), landsPayload(p))
+	res.Output, res.PayloadDir, delivered = stripToolNotices(out.String(), landsPayload(p))
 	res.Output = trimOuterBlankLines(res.Output)
 
 	f := endFactsOf(outcome.err, outcome.timedOut, outcome.canceled)
@@ -42,9 +42,9 @@ func (c *client) runAnswer(ctx context.Context, p *contract.Plan, res *contract.
 	// 留到这儿再接：先接报文、再接提示，别让报文落到提示后面。
 	reason := answerFacts(p, res, hook, &outcome)
 	// 正文该落盘却没落成：写文件那条命令的退出码不是本次任务的码，置空并把原因排在代填那句之前。
-	if !delivered && !f.timedOut && !f.cancelled {
+	if !delivered && !f.cancelled {
 		res.ExitCode = nil
-		reason = appendText(msg(envRun, runPayloadNotDelivered, "no payload marker seen, script never landed"), reason)
+		reason = appendText(payloadNotDeliveredNote(f.timedOut), reason)
 	}
 	res.ErrorText = c.noteBeforeHint(deref(f.errText), reason)
 	// 末尾这一段逐条列出没送出去的：被按停不等于那些条已经送出去了，中断时照列（老版同）。

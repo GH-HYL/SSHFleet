@@ -9,6 +9,7 @@ package execute
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
 
@@ -42,9 +43,9 @@ func (c *client) runSuAnswer(ctx context.Context, p *contract.Plan, res *contrac
 		return
 	}
 
-	// 不是命令输出的那几样（会话上下文信令、`/tmp` 兜底那一行）剥掉，兜底记成事实、不上屏。
-	raw, payloadTmp := hideToolOutput(out.String())
-	res.PayloadTmp = payloadTmp
+	// 不是命令输出的那几样（会话上下文信令、落点通知）剥掉，落点记成事实、不上屏。
+	raw, dir := hideToolOutput(out.String())
+	res.PayloadDir = dir
 	// 剥法照 su 那一支，两处的次序都不能反：先剥标记、再剥第 0 字节的提示语（ADR-0073 决定 6）。
 	stripped := trimOuterBlankLines(stripPasswordPrompt(stripPayloadMarkers(raw)))
 	f := endFactsOf(outcome.err, outcome.timedOut, outcome.canceled)
@@ -52,7 +53,7 @@ func (c *client) runSuAnswer(ctx context.Context, p *contract.Plan, res *contrac
 	// 代填的收尾要在超时与中断落到纸上之后判：它读的正是这两格。
 	reason := answerFacts(p, res, hook.inner, &outcome)
 
-	v := suVerdictOf(hook.watch, f, stripped)
+	v := suVerdictOf(strings.Contains(raw, suPayloadMarker), hook.watch, f, stripped)
 	res.Output, res.ExitCode = v.output, v.code
 	res.ErrorText = c.noteBeforeHint(v.note, appendText(v.msg, reason))
 	res.ErrorText = appendText(res.ErrorText, message.AnswerMissedNote(p.Answers, res.Answer.Missed))

@@ -123,17 +123,24 @@ func suWrapped(inner, suUser string) string {
 	return "sh -c " + criterion.SingleQuoted(call)
 }
 
+// 标记的形态：`printf` 用八进制转义 `\036` 打那个 RS 字节，下发行里因此只有可见字符，
+// 日志与报告里的「命令行」一行还读得懂。名字住 `contract`，这里只拼头尾。
+const (
+	markHead = `printf "\036`
+	markTail = `\036\n"; `
+)
+
 // suMarker 起跑标记：身份切过去了，正文可以送（ADR-0075 决定 2）。
 //
 // 它在落文件那一段**之前**：排在 `cat > 文件` 之后会互锁——`cat` 等正文、正文等标记。
 // 尾随的空格与分号让它可以接在环境段后面，也可以接在 `--no-shell` 的原命令前面。
-const suMarker = `printf "\036SSHFLEET.SU.OK\036\n"; `
+const suMarker = markHead + contract.MarkerSuStart + markTail
 
 // payloadMarker 载荷标记：文件已经写好，解释器就要启动（ADR-0075 决定 2）。
 //
 // 它回答的是「正文到底落盘没有」——落文件失败时这一行不会出现，退出码因此置空，
 // 不退化成「命令失败(退出码1)」。
-const payloadMarker = `printf "\036SSHFLEET.SU.GO\036\n"; `
+const payloadMarker = markHead + contract.MarkerPayload + markTail
 
 // suEnvHead su 分支的环境段：与 `envHead` 同序，只是 PATH 不导出。
 //
@@ -206,8 +213,11 @@ func downlinkOf(p *contract.Plan) (downlink, stdin string) {
 // 紧接着的写就失败——静默覆盖变成显式失败，正是要的。
 // 为什么 `umask 077`：文件落成 0600。裸写实测给 `-rw-rw-r--`，同机任何用户都读得到脚本文本。
 const (
-	dropProbe  = `d=; for x in /dev/shm /tmp; do [ -w "$x" ] && { d=$x; break; }; done; [ -n "$d" ] || exit 1; `
-	dropNotice = `[ "$d" = /tmp ] && printf "\036SSHFLEET.DIR.TMP\036\n"; `
+	dropProbe = `d=; for x in /dev/shm /tmp; do [ -w "$x" ] && { d=$x; break; }; done; `
+	// 两个目录都不可写：打一枚「哪都没落下」的标记再退。执行站据此在日志里写清断在哪一步，
+	// 不必再靠「载荷标记没出现」反推（ADR-0075 决定 5）。
+	dropNoDir  = `[ -n "$d" ] || { ` + markHead + contract.MarkerDirNone + markTail + `exit 1; }; `
+	dropNotice = `[ "$d" = /tmp ] && ` + markHead + contract.MarkerDirTmp + markTail
 	dropClear  = `rm -f "$f"; `
 	dropWrite  = `(umask 077; set -C; `
 )
@@ -217,7 +227,7 @@ const fixedScriptName = "sshfleet-script"
 
 // dropHead 探测目录、定下文件路径，并清掉同名残留。
 func dropHead(name string) string {
-	return dropProbe + dropNotice + `f="$d"/` + criterion.SingleQuoted(name) + `; ` + dropClear
+	return dropProbe + dropNoDir + dropNotice + `f="$d"/` + criterion.SingleQuoted(name) + `; ` + dropClear
 }
 
 // dropWriteStdin 把 stdin 原样抄进文件（`-s`）：`cat` 干的就是这件，零转义。

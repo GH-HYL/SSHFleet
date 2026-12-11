@@ -9,6 +9,18 @@ import "time"
 //
 // 判据见 ADR-0035 决定一、上一张图 15 号工单第二节。
 
+// PayloadDir 是脚本落点。默认那一路（内存盘）是空值，另两档各一个常量——
+// 用具名类型而不是裸 string，纸里就不许临时拼一句塞进来（ADR-0044）。
+type PayloadDir string
+
+const (
+	// PayloadDirTmp 内存盘不可写，退到了 `/tmp`。
+	PayloadDirTmp PayloadDir = "tmp"
+
+	// PayloadDirNone 两个目录都不可写，脚本没落地。
+	PayloadDirNone PayloadDir = "none"
+)
+
 // NodeResult 是「每台一行」的那些事实。
 //
 // 顺序照 15 号工单那张表，一格不多一格不少。执行站只写事实，一个结论词都不写；
@@ -52,11 +64,12 @@ type NodeResult struct {
 	// 只给执行期日志那一句「登录方式：」用，不参与分类。
 	AuthMethod string
 
-	// PayloadTmp 是「这一台的脚本落在了 `/tmp`（`/dev/shm` 不可写）」这一条事实。
+	// PayloadDir 是这一台的脚本落在哪：空值＝内存盘（默认那一路），`PayloadDirTmp`
+	// 是退了 `/tmp`，`PayloadDirNone` 是两个目录都不可写、脚本根本没落地。
 	//
 	// 只服务执行期日志那一行：两千台逐台上屏会刷屏（ADR-0075 决定 5）。它不参与判定，
 	// 也不进报告——判定只认两枚标记。
-	PayloadTmp bool
+	PayloadDir PayloadDir
 
 	// Steps 是中间步骤的退出码（下载的 test -e 与 find、改密的 `:`）。
 	// 它们的退出码**不进 ExitCode**：那一格是目的命令的。

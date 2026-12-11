@@ -368,7 +368,7 @@ func (m *passwdMatcher) askedAgain() bool {
 		if m.rules[i].left > 0 {
 			continue
 		}
-		if _, _, _, ok := m.rules[i].rule.find(m.tail, m.opts); ok {
+		if _, _, _, ok := m.rules[i].rule.find(m.tail); ok {
 			return true
 		}
 	}
@@ -380,7 +380,7 @@ func (m *passwdMatcher) askedAgain() bool {
 // 两态互斥：入场信号还没出现时**只有它参与**；它出现之后轮到还没喂满的步骤。
 func (m *passwdMatcher) next() (passwdHit, bool) {
 	if !m.sawEnter {
-		if _, end, _, ok := m.enter.find(m.tail, m.opts); ok {
+		if _, end, _, ok := m.enter.find(m.tail); ok {
 			return passwdHit{enter: true, end: end}, true
 		}
 		return passwdHit{}, false
@@ -392,7 +392,7 @@ func (m *passwdMatcher) next() (passwdHit, bool) {
 		if m.rules[i].left <= 0 {
 			continue
 		}
-		start, end, _, ok := m.rules[i].rule.find(m.tail, m.opts)
+		start, end, _, ok := m.rules[i].rule.find(m.tail)
 		if !ok || (bestStart >= 0 && start >= bestStart) {
 			continue
 		}

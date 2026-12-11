@@ -108,6 +108,7 @@ func TestDownlinkScriptLandsInFile(t *testing.T) {
 	// 期望值一律写死字面量，不拿被测代码拼。
 	for _, frag := range []string{
 		`for x in /dev/shm /tmp; do [ -w "$x" ]`,
+		`[ -n "$d" ] || { printf "\036SSHFLEET.DIR.NONE\036\n"; exit 1; };`,
 		`(umask 077; set -C; cat > "$f") || exit 1;`,
 		`sudo bash "$f"; r=$?; rm -f "$f"; exit $r`,
 	} {

@@ -11,7 +11,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -40,47 +39,28 @@ type MatchOptions struct {
 	CaseSensitive bool
 }
 
-// patternOf 关键词 → 正则：不区分大小写用内联标记表达，不对正文做大小写转换
-// （转换会改变个别非 ASCII 字符的字节长度，而游标是按字节推进的）。
-func patternOf(keyword string, caseSensitive bool) string {
-	if caseSensitive {
-		return keyword
-	}
-	return "(?i)" + keyword
-}
-
 // keywordRule 一组关键词：一条代填的触发词，或整组中止词。
+//
+// 匹配口径住 `criterion`（ADR-0051）：闸门判「触发词撞不撞 su 的提示语」用的是同一把尺子，
+// 两处各写一份就会各自漂。这里只留「多条里取最靠前的那一条」这层。
 type keywordRule struct {
 	keywords []string
-	patterns []*regexp.Regexp // 正则模式下与 keywords 对位；子串模式下为空
+	needles  []criterion.Needle // 与 keywords 对位
 }
 
 func newKeywordRule(keywords []string, opts MatchOptions) keywordRule {
-	r := keywordRule{keywords: keywords}
-	if opts.Regex {
-		r.patterns = make([]*regexp.Regexp, 0, len(keywords))
-		for _, kw := range keywords {
-			r.patterns = append(r.patterns, regexp.MustCompile(patternOf(kw, opts.CaseSensitive)))
-		}
+	r := keywordRule{keywords: keywords, needles: make([]criterion.Needle, 0, len(keywords))}
+	for _, kw := range keywords {
+		r.needles = append(r.needles, criterion.NewNeedle(kw, opts.Regex, opts.CaseSensitive))
 	}
 	return r
 }
 
 // find 在 s 里找最先出现的关键词，返回起点、终点与命中的那一条。
-func (r keywordRule) find(s string, opts MatchOptions) (int, int, string, bool) {
+func (r keywordRule) find(s string) (int, int, string, bool) {
 	bestStart, bestEnd, bestKeyword := -1, -1, ""
 	for i, kw := range r.keywords {
-		start, end := -1, -1
-		switch {
-		case opts.Regex:
-			if idx := r.patterns[i].FindStringIndex(s); idx != nil {
-				start, end = idx[0], idx[1]
-			}
-		default:
-			if idx := indexFold(s, kw, opts.CaseSensitive); idx >= 0 {
-				start, end = idx, idx+len(kw)
-			}
-		}
+		start, end := r.needles[i].Find(s)
 		// 零宽命中（如正则 a*）不推进游标，会原地死循环；它也不可能是提示文本，直接不要。
 		if start < 0 || end <= start {
 			continue
@@ -93,16 +73,6 @@ func (r keywordRule) find(s string, opts MatchOptions) (int, int, string, bool) 
 		return 0, 0, "", false
 	}
 	return bestStart, bestEnd, bestKeyword, true
-}
-
-// indexFold 子串包含查找；不区分大小写时只折叠 ASCII 大小写。
-//
-// 折叠那一半住 `criterion`（与闸门共用同一把尺子）：两处各写一份，判据就会各自漂。
-func indexFold(s, keyword string, caseSensitive bool) int {
-	if caseSensitive || keyword == "" {
-		return strings.Index(s, keyword)
-	}
-	return strings.Index(criterion.FoldASCII(s), criterion.FoldASCII(keyword))
 }
 
 // cursorMatcher 游标匹配器：多条规则并行参与，共用一个游标，命中即推进到触发词末尾。
@@ -165,7 +135,7 @@ func (m *cursorMatcher) next() (hit, bool) {
 		if m.done[i] {
 			continue
 		}
-		start, end, keyword, ok := rule.find(m.tail, m.opts)
+		start, end, keyword, ok := rule.find(m.tail)
 		if !ok || (bestStart >= 0 && start >= bestStart) {
 			continue
 		}

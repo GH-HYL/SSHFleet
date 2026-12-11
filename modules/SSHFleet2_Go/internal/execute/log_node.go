@@ -40,9 +40,14 @@ func logNode(lg *log.Logger, res contract.NodeResult, mode contract.Mode, termPa
 	}
 	ip := message.NodeTag(res.IP)
 
-	// 落在 /tmp 的那一台单独留一句：只对维护者有用，不上屏、不进报告。
-	if res.PayloadTmp {
+	// 落点这两档各留一句：只对维护者有用，不上屏、不进报告。两个目录都不可写那台
+	// 说的是「断在哪一步」——没有这句，日志里只剩「载荷标记没出现」，看不出是盘写不进去
+	// 还是压根没有能写的目录。
+	switch res.PayloadDir {
+	case contract.PayloadDirTmp:
 		lg.Info(ip + "脚本落在 /tmp（/dev/shm 不可写）")
+	case contract.PayloadDirNone:
+		lg.Info(ip + "脚本没落盘：/dev/shm 与 /tmp 都不可写")
 	}
 
 	if message.IsSuccess(res, mode) {
