@@ -73,26 +73,28 @@ func sealSuDownlink(p *contract.Plan) {
 
 // suDownlinkOf 一台机器在 su 分支下的下发串与 stdin 正文。
 //
-// 形态照 ADR-0073 决定 2：外层仍是工具那层 `sh -c`，里面是 `su - -s /bin/sh <账号> -c '<内层>'`。
-// 外层那层不省：它是「先设环境、再起解释器」的容器，与 su 的 `-c` 不是同一层。
+// 形态照 ADR-0075 决定 2：外层仍是工具那层 `sh -c`，里面是 `su - -s /bin/sh <账号> -c '<内层>'`。
+// 内层段序：环境段 → 起跑标记 → 落文件 → 载荷标记 → 解释器 → 取码清理。
+// 起跑标记在落文件之前不只为了顺序好看：它排在 `cat` 之后就是互锁（ADR-0075 决定 3）。
 func suDownlinkOf(p *contract.Plan, suUser string) (downlink, stdin string) {
 	run := p.Run
 	// `--no-shell`：工具的外壳、`[env]` 与编码片段都不塞，正文落在命令行上；
-	// su 的包裹与起跑标记照加（开发者 2026-12-10 定的口径）。
+	// su 的包裹与两枚标记照加（开发者 2026-12-10 定的口径）。
 	if run.NoShell {
 		if p.Task.Command == nil {
 			return "", ""
 		}
-		return suWrapped(suMarker+p.Task.Command.Text, suUser), ""
+		return suWrapped(suMarker+payloadMarker+p.Task.Command.Text, suUser), ""
 	}
 
 	if p.Task.Script != nil {
-		name := filepath.Base(p.Task.Script.Path)
-		inner := suEnvHead(run.Env, run.English) + suMarker + scriptInvocation(run.Interpreter, name)
+		name := scriptFileBase(p.Task.Script.Path)
+		inner := suEnvHead(run.Env, run.English) + suMarker + dropHead(name) +
+			dropWriteStdin() + payloadMarker + dropRun(run.Interpreter, false)
 		return suWrapped(inner, suUser), p.Task.Script.Body
 	}
 	if p.Task.Command != nil {
-		inner := suEnvHead(run.Env, run.English) + suMarker + run.Interpreter
+		inner := suEnvHead(run.Env, run.English) + suMarker + payloadMarker + run.Interpreter
 		return suWrapped(inner, suUser), p.Task.Command.Text
 	}
 	return "", ""
@@ -104,10 +106,17 @@ func suWrapped(inner, suUser string) string {
 	return "sh -c " + criterion.SingleQuoted(call)
 }
 
-// suMarker 起跑标记：紧贴解释器之前打印，回答「命令到底开跑没有」（ADR-0074 决定 1）。
+// suMarker 起跑标记：身份切过去了，正文可以送（ADR-0075 决定 2）。
 //
+// 它在落文件那一段**之前**：排在 `cat > 文件` 之后会互锁——`cat` 等正文、正文等标记。
 // 尾随的空格与分号让它可以接在环境段后面，也可以接在 `--no-shell` 的原命令前面。
 const suMarker = `printf "\036SSHFLEET.SU.OK\036\n"; `
+
+// payloadMarker 载荷标记：文件已经写好，解释器就要启动（ADR-0075 决定 2）。
+//
+// 它回答的是「正文到底落盘没有」——落文件失败时这一行不会出现，退出码因此置空，
+// 不退化成「命令失败(退出码1)」。
+const payloadMarker = `printf "\036SSHFLEET.SU.GO\036\n"; `
 
 // suEnvHead su 分支的环境段：与 `envHead` 同序，只是 PATH 不导出。
 //
@@ -156,13 +165,13 @@ func downlinkOf(p *contract.Plan) (downlink, stdin string) {
 		}
 		encoded := base64.StdEncoding.EncodeToString([]byte(body))
 		inner := envHead(run.Env, run.English) + dropHead(name) + dropWriteEncoded(encoded) +
-			dropRun(run.Interpreter, run.Sudo)
+			payloadMarker + dropRun(run.Interpreter, run.Sudo)
 		return "sh -c " + criterion.SingleQuoted(inner), ""
 	}
 
 	if p.Task.Script != nil {
 		inner := envHead(run.Env, run.English) + dropHead(scriptFileBase(p.Task.Script.Path)) +
-			dropWriteStdin() + dropRun(run.Interpreter, run.Sudo)
+			dropWriteStdin() + payloadMarker + dropRun(run.Interpreter, run.Sudo)
 		return "sh -c " + criterion.SingleQuoted(inner), p.Task.Script.Body
 	}
 	if p.Task.Command != nil {
@@ -316,37 +325,35 @@ func quoteEnvValue(v string) string {
 
 // —— 解释器 ——
 //
-// 表住解析站一处：一行一个名字，带三样机器要的东西（程序文本参数、是不是 shell 家族、
-// source /dev/stdin 之前要先关掉的 shell 选项）。
+// 表住解析站一处：一行一个名字，只带一格机器要的东西——是不是 shell 家族。闸门那条
+// 「最外层 `return`」要它；其余各格随正文落文件一起退场（ADR-0075 影响）。
 //
 // **表里不放句子、也不放显示顺序**：「目前支持：…」那句与名字的先后归 `message`
 // （唯一改字处）。两边名字不许漂——解析站有一条用例按集合比对。
 
 // interpreterInfo 解释器登记项。
 type interpreterInfo struct {
-	name       string // 归一后的标准名，也是查表的 key
-	programArg string // 「用一段程序文本启动它」的参数：-c / -e / -r
-	shell      bool   // 是否 shell 家族：决定脚本模式下补不补脚本名（$0）
-	srcPrelude string // source /dev/stdin 之前要先关掉的 shell 选项（只有 zsh 需要）
+	name  string // 归一后的标准名，也是查表的 key
+	shell bool   // 是否 shell 家族：闸门用它判「最外层 return」那一格
 }
 
 // interpreterTable 全工具认的解释器。
 var interpreterTable = []interpreterInfo{
-	{"bash", "-c", true, ""},
-	{"sh", "-c", true, ""},
-	{"dash", "-c", true, ""},
-	{"ksh", "-c", true, ""},
-	{"zsh", "-c", true, "setopt no_function_argzero"},
-	{"mksh", "-c", true, ""},
-	{"ash", "-c", true, ""},
-	{"python", "-c", false, ""},
-	{"luajit", "-e", false, ""},
-	{"lua", "-e", false, ""},
-	{"node", "-e", false, ""},
-	{"nodejs", "-e", false, ""},
-	{"perl", "-e", false, ""},
-	{"ruby", "-e", false, ""},
-	{"php", "-r", false, ""},
+	{"bash", true},
+	{"sh", true},
+	{"dash", true},
+	{"ksh", true},
+	{"zsh", true},
+	{"mksh", true},
+	{"ash", true},
+	{"python", false},
+	{"luajit", false},
+	{"lua", false},
+	{"node", false},
+	{"nodejs", false},
+	{"perl", false},
+	{"ruby", false},
+	{"php", false},
 }
 
 // interpreterNames 是表里的名字（无序）：只给对账用例用，不面向使用者。
@@ -372,60 +379,8 @@ func interpreterInfoOf(interpreter string) (interpreterInfo, bool) {
 	return interpreterInfo{}, false
 }
 
-// programTextArg 「用一段程序文本启动它」的参数；表外的名字交回 false。
-//
-// 各家**不一样**：shell 家族与 python 是 `-c`；perl／ruby／node／lua 是 `-e`——
-// 它们的 `-c` 是「只做语法检查」，会静默跑空；php 是 `-r`。
-func programTextArg(interpreter string) (string, bool) {
-	it, ok := interpreterInfoOf(interpreter)
-	if !ok {
-		return "", false
-	}
-	return it.programArg, true
-}
-
 // isShellFamily 解释器是不是 shell 家族：归一后查表。
 func isShellFamily(interpreter string) bool {
 	it, ok := interpreterInfoOf(interpreter)
 	return ok && it.shell
-}
-
-// scriptNameArg 脚本模式补「脚本名」的那一段参数：`<解释器> -c <正文或引导> '<脚本名>'`
-// ——shell 的 -c 之后的第一个参数就是本次执行的 $0。
-//
-// 为什么必须补：脚本正文不落盘，$0 只是解释器名、BASH_SOURCE 更是空的。于是「靠自己的
-// 文件名取信息」的脚本什么都取不到（安装包常见：文件名里带目标 IP／站点类型），后面拿这个
-// 空值做数值比较会直接报 `[: -eq: unary operator expected`。
-//
-// 为什么只给 shell 家族补：python3 的 `-c` 之后第一个参数落在 sys.argv[1] 而不是 argv[0]，
-// 补了只是往脚本的参数表里塞一个它不认的东西。
-func scriptNameArg(interpreter, scriptName string) string {
-	if scriptName == "" || !isShellFamily(interpreter) {
-		return ""
-	}
-	return " " + criterion.SingleQuoted(scriptName)
-}
-
-// scriptInvocation 脚本模式下解释器自己那条调用串——不含环境前缀、不含 sudo：
-//   - shell 家族：`解释器 -c '. /dev/stdin' '脚本名'`（把 stdin 上的脚本体读进来跑）；
-//   - 其余（python／perl／ruby／…）：裸解释器——它们从 stdin 直接读脚本。
-func scriptInvocation(interpreter, scriptName string) string {
-	if arg := scriptNameArg(interpreter, scriptName); arg != "" {
-		return interpreter + " -c " + criterion.SingleQuoted(sourceStdinBody(interpreter)) + arg
-	}
-	return interpreter
-}
-
-// sourceStdinBody `-c` 里那段 source /dev/stdin 的程序文本。
-//
-// 需要补名字时不能只把一个参数挂在解释器后面——解释器读 stdin 时 $0 取自它自己的 argv[0]，
-// 挂参数没用。办法是 `-c '. /dev/stdin' '<名字>'`：`.` 把 stdin 上的脚本体读进当前 shell，
-// 而 -c 的第一个参数就是 $0。zsh 要单独适配：它的 source 会把 $0 重置成被 source 的文件名
-// （FUNCTION_ARGZERO 默认开），所以先把它关掉。
-func sourceStdinBody(interpreter string) string {
-	body := ". /dev/stdin"
-	if it, ok := interpreterInfoOf(interpreter); ok && it.srcPrelude != "" {
-		body = it.srcPrelude + "; " + body
-	}
-	return body
 }

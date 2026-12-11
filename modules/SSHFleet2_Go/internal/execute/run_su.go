@@ -22,13 +22,16 @@ import (
 )
 
 const (
-	// suStartMarker 起跑标记的可见形态；下发串里由 `printf "\036…\036\n"` 打出来（`\036` 是 RS）。
+	// suStartMarker 起跑标记的可见形态：身份切过去了，正文可以送。
 	suStartMarker = "\x1eSSHFLEET.SU.OK\x1e"
+
+	// suPayloadMarker 载荷标记的可见形态：文件已经写好，解释器就要启动（ADR-0075 决定 2）。
+	suPayloadMarker = "\x1eSSHFLEET.SU.GO\x1e"
 
 	// suPasswordPrompt 是 su 的提示语：合并流第 0 字节那一截，剥掉它，它就不进输出与分类面。
 	suPasswordPrompt = "Password: "
 
-	// suWatchTail 盯着看的那一截尾巴的长度：两个待认的串都短，留够余量就不必每次扫全文。
+	// suWatchTail 盯着看的那一截尾巴的长度：几个待认的串都短，留够余量就不必每次扫全文。
 	suWatchTail = 256
 )
 
@@ -38,16 +41,18 @@ var suExpireMarks = [][]byte{
 	[]byte("Current password:"),
 }
 
-// suWatch 一边把输出写进缓冲，一边盯两件事：起跑标记出现了没有、改密问答开始了没有。
+// suWatch 一边把输出写进缓冲，一边盯三件事：起跑标记出现没有、载荷标记出现没有、
+// 改密问答开始了没有。
 //
-// 只在标记出现之前盯：标记之后输出的东西是命令自己的，里面出现「Changing password for」
-// 那种字样与 su 无关。
+// 起跑标记之后仍要继续扫：载荷标记排在它后面，停下就看不见「文件没写好」那一路。
+// 改密问答只在起跑标记之前认——标记之后那句话是命令自己的。
 type suWatch struct {
 	out *lockedBuffer
 
 	mu       sync.Mutex
 	tail     []byte
 	started  bool
+	landed   bool
 	expiring bool
 
 	startedCh  chan struct{}
@@ -67,23 +72,28 @@ func (w *suWatch) Write(p []byte) (int, error) {
 
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.started || w.expiring {
+	if w.expiring || w.landed {
 		return n, err
 	}
 	w.tail = append(w.tail, p...)
 	if len(w.tail) > suWatchTail {
 		w.tail = w.tail[len(w.tail)-suWatchTail:]
 	}
-	if bytes.Contains(w.tail, []byte(suStartMarker)) {
+	if !w.started && bytes.Contains(w.tail, []byte(suStartMarker)) {
 		w.started = true
 		close(w.startedCh)
+	}
+	if !w.landed && bytes.Contains(w.tail, []byte(suPayloadMarker)) {
+		w.landed = true
 		return n, err
 	}
-	for _, mark := range suExpireMarks {
-		if bytes.Contains(w.tail, mark) {
-			w.expiring = true
-			close(w.expiringCh)
-			break
+	if !w.started {
+		for _, mark := range suExpireMarks {
+			if bytes.Contains(w.tail, mark) {
+				w.expiring = true
+				close(w.expiringCh)
+				break
+			}
 		}
 	}
 	return n, err
@@ -93,6 +103,12 @@ func (w *suWatch) hasMarker() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.started
+}
+
+func (w *suWatch) hasLanded() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.landed
 }
 
 func (w *suWatch) hasExpired() bool {
@@ -152,20 +168,26 @@ func (c *client) runSuCommand(ctx context.Context, p *contract.Plan, res *contra
 	res.TimedOut, res.Cancelled = f.timedOut, f.cancelled
 
 	// 剥法两支共用：先剥标记、再剥第 0 字节的提示语（次序不能反）。
-	stripped := stripPasswordPrompt(stripSuMarker(out.String()))
+	stripped := stripPasswordPrompt(stripPayloadMarkers(out.String()))
 	switch {
-	case watch.hasMarker():
-		// 命令开跑了：退出码是命令自己的，输出剥干净之后就是命令的输出。
+	case watch.hasLanded():
+		// 文件写好了、命令开跑了：退出码是命令自己的，输出剥干净之后就是命令的输出。
 		res.Output = trimOuterBlankLines(stripped)
 		res.ExitCode = f.exitCode
 		res.ErrorText = c.noteBeforeHint(deref(f.errText), "")
+	case watch.hasMarker():
+		// 身份切过去了、正文没落盘：写文件那条命令的退出码不算本次任务的码。
+		res.Output = trimOuterBlankLines(stripped)
+		res.ExitCode = nil
+		res.ErrorText = c.noteBeforeHint(deref(f.errText),
+			msg(envRun, runPayloadNotDelivered, "no payload marker seen, script never landed"))
 	case watch.hasExpired():
 		// 口令过期：已经关了会话，一个字节的输入都不补（ADR-0074 决定 6）。
 		res.ExitCode = nil
 		res.ErrorText = c.noteBeforeHint(strings.TrimSpace(stripped),
 			msg(envRun, runSuPasswordExpired, "change-password conversation detected, session closed"))
 	default:
-		// 没有标记：身份没切过去，su 的 1 不是命令的 1——退出码置空，握手原文留着给人看。
+		// 没有起跑标记：身份没切过去，su 的 1 不是命令的 1——退出码置空，握手原文留着给人看。
 		res.ExitCode = nil
 		res.ErrorText = c.noteBeforeHint(strings.TrimSpace(stripped),
 			msg(envRun, runSuNotStarted, "no startup marker seen, identity not switched"))
@@ -189,16 +211,21 @@ func feedSuBody(watch *suWatch, w io.WriteCloser, session *ssh.Session, body str
 	}
 }
 
-// stripSuMarker 剥掉起跑标记（按搜索，位置不限），并把它自己那个换行一并去掉。
+// stripPayloadMarkers 剥掉两枚标记（按搜索，位置不限），连同它们各自那个换行。
 //
 // 剥标记要在剥 `Password: ` 之前：标记紧跟在提示语后面，先剥前缀的话那一截不在第 0 字节，
 // 于是漏掉（ADR-0073 决定 6）。
-func stripSuMarker(s string) string {
-	i := strings.Index(s, suStartMarker)
+func stripPayloadMarkers(s string) string {
+	return cutMarker(cutMarker(s, suStartMarker), suPayloadMarker)
+}
+
+// cutMarker 把一处标记连同紧随的换行摘掉；没有就原样返回。
+func cutMarker(s, marker string) string {
+	i := strings.Index(s, marker)
 	if i < 0 {
 		return s
 	}
-	rest := strings.TrimPrefix(s[i+len(suStartMarker):], "\n")
+	rest := strings.TrimPrefix(s[i+len(marker):], "\n")
 	return s[:i] + rest
 }
 

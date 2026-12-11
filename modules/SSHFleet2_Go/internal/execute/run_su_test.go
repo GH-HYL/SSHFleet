@@ -12,8 +12,8 @@ import (
 	"sshfleet2/internal/contract"
 )
 
-// TestStripSuMarker 剥标记：位置不限，标记自己那个换行一并去掉。
-func TestStripSuMarker(t *testing.T) {
+// TestStripPayloadMarkers 剥两枚标记：位置不限，标记自己那个换行一并去掉。
+func TestStripPayloadMarkers(t *testing.T) {
 	cases := []struct {
 		name string
 		in   string
@@ -21,10 +21,11 @@ func TestStripSuMarker(t *testing.T) {
 	}{
 		{"紧跟在提示语后面", "Password: \x1eSSHFLEET.SU.OK\x1e\nuid=0(root)", "Password: uid=0(root)"},
 		{"前面没有提示语", "\x1eSSHFLEET.SU.OK\x1e\nhello", "hello"},
+		{"两枚都在", "\x1eSSHFLEET.SU.OK\x1e\n\x1eSSHFLEET.SU.GO\x1e\n42", "42"},
 		{"没有标记就原样交回", "Password: su: Authentication failure", "Password: su: Authentication failure"},
 	}
 	for _, c := range cases {
-		if got := stripSuMarker(c.in); got != c.want {
+		if got := stripPayloadMarkers(c.in); got != c.want {
 			t.Errorf("%s：得到 %q，想要 %q", c.name, got, c.want)
 		}
 	}
@@ -34,12 +35,12 @@ func TestStripSuMarker(t *testing.T) {
 func TestStripOrder(t *testing.T) {
 	// 合并流里标记先到、提示语后到的那一档。
 	raw := "\x1eSSHFLEET.SU.OK\x1e\nPassword: id 输出"
-	if got := stripPasswordPrompt(stripSuMarker(raw)); got != "id 输出" {
+	if got := stripPasswordPrompt(stripPayloadMarkers(raw)); got != "id 输出" {
 		t.Fatalf("按正确次序剥完应是命令输出：%q", got)
 	}
 
 	// 反过来的次序（先剥前缀、后剥标记）会把 `Password: ` 留下：这条用例钉的是「不能反」。
-	reversed := stripSuMarker(stripPasswordPrompt(raw))
+	reversed := stripPayloadMarkers(stripPasswordPrompt(raw))
 	if !strings.HasPrefix(reversed, "Password: ") {
 		t.Fatalf("反着剥会留下前缀——正说明次序要紧：%q", reversed)
 	}

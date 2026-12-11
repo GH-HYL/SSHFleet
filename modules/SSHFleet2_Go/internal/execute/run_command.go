@@ -87,6 +87,12 @@ func (c *client) runCommand(ctx context.Context, p *contract.Plan, res *contract
 	res.Cost = time.Since(start)
 	// 「脚本落在 /tmp」那一行是工具自己的通知，不是命令的输出：剥掉它、记成事实。
 	res.Output, res.PayloadTmp = stripPayloadDirNotice(out.String())
+	// 载荷标记同理：它在，说明文件写好了；它不在，这一台的正文根本没落地（ADR-0075 决定 3）。
+	delivered := true
+	if landsPayload(p) {
+		res.Output = cutMarker(res.Output, suPayloadMarker)
+		delivered = strings.Contains(out.String(), suPayloadMarker)
+	}
 	res.Output = trimOuterBlankLines(res.Output)
 
 	// 结束信号 → 事实字段（单点在 endFactsOf）。
@@ -101,7 +107,21 @@ func (c *client) runCommand(ctx context.Context, p *contract.Plan, res *contract
 	if f.cancelled {
 		note = abortMessage(true)
 	}
+	// 正文该落盘却没落成：写文件那条命令的退出码不是本次任务的码，置空并记一条报文。
+	// 超时与中断不往这一格塞——那两件的现场是「跑到一半被收掉」，另有标志说。
+	if !delivered && !f.timedOut && !f.cancelled {
+		res.ExitCode = nil
+		note = msg(envRun, runPayloadNotDelivered, "no payload marker seen, script never landed")
+	}
 	res.ErrorText = c.noteBeforeHint(deref(f.errText), note)
+}
+
+// landsPayload 这一趟要不要等载荷标记：正文落成文件的两种模式才等（`-s` 与 `-a`）。
+func landsPayload(p *contract.Plan) bool {
+	if p.Run.NoShell {
+		return false
+	}
+	return p.Task.Script != nil || p.Run.Answer != ""
 }
 
 // payloadDirNotice 是远端「脚本落在 /tmp」那一行通知的标记：`/dev/shm` 不可写时才打

@@ -54,16 +54,16 @@ func TestSuDownlinkShape(t *testing.T) {
 	if !strings.Contains(got, `TERM="dumb"`) {
 		t.Fatalf("TERM 该照旧导出：%q", got)
 	}
-	if !strings.Contains(got, `printf "\036SSHFLEET.SU.OK\036\n"; bash`) {
-		t.Fatalf("起跑标记要紧贴解释器之前：%q", got)
+	if !strings.Contains(got, `printf "\036SSHFLEET.SU.OK\036\n"; printf "\036SSHFLEET.SU.GO\036\n"; bash`) {
+		t.Fatalf("命令模式两枚标记该相邻打出：%q", got)
 	}
 	if p.Run.Stdin != "id" {
 		t.Fatalf("命令正文该走 stdin：%q", p.Run.Stdin)
 	}
 }
 
-// TestSuDownlinkScriptKeepsName 脚本模式：$0 那一段在 su -c 里面重拼。
-func TestSuDownlinkScriptKeepsName(t *testing.T) {
+// TestSuDownlinkScriptLandsInFile 脚本模式：起跑标记在落文件之前，解释器读那个文件。
+func TestSuDownlinkScriptLandsInFile(t *testing.T) {
 	p := &contract.Plan{
 		Mode: contract.ModeScript,
 		Task: contract.Task{Script: &contract.ScriptTask{Path: "/tmp/deploy.sh", Body: "echo hi"}},
@@ -75,8 +75,18 @@ func TestSuDownlinkScriptKeepsName(t *testing.T) {
 	sealDownlink(p)
 
 	got := unescapeQuote(p.Nodes[0].Downlink)
-	if !strings.Contains(got, `bash -c '. /dev/stdin' 'deploy.sh'`) {
-		t.Fatalf("脚本名与 source /dev/stdin 没在 su -c 里重拼：%q", got)
+	if !strings.Contains(got, `f="$d"/'deploy.sh'`) {
+		t.Fatalf("脚本名没落进文件路径：%q", got)
+	}
+	if !strings.Contains(got, `printf "\036SSHFLEET.SU.GO\036\n"; bash "$f"`) {
+		t.Fatalf("载荷标记该在解释器之前：%q", got)
+	}
+	// 起跑标记排在落文件之前，否则 cat 等正文、正文等标记，互锁到超时（ADR-0075 决定 3）。
+	if strings.Index(got, "SSHFLEET.SU.OK") > strings.Index(got, `f="$d"`) {
+		t.Fatalf("起跑标记必须在落文件之前：%q", got)
+	}
+	if strings.Contains(got, "/dev/stdin") {
+		t.Fatalf("不该再有 source /dev/stdin：%q", got)
 	}
 	if p.Run.Stdin != "echo hi" {
 		t.Fatalf("脚本体该走 stdin：%q", p.Run.Stdin)
@@ -99,7 +109,7 @@ func TestSuDownlinkNoShell(t *testing.T) {
 	if strings.Contains(got, "export ") || strings.Contains(got, "locale charmap") {
 		t.Fatalf("--no-shell 不塞环境与编码片段：%q", got)
 	}
-	if !strings.Contains(got, `printf "\036SSHFLEET.SU.OK\036\n"; id`) {
+	if !strings.Contains(got, `printf "\036SSHFLEET.SU.OK\036\n"; printf "\036SSHFLEET.SU.GO\036\n"; id`) {
 		t.Fatalf("标记照加、正文在命令行上：%q", got)
 	}
 	if p.Run.Stdin != "" {

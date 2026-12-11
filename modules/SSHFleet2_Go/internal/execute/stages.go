@@ -23,4 +23,8 @@ const (
 	// 两条都是现象，不是结论——归哪一类由判据表说。
 	runSuPasswordExpired = "su_password_expired"
 	runSuNotStarted      = "su_not_started"
+
+	// runPayloadNotDelivered 是「正文没落盘」：正文该落成文件，但载荷标记没出现。
+	// 写文件那条命令的退出码不算本次任务的码，所以这一格配的是无码组（ADR-0075 决定 3）。
+	runPayloadNotDelivered = "payload_not_delivered"
 )
