@@ -91,14 +91,9 @@ func (c *client) runCommand(ctx context.Context, p *contract.Plan, res *contract
 	start := time.Now()
 	err, timedOut, cancelled := runWithTimeout(ctx, session, command, seconds(p.Run.TimeoutExecute))
 	res.Cost = time.Since(start)
-	// 「脚本落在 /tmp」那一行是工具自己的通知，不是命令的输出：剥掉它、记成事实。
-	res.Output, res.PayloadTmp = stripPayloadDirNotice(out.String())
-	// 载荷标记同理：它在，说明文件写好了；它不在，这一台的正文根本没落地（ADR-0075 决定 3）。
-	delivered := true
-	if landsPayload(p) {
-		res.Output = cutMarker(res.Output, suPayloadMarker)
-		delivered = strings.Contains(out.String(), suPayloadMarker)
-	}
+	// 工具自己打在合并流上的那两样（`/tmp` 兜底通知、载荷标记）不上屏，只变成事实。
+	var delivered bool
+	res.Output, res.PayloadTmp, delivered = stripToolNotices(out.String(), landsPayload(p))
 	res.Output = trimOuterBlankLines(res.Output)
 
 	// 结束信号 → 事实字段（单点在 endFactsOf）。
@@ -128,6 +123,23 @@ func landsPayload(p *contract.Plan) bool {
 		return false
 	}
 	return p.Task.Script != nil || p.Run.Answer != ""
+}
+
+// stripToolNotices 剥掉工具自己打在合并流上的那两样，交回「落到 /tmp 没有」与「正文落盘没有」。
+//
+// 两样都在工具这边写、也只有工具这边要：`/tmp` 那行只对维护者有用（某台为什么慢），
+// 载荷标记只回答「文件写好没有」——它们都不该出现在命令输出里，更不该跟着进归档与分类面
+// （ADR-0075 决定 3、5）。
+//
+// expect 为假时不找标记（`--no-shell` 那一路根本没有落文件那一段），落盘就当成立。
+func stripToolNotices(raw string, expect bool) (out string, payloadTmp, landed bool) {
+	out, payloadTmp = stripPayloadDirNotice(raw)
+	landed = true
+	if expect {
+		out = cutMarker(out, suPayloadMarker)
+		landed = strings.Contains(raw, suPayloadMarker)
+	}
+	return out, payloadTmp, landed
 }
 
 // payloadDirNotice 是远端「脚本落在 /tmp」那一行通知的标记：`/dev/shm` 不可写时才打

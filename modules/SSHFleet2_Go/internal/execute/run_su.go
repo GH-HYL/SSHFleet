@@ -181,8 +181,11 @@ func (c *client) runSuCommand(ctx context.Context, p *contract.Plan, res *contra
 	f := endFactsOf(err, timedOut, cancelled)
 	res.TimedOut, res.Cancelled = f.timedOut, f.cancelled
 
+	// `/tmp` 兜底那一行也是工具自己的：剥掉、记成事实，不进输出（ADR-0075 决定 5）。
+	raw, payloadTmp := stripPayloadDirNotice(out.String())
+	res.PayloadTmp = payloadTmp
 	// 剥法两支共用：先剥标记、再剥第 0 字节的提示语（次序不能反）。
-	v := suVerdictOf(watch, f, trimOuterBlankLines(stripPasswordPrompt(stripPayloadMarkers(out.String()))))
+	v := suVerdictOf(watch, f, trimOuterBlankLines(stripPasswordPrompt(stripPayloadMarkers(raw))))
 	res.Output, res.ExitCode = v.output, v.code
 	res.ErrorText = c.noteBeforeHint(v.note, v.msg)
 }
