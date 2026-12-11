@@ -85,13 +85,13 @@ func answersBlock(p *contract.Plan, answers []contract.Answer) []string {
 	var text string
 	if p.Task.Script != nil {
 		text = "交给 SSH 执行：\n" +
-			"  原始脚本： " + p.Task.Script.Path + "（正文经 base64 编入命令行，不落盘）\n" +
+			"  原始脚本： " + p.Task.Script.Path + "（正文经 base64 编入命令行，远端解回文件再执行）\n" +
 			fmt.Sprintf("  处理方式： 会话 stdin 整条让给代填（%d 条）\n", len(answers)) +
 			"  最终命令： " + p.Run.Downlink
 	} else {
 		text = "交给 SSH 执行：\n" +
 			"  原始命令： " + p.Task.Command.Text + "\n" +
-			fmt.Sprintf("  处理方式： 正文经 base64 编入命令行（不落盘），会话 stdin 整条让给代填（%d 条）\n", len(answers)) +
+			fmt.Sprintf("  处理方式： 正文经 base64 编入命令行、远端解回文件再执行；会话 stdin 整条让给代填（%d 条）\n", len(answers)) +
 			"  最终命令： " + p.Run.Downlink
 	}
 	return append(lines, indentLines(text)...)

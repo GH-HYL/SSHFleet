@@ -120,7 +120,7 @@ func TestLogSessionScriptAnswer(t *testing.T) {
 	want := "代填表（1 条）：\n" +
 		"  第 1 条：y → Continue?、Press enter to go on:\n" +
 		"  交给 SSH 执行：\n" +
-		"    原始脚本： ask1.sh（正文经 base64 编入命令行，不落盘）\n" +
+		"    原始脚本： ask1.sh（正文经 base64 编入命令行，远端解回文件再执行）\n" +
 		"    处理方式： 会话 stdin 整条让给代填（1 条）\n" +
 		"    最终命令： " + p.Run.Downlink + "\n"
 
@@ -141,7 +141,7 @@ func TestLogSessionCommandAnswer(t *testing.T) {
 
 	body := logBody(t, captureSessionLog(t, p, 1))
 	want := "    原始命令： " + p.Task.Command.Text + "\n" +
-		"    处理方式： 正文经 base64 编入命令行（不落盘），会话 stdin 整条让给代填（1 条）\n" +
+		"    处理方式： 正文经 base64 编入命令行、远端解回文件再执行；会话 stdin 整条让给代填（1 条）\n" +
 		"    最终命令： " + p.Run.Downlink + "\n"
 	if !strings.Contains(body, want) {
 		t.Fatalf("命令代填那一块与老版对不上\n want 含=%q\n got=%q", want, body)
