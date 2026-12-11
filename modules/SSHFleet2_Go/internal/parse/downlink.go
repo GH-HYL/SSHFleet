@@ -27,21 +27,12 @@ import (
 	"sshfleet2/internal/criterion"
 )
 
-// sealDownlink 把下发行拼好放进纸里，并把「拼不出来」那一件记成事实。
+// sealDownlink 把下发行拼好放进纸里。
 //
-// 拼不出来只有一种情形：`-a` 碰上表外的解释器——没有统一的「一段程序文本」入口，
-// 硬拼会用错参数静默不跑。解析站不下结论，只记一条 Problem 交给闸门拒。
+// 拼不出来只有一种情形：`--no-shell` 的原样下发没有正文可拼（见 `downlinkOf` 那一支）。
+// 其余情形一律拼得出来——正文落成文件之后，解释器只读一个文件，不再需要「按语言取程序文本
+// 参数」，表外解释器也能跑。
 func sealDownlink(p *contract.Plan) {
-	if p.Run.Answer != "" {
-		if _, ok := programTextArg(p.Run.Interpreter); !ok {
-			p.Problems = append(p.Problems, contract.Problem{
-				Kind:   contract.ProblemInterpreterUnsupported,
-				Option: "--answer",
-				Raw:    p.Run.Interpreter,
-			})
-			return
-		}
-	}
 	// su 那一支的下发串逐台一条：账号取自清单第 5 列，可能每台不同。拼装仍在这里做，
 	// 执行站只取成品。
 	if p.Run.Su {
@@ -140,9 +131,9 @@ func suEnvHead(env map[string]string, english bool) string {
 //
 // 四支按「这次要干什么」分派：
 //   - `--no-shell`：原样下发，不套外壳、不设环境、不加 sudo，正文也不进 stdin；
-//   - 给了 `-a`：正文 base64 编进命令行，stdin 整条让给代填；
-//   - 脚本：正文走 stdin，shell 家族还要把脚本名补成 `$0`；
-//   - 命令：正文走 stdin。
+//   - 脚本：正文经 stdin 落到远端文件，再由解释器读那个文件（ADR-0075 决定 1）；
+//   - 给了 `-a`：正文 base64 编进命令行、远端解码落同一个文件——stdin 整条让给代填；
+//   - 命令：正文经 stdin 直接喂给解释器，不落文件（它没有 `$0` 可救）。
 func downlinkOf(p *contract.Plan) (downlink, stdin string) {
 	run := p.Run
 	if run.NoShell {
@@ -154,55 +145,85 @@ func downlinkOf(p *contract.Plan) (downlink, stdin string) {
 		return "", ""
 	}
 
-	interpreter := run.Interpreter
 	if run.Answer != "" {
-		body := ""
-		scriptName := ""
+		body, name := "", fixedScriptName
 		switch {
 		case p.Task.Script != nil:
 			body = p.Task.Script.Body
-			scriptName = filepath.Base(p.Task.Script.Path)
+			name = scriptFileBase(p.Task.Script.Path)
 		case p.Task.Command != nil:
 			body = p.Task.Command.Text
 		}
-		return interactiveCommand(run, body, scriptName), ""
+		encoded := base64.StdEncoding.EncodeToString([]byte(body))
+		inner := envHead(run.Env, run.English) + dropHead(name) + dropWriteEncoded(encoded) +
+			dropRun(run.Interpreter, run.Sudo)
+		return "sh -c " + criterion.SingleQuoted(inner), ""
 	}
 
 	if p.Task.Script != nil {
-		name := filepath.Base(p.Task.Script.Path)
-		inner := envHead(run.Env, run.English) + sudoPrefix(run.Sudo) + scriptInvocation(interpreter, name)
+		inner := envHead(run.Env, run.English) + dropHead(scriptFileBase(p.Task.Script.Path)) +
+			dropWriteStdin() + dropRun(run.Interpreter, run.Sudo)
 		return "sh -c " + criterion.SingleQuoted(inner), p.Task.Script.Body
 	}
 	if p.Task.Command != nil {
-		inner := envHead(run.Env, run.English) + sudoPrefix(run.Sudo) + interpreter
+		inner := envHead(run.Env, run.English) + sudoPrefix(run.Sudo) + run.Interpreter
 		return "sh -c " + criterion.SingleQuoted(inner), p.Task.Command.Text
 	}
 	return "", ""
 }
 
-// interactiveCommand 交互分支的下发行：正文 base64 编入命令行，远端 base64 -d 之后
-// 作内层解释器的「程序文本参数」。
+// 落文件那一段的四个片子，顺序定死（ADR-0075 决定 4、5）：
+// 探目录 → （退到 /tmp 时打一行通知）→ 定路径 → 清残留 → 写 → 起解释器 → 取码清理。
 //
-// 为什么不走 stdin：一次会话只有一条 stdin，代填要独占它；两者共用时远端 read 会吃掉
-// 脚本体自己的下一行，后半段静默消失且不报错。为什么不落盘：目标机磁盘满是常态，
-// 落 /tmp 会因磁盘失败（ADR-0010）。
+// 为什么探测在吃 stdin 之前：正文是一条流，读到一半不能改投别处。
+// 为什么先 `rm -f`：同名残留属自己时先清掉，`set -C` 才不会挡住重跑；属别人时删不掉，
+// 紧接着的写就失败——静默覆盖变成显式失败，正是要的。
+// 为什么 `umask 077`：文件落成 0600。裸写实测给 `-rw-rw-r--`，同机任何用户都读得到脚本文本。
+const (
+	dropProbe  = `d=; for x in /dev/shm /tmp; do [ -w "$x" ] && { d=$x; break; }; done; [ -n "$d" ] || exit 1; `
+	dropNotice = `[ "$d" = /tmp ] && printf "\036SSHFLEET.DIR.TMP\036\n"; `
+	dropClear  = `rm -f "$f"; `
+	dropWrite  = `(umask 077; set -C; `
+)
+
+// fixedScriptName 是取不到干净脚本名时的落点：`filepath.Base` 给出空、`.`、`..` 或根时用它。
+const fixedScriptName = "sshfleet-script"
+
+// dropHead 探测目录、定下文件路径，并清掉同名残留。
+func dropHead(name string) string {
+	return dropProbe + dropNotice + `f="$d"/` + criterion.SingleQuoted(name) + `; ` + dropClear
+}
+
+// dropWriteStdin 把 stdin 原样抄进文件（`-s`）：`cat` 干的就是这件，零转义。
+func dropWriteStdin() string {
+	return dropWrite + `cat > "$f") || exit 1; `
+}
+
+// dropWriteEncoded 把命令行上那串 base64 解码进文件（`-a`）：正文只能走命令行，
+// stdin 整条让给代填。防护与 `-s` 同一步（`rm -f`／`umask 077`／`set -C`）。
+func dropWriteEncoded(encoded string) string {
+	return dropWrite + `printf %s ` + encoded + ` | base64 -d > "$f") || exit 1; `
+}
+
+// dropRun 起解释器读那个文件，取到退出码后清掉文件。
 //
-// 「程序文本参数」各家不同（shell／python 是 -c，perl／ruby／node／lua 是 -e，php 是 -r），
-// 由 `programTextArg` 按解释器取；表外的解释器在解析站就被记成一条事实、闸门拒，
-// 这里兜底用 -c（走不到，兜的是「万一」）。
-func interactiveCommand(run contract.RunParams, body, scriptName string) string {
-	encoded := base64.StdEncoding.EncodeToString([]byte(body))
-	programArg, ok := programTextArg(run.Interpreter)
-	if !ok {
-		programArg = "-c"
+// sudo 只加在解释器上（与它原来的位置一致）：落文件由登录账号做、文件 0600，
+// 提权后的解释器照样读得到；反过来把 sudo 套在整段上，`d=` 这类赋值会变成一条命令。
+func dropRun(interpreter string, asRoot bool) string {
+	return sudoPrefix(asRoot) + interpreter + ` "$f"; r=$?; rm -f "$f"; exit $r`
+}
+
+// scriptFileBase 脚本落到目标机上的文件名。
+//
+// 取不到干净基名（`/`、`.`、`..`、空）时用固定名：那是内核的路径解析，不是 shell 的语法，
+// 转义救不回来（ADR-0075 影响）。
+func scriptFileBase(path string) string {
+	base := filepath.Base(path)
+	switch base {
+	case "", ".", "..", "/", `\`:
+		return fixedScriptName
 	}
-	inner := envHead(run.Env, run.English) + sudoPrefix(run.Sudo) + run.Interpreter +
-		" " + programArg + ` "$(printf %s ` + encoded + ` | base64 -d)"`
-	// 命令模式没有文件名，不补 $0。
-	if scriptName != "" {
-		inner += scriptNameArg(run.Interpreter, scriptName)
-	}
-	return "sh -c " + criterion.SingleQuoted(inner)
+	return base
 }
 
 // sudoPrefix 执行身份那一段。

@@ -95,58 +95,83 @@ func TestDownCommandMatchesLegacy(t *testing.T) {
 	}
 }
 
-// TestDownlinkScriptGoesThroughStdin 脚本模式：正文走 stdin，shell 家族补 $0。
+// TestDownlinkScriptLandsInFile 脚本模式：正文经 stdin 落到远端文件，解释器读那个文件。
 //
-// 下发行里只有 `解释器 -c '. /dev/stdin' '脚本名'`——正文一个字都不在命令行上。
-func TestDownlinkScriptGoesThroughStdin(t *testing.T) {
+// 下发行里只有落文件那一段与 `解释器 "$f"`——正文一个字都不在命令行上（ADR-0075 决定 1）。
+func TestDownlinkScriptLandsInFile(t *testing.T) {
 	plan := &contract.Plan{
 		Mode: contract.ModeScript,
 		Task: contract.Task{Script: &contract.ScriptTask{Path: "/tmp/deploy.sh", Body: "echo hi"}},
 		Run:  contract.RunParams{Interpreter: "bash", Sudo: true},
 	}
 	got, stdin := downlinkOf(plan)
-	// 内层那几个单引号会被外壳那对单引号按 '\'' 转义——老版拼出来的就是这一条。
-	// 老版二进制实际打出来的那一行（逐字照抄，不拿被测代码拼）。
-	want := "sh -c 'case \"$(locale charmap 2>/dev/null)\" in C|POSIX|ANSI_X3.4-1968|US-ASCII) set -- $(locale -a 2>/dev/null | grep -Eixm1 \"c\\.utf-?8|en_us\\.utf-?8\" 2>/dev/null); [ -n \"$1\" ] && export LC_CTYPE=\"$1\";; esac; sudo bash -c '\\''. /dev/stdin'\\'' '\\''deploy.sh'\\'''"
-	if got != want {
-		t.Fatalf("脚本模式的下发行不对\n期望：%s\n实际：%s", want, got)
+
+	// 期望值一律写死字面量，不拿被测代码拼。
+	for _, frag := range []string{
+		`for x in /dev/shm /tmp; do [ -w "$x" ]`,
+		`(umask 077; set -C; cat > "$f") || exit 1;`,
+		`sudo bash "$f"; r=$?; rm -f "$f"; exit $r`,
+	} {
+		if !strings.Contains(got, frag) {
+			t.Fatalf("下发行缺 %q：%s", frag, got)
+		}
+	}
+	if strings.Contains(got, "echo hi") {
+		t.Fatalf("脚本文本不该出现在命令行里：%s", got)
 	}
 	if stdin != "echo hi" {
 		t.Fatalf("脚本正文应当走 stdin，实际 %q", stdin)
 	}
 }
 
-// zsh 的 source 会把 $0 重置成被 source 的文件名，所以它那段程序文本先关掉 FUNCTION_ARGZERO。
-func TestDownlinkScriptZshTurnsOffFunctionArgzero(t *testing.T) {
+// zsh 也读文件：不再有 `-c '. /dev/stdin'` 那层 source，FUNCTION_ARGZERO 那套前奏一并退场。
+func TestDownlinkScriptZshReadsFileDirectly(t *testing.T) {
 	plan := &contract.Plan{
 		Mode: contract.ModeScript,
 		Task: contract.Task{Script: &contract.ScriptTask{Path: "/tmp/a.sh", Body: "echo"}},
 		Run:  contract.RunParams{Interpreter: "zsh"},
 	}
 	got, _ := downlinkOf(plan)
-	if !strings.Contains(got, "setopt no_function_argzero; . /dev/stdin") {
-		t.Fatalf("zsh 那一段没关 FUNCTION_ARGZERO：%s", got)
+	if strings.Contains(got, "no_function_argzero") || strings.Contains(got, "/dev/stdin") {
+		t.Fatalf("zsh 不该再有 source 前奏：%s", got)
+	}
+	if !strings.Contains(got, `zsh "$f"`) {
+		t.Fatalf("zsh 应当直接读文件：%s", got)
 	}
 }
 
-// TestDownlinkScriptPythonKeepsBareInterpreter python 不补 $0：`-c` 之后那个位置是
-// sys.argv[1]，补了只是塞一个它不认的东西。
-func TestDownlinkScriptPythonKeepsBareInterpreter(t *testing.T) {
+// 非 shell 解释器同样读文件：`sys.argv[0]` 与 `__file__` 因此都有值。
+func TestDownlinkScriptPythonReadsFileDirectly(t *testing.T) {
 	plan := &contract.Plan{
 		Mode: contract.ModeScript,
 		Task: contract.Task{Script: &contract.ScriptTask{Path: "/tmp/a.py", Body: "print(1)"}},
 		Run:  contract.RunParams{Interpreter: "python3"},
 	}
 	got, _ := downlinkOf(plan)
-	if !strings.HasSuffix(got, " python3'") {
-		t.Fatalf("python 应当是裸解释器收尾：%s", got)
+	if !strings.HasSuffix(got, `python3 "$f"; r=$?; rm -f "$f"; exit $r'`) {
+		t.Fatalf("python 应当直接读文件：%s", got)
 	}
 }
 
-// TestDownlinkAnswerEncodesBodyIntoCommandLine `-a`：正文 base64 编进命令行，
-// stdin 让给代填（返回空串）。
-func TestDownlinkAnswerEncodesBodyIntoCommandLine(t *testing.T) {
-	frag := encodingFragment
+// 表外解释器不再被拦：正文落成文件之后，谁来读都行（工单 01 第五格）。
+func TestDownlinkTablelessInterpreterRunsFromFile(t *testing.T) {
+	plan := &contract.Plan{
+		Mode: contract.ModeCommand,
+		Task: contract.Task{Command: &contract.CommandTask{Text: "puts hi"}},
+		Run:  contract.RunParams{Interpreter: "tclsh", Answer: "y,继续"},
+	}
+	got, stdin := downlinkOf(plan)
+	if !strings.Contains(got, `tclsh "$f"`) {
+		t.Fatalf("表外解释器应当直接读文件：%s", got)
+	}
+	if stdin != "" {
+		t.Fatalf("给了 -a 时 stdin 应当整条让给代填，实际 %q", stdin)
+	}
+}
+
+// TestDownlinkAnswerLandsEncodedBodyInFile `-a`：正文 base64 编进命令行，远端解码落同一个文件，
+// stdin 让给代填。命令模式没有脚本名，落点用固定名。
+func TestDownlinkAnswerLandsEncodedBodyInFile(t *testing.T) {
 	plan := &contract.Plan{
 		Mode: contract.ModeCommand,
 		Task: contract.Task{Command: &contract.CommandTask{Text: "install.sh"}},
@@ -154,16 +179,25 @@ func TestDownlinkAnswerEncodesBodyIntoCommandLine(t *testing.T) {
 	}
 	got, stdin := downlinkOf(plan)
 	encoded := base64.StdEncoding.EncodeToString([]byte("install.sh"))
-	want := "sh -c '" + frag + ` bash -c "$(printf %s ` + encoded + ` | base64 -d)"'`
-	if got != want {
-		t.Fatalf("-a 的下发行不对\n期望：%s\n实际：%s", want, got)
+
+	if !strings.Contains(got, encoded) {
+		t.Fatalf("正文没编进命令行：%s", got)
+	}
+	if !strings.Contains(got, `printf %s `+encoded+` | base64 -d > "$f") || exit 1;`) {
+		t.Fatalf("解码那一段不对：%s", got)
+	}
+	if strings.Contains(got, `bash -c "$(printf`) {
+		t.Fatalf("不该再有「程序文本参数」那套拼法：%s", got)
+	}
+	if !strings.Contains(got, fixedScriptName) {
+		t.Fatalf("命令模式应当用固定名落盘：%s", got)
 	}
 	if stdin != "" {
 		t.Fatalf("给了 -a 时 stdin 应当整条让给代填，实际 %q", stdin)
 	}
 }
 
-// 脚本 + `-a`：正文编进命令行，脚本名仍作参数补回去（$0 才还原）。
+// 脚本 + `-a`：正文编进命令行，文件用脚本原名，`$0` 就是那个路径。
 func TestDownlinkAnswerWithScriptKeepsName(t *testing.T) {
 	plan := &contract.Plan{
 		Mode: contract.ModeScript,
@@ -172,13 +206,15 @@ func TestDownlinkAnswerWithScriptKeepsName(t *testing.T) {
 	}
 	got, _ := downlinkOf(plan)
 	encoded := base64.StdEncoding.EncodeToString([]byte("echo"))
-	// 内层单引号被外层那对转义过一次，这里按转义后的形态比。
-	nameArg := "'\\''deploy.sh'\\''"
-	if !strings.HasSuffix(got, `| base64 -d)" `+nameArg+`'`) {
-		t.Fatalf("脚本名没补回 $0：%s", got)
-	}
+
 	if !strings.Contains(got, encoded) {
 		t.Fatalf("正文没编进命令行：%s", got)
+	}
+	if !strings.Contains(got, `deploy.sh`) {
+		t.Fatalf("落点应当是脚本原名：%s", got)
+	}
+	if !strings.HasSuffix(got, `sh "$f"; r=$?; rm -f "$f"; exit $r'`) {
+		t.Fatalf("解释器应当读那个文件：%s", got)
 	}
 }
 

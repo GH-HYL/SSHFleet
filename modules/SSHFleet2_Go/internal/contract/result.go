@@ -52,6 +52,12 @@ type NodeResult struct {
 	// 只给执行期日志那一句「登录方式：」用，不参与分类。
 	AuthMethod string
 
+	// PayloadTmp 是「这一台的脚本落在了 `/tmp`（`/dev/shm` 不可写）」这一条事实。
+	//
+	// 只服务执行期日志那一行：两千台逐台上屏会刷屏（ADR-0075 决定 5）。它不参与判定，
+	// 也不进报告——判定只认两枚标记。
+	PayloadTmp bool
+
 	// Steps 是中间步骤的退出码（下载的 test -e 与 find、改密的 `:`）。
 	// 它们的退出码**不进 ExitCode**：那一格是目的命令的。
 	Steps []Step

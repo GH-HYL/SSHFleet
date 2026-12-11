@@ -162,8 +162,8 @@ func TestAnswerTableLandsOnPaper(t *testing.T) {
 	}
 }
 
-// 表外解释器：解析站拼不出下发行，只记一条事实交给闸门（本站不报错）。
-func TestAnswerWithUnsupportedInterpreterRecordsProblem(t *testing.T) {
+// 表外解释器不再算「不支持」：正文落成文件之后，谁来读都行（ADR-0075 决定 1、影响）。
+func TestAnswerWithTablelessInterpreterStillBuilds(t *testing.T) {
 	dir := writeTempConfig(t)
 	manifest := writeFile(t, dir, "ok.csv", "10.0.0.1,22,root,pw\n")
 	script := filepath.Join(dir, "deploy.tcl")
@@ -175,23 +175,18 @@ func TestAnswerWithUnsupportedInterpreterRecordsProblem(t *testing.T) {
 	if err != nil {
 		t.Fatalf("临时配置读不通：%v", err)
 	}
-	// 让 `.tcl` 回退到表外的解释器：配置里 command 仍配 bash，这里改成 echo 之外的 tclsh
-	// 不在表里——直接把配置的 command 换掉。
+	// `.tcl` 没配到后缀映射，回退到命令解释器；把它换成表外的 tclsh。
 	cfg.interpreter.Command = "tclsh"
 	p, _, fail := buildPlan(cfg, scan([]string{"sshfleet2", "-f", manifest, "-s", script, "-a", "y,继续"}))
 	if fail != nil {
 		t.Fatalf("解析站不该自己报错：%v", message.CannotStartBody(*fail).Text())
 	}
-	found := false
 	for _, pr := range p.Problems {
-		if pr.Kind == contract.ProblemInterpreterUnsupported && pr.Raw == "tclsh" {
-			found = true
+		if pr.Kind == contract.ProblemInterpreterUnsupported {
+			t.Fatalf("表外解释器不该再记成「不支持」：%+v", p.Problems)
 		}
 	}
-	if !found {
-		t.Fatalf("应当记一条「解释器表外」的事实：%+v", p.Problems)
-	}
-	if p.Run.Downlink != "" {
-		t.Fatalf("拼不出下发行时那一格应当是空的，实际 %q", p.Run.Downlink)
+	if !strings.Contains(p.Run.Downlink, `tclsh "$f"`) {
+		t.Fatalf("下发行应当让 tclsh 读那个文件：%q", p.Run.Downlink)
 	}
 }

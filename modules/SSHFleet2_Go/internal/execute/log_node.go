@@ -40,6 +40,11 @@ func logNode(lg *log.Logger, res contract.NodeResult, mode contract.Mode, termPa
 	}
 	ip := message.NodeTag(res.IP)
 
+	// 落在 /tmp 的那一台单独留一句：只对维护者有用，不上屏、不进报告。
+	if res.PayloadTmp {
+		lg.Info(ip + "脚本落在 /tmp（/dev/shm 不可写）")
+	}
+
 	if message.IsSuccess(res, mode) {
 		lg.Success(ip + "成功：" + successDetail(res, mode))
 		return

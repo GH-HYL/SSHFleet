@@ -85,7 +85,9 @@ func (c *client) runCommand(ctx context.Context, p *contract.Plan, res *contract
 	start := time.Now()
 	err, timedOut, cancelled := runWithTimeout(ctx, session, command, seconds(p.Run.TimeoutExecute))
 	res.Cost = time.Since(start)
-	res.Output = trimOuterBlankLines(out.String())
+	// 「脚本落在 /tmp」那一行是工具自己的通知，不是命令的输出：剥掉它、记成事实。
+	res.Output, res.PayloadTmp = stripPayloadDirNotice(out.String())
+	res.Output = trimOuterBlankLines(res.Output)
 
 	// 结束信号 → 事实字段（单点在 endFactsOf）。
 	f := endFactsOf(err, timedOut, cancelled)
@@ -100,6 +102,29 @@ func (c *client) runCommand(ctx context.Context, p *contract.Plan, res *contract
 		note = abortMessage(true)
 	}
 	res.ErrorText = c.noteBeforeHint(deref(f.errText), note)
+}
+
+// payloadDirNotice 是远端「脚本落在 /tmp」那一行通知的标记：`/dev/shm` 不可写时才打
+// （ADR-0075 决定 5，形状在解析站的 `dropNotice`）。
+const payloadDirNotice = "\x1eSSHFLEET.DIR.TMP\x1e"
+
+// stripPayloadDirNotice 把那一行通知从输出里整行摘掉，并回答「摘到没有」。
+//
+// 摘掉的原因它不属于命令的输出：留着会跟着进终端、`terminal-output.txt` 与分类匹配面。
+// 换成事实再走日志，是因为它只对维护者有用（某台为什么慢），且两千台逐台上屏会刷屏。
+func stripPayloadDirNotice(s string) (string, bool) {
+	if !strings.Contains(s, payloadDirNotice) {
+		return s, false
+	}
+	lines := strings.Split(s, "\n")
+	kept := lines[:0]
+	for _, line := range lines {
+		if strings.Contains(line, payloadDirNotice) {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.Join(kept, "\n"), true
 }
 
 // runWithTimeout 执行超时与外部取消两条路，后两个返回值把「到点收场 / 被喊停」
