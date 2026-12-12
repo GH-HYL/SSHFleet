@@ -84,18 +84,18 @@ func TestLogSessionCommand(t *testing.T) {
 }
 
 // TestLogSessionScript 脚本模式：stdin 那一行只说是哪份脚本，正文不落日志；
-// 说明那一句说的是「执行 stdin 送来的脚本」。
+// 说明那一句说的是「执行这份脚本，`$0` 是落下来的那个文件」。
 func TestLogSessionScript(t *testing.T) {
 	p := sessionPlan(contract.ModeScript)
 	p.Task.Script = &contract.ScriptTask{Path: "./scripts/hello.sh", Body: "echo hello-from-script\n"}
 	p.Run.Stdin = p.Task.Script.Body
-	p.Run.Downlink = "sh -c 'export PATH=\"/usr/local/bin:/usr/bin:/bin\"; sudo bash -c '\"'\"'. /dev/stdin'\"'\"' '\"'\"'hello.sh'\"'\"''"
+	p.Run.Downlink = "sh -c 'export PATH=\"/usr/local/bin:/usr/bin:/bin\"; bash \"$f\"'"
 
 	body := logBody(t, captureSessionLog(t, p, 1))
 	for _, want := range []string{
 		"    命令行： " + p.Run.Downlink + "\n",
-		"    stdin：  脚本 ./scripts/hello.sh 的内容（bash 解释）\n",
-		"    说明：   先导入配置文件里的环境变量，再判断目标机编码、把提示语钉成英文，然后以 root 身份执行 stdin 送来的脚本\n",
+		"    stdin：  脚本 ./scripts/hello.sh 的内容（落成目标机上的临时文件，再由 bash 读这个文件执行）\n",
+		"    说明：   先导入配置文件里的环境变量，再判断目标机编码、把提示语钉成英文，然后以 root 身份执行这份脚本；`$0` 是那个文件路径\n",
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("脚本模式缺了 %q\n整份：%q", want, body)
@@ -103,6 +103,9 @@ func TestLogSessionScript(t *testing.T) {
 	}
 	if strings.Contains(body, "echo hello-from-script") {
 		t.Fatalf("脚本体不该进日志：%q", body)
+	}
+	if strings.Contains(body, "stdin 送来的脚本") {
+		t.Fatalf("脚本按文件执行之后不该再说「stdin 送来的脚本」：%q", body)
 	}
 }
 
@@ -216,7 +219,7 @@ func TestLogSessionScriptSu(t *testing.T) {
 	p.Nodes[0].SuUser = "ops"
 
 	body := logBody(t, captureSessionLog(t, p, 1))
-	if !strings.Contains(body, "    说明：   先导入配置文件里的环境变量（PATH 除外，归目标账号），再判断目标机编码、把提示语钉成英文，然后以 su:ops 身份执行 stdin 送来的脚本\n") {
+	if !strings.Contains(body, "    说明：   先导入配置文件里的环境变量（PATH 除外，归目标账号），再判断目标机编码、把提示语钉成英文，然后以 su:ops 身份执行这份脚本；`$0` 是那个文件路径\n") {
 		t.Fatalf("脚本模式的 su 说明行不对\n整份：%q", body)
 	}
 }

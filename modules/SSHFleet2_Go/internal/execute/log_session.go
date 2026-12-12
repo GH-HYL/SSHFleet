@@ -97,13 +97,16 @@ func answersBlock(p *contract.Plan, answers []contract.Answer) []string {
 	return append(lines, indentLines(text)...)
 }
 
-// scriptBlock 脚本模式（无代填）：正文走 stdin，所以 stdin 那一行只说是哪份脚本，
-// 不把正文贴进日志。
+// scriptBlock 脚本模式（无代填）：正文经会话 stdin 送到目标机，先落成临时文件，
+// 再由解释器读这个文件执行。stdin 那一行只说是哪份脚本，正文不贴进日志。
+//
+// 写的是实际形态，不是投递过程：脚本按文件执行之后，「执行 stdin 送来的脚本」这句已经不
+// 成立了——stdin 只是搬运，跑的是那个文件，`$0` 也是它（脚本里取名字靠这一格）。
 func scriptBlock(p *contract.Plan) []string {
 	text := "交给 SSH 执行：\n" +
 		"  命令行： " + p.Run.Downlink + "\n" +
-		"  stdin：  脚本 " + p.Task.Script.Path + " 的内容（" + p.Run.Interpreter + " 解释）\n" +
-		"  说明：   " + envNote(p.Run) + scriptIdentity(p) + "执行 stdin 送来的脚本"
+		"  stdin：  脚本 " + p.Task.Script.Path + " 的内容（落成目标机上的临时文件，再由 " + p.Run.Interpreter + " 读这个文件执行）\n" +
+		"  说明：   " + envNote(p.Run) + scriptIdentity(p) + "执行这份脚本；`$0` 是那个文件路径"
 	return indentLines(text)
 }
 
