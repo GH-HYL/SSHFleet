@@ -45,7 +45,7 @@ func TestWriteManifestCopyMasksCredentialColumns(t *testing.T) {
 	}
 }
 
-// 副本 = 原件的 `cp` 加遮罩：除了凭据那两段，BOM、引号、空白一个字节都不许动。
+// 副本 = 原件的 `cp` 加遮罩：除了凭据那几段，BOM、引号、空白一个字节都不许动。
 func TestWriteManifestCopyKeepsEveryOtherByte(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "nodes.csv")
@@ -71,11 +71,11 @@ func TestWriteManifestCopyKeepsEveryOtherByte(t *testing.T) {
 		"10.0.0.2,22,\"root,ops\",pw****45,,pa****99\n" +
 		"\n"
 	if string(data) != want {
-		t.Fatalf("副本该等于原件、只换掉凭据那两段：\n got=%q\nwant=%q", data, want)
+		t.Fatalf("副本该等于原件、只换掉凭据那几段：\n got=%q\nwant=%q", data, want)
 	}
 }
 
-// 加密开着：清单里那两列是密文文件的路径，没有明文可遮，副本与原件逐字节相同
+// 加密开着：清单里那几列是密文文件的路径，没有明文可遮，副本与原件逐字节相同
 // （连 CRLF 与末尾换行都不动——不遮就不该顺手改别的）。
 func TestWriteManifestCopyIsVerbatimWhenEncrypted(t *testing.T) {
 	dir := t.TempDir()
@@ -126,5 +126,32 @@ func TestWriteManifestCopySkipsNonFiles(t *testing.T) {
 	}
 	if len(entries) != 0 {
 		t.Fatalf("这几种情况都不该产文件，实际 %d 个", len(entries))
+	}
+}
+
+// TestWriteManifestCopyMasksSeventhColumn 七列的清单：副本里第 6、7 列都得遮掉。
+func TestWriteManifestCopyMasksSeventhColumn(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "nodes.csv")
+	body := "10.0.0.1,22,root,rootpass,/k/id_rsa,supass,keypass\n"
+	if err := os.WriteFile(src, []byte(body), 0o644); err != nil {
+		t.Fatalf("造清单失败：%v", err)
+	}
+	assets := filepath.Join(dir, "assets")
+	if err := os.MkdirAll(assets, 0o755); err != nil {
+		t.Fatalf("建 assets 失败：%v", err)
+	}
+	if err := WriteManifestCopy(src, assets, false); err != nil {
+		t.Fatalf("写副本失败：%v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(assets, "nodes.csv"))
+	if err != nil {
+		t.Fatalf("副本没落下：%v", err)
+	}
+	if !strings.Contains(string(data), "10.0.0.1,22,root,ro****ss,/k/id_rsa,su****ss,ke****ss") {
+		t.Fatalf("七列的副本没遮全：%q", data)
+	}
+	if strings.Contains(string(data), "supass") || strings.Contains(string(data), "keypass") {
+		t.Fatalf("口令明文留在副本里了：%q", data)
 	}
 }

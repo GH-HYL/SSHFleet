@@ -53,17 +53,19 @@ func TestStripPasswordPromptOnlyAtHead(t *testing.T) {
 	}
 }
 
-// suCategories 手搓一份判据表，形状与次序照随包 `keywords_error.conf` 的第一组：
-// su 那几条在前，「密码过期」在它们之后。两条超时类也在——su 的两支都会撞上它们。
+// suCategories 手搓一份判据表，形状照随包 `keywords_error.conf`：su 的六类自成一组，
+// 通用组里只剩跨模式的类。次序在 su 那一趟由 `withSuCategories` 并出来。
 func suCategories() contract.Tables {
 	return contract.Tables{
-		Categories: []contract.Category{
+		SuCategories: []contract.Category{
 			{Name: "su 目标账号口令已过期", Keywords: []string{"sshfleet.run.su_password_expired", "Changing password for", "Current password:"}},
 			{Name: "su 目标账号不存在", Keywords: []string{"does not exist or the user entry does not contain all the required fields", "user * does not exist"}},
 			{Name: "su 目标账号不允许登录", Keywords: []string{"su: using restricted shell", "This account is currently not available"}},
 			{Name: "su 认证阶段超时", Keywords: []string{"sshfleet.run.su_timeout"}},
 			{Name: "su 认证失败", Keywords: []string{"su: Authentication failure", "su: Permission denied", "incorrect password"}},
 			{Name: "su 身份切换异常", Keywords: []string{"sshfleet.run.su_not_started"}},
+		},
+		Categories: []contract.Category{
 			{Name: "写脚本超时", Keywords: []string{"sshfleet.run.payload_timeout"}},
 			{Name: "密码过期", Keywords: []string{"You are required to change your password immediately"}},
 		},
@@ -91,7 +93,7 @@ func TestSuVerdict(t *testing.T) {
 	}
 	for _, c := range cases {
 		res := contract.NodeResult{ErrorText: c.text}
-		if got := categoryOf(contract.ModeCommand, tables, &res, ""); got != c.want {
+		if got := categoryOf(contract.ModeCommand, withSuCategories(tables), &res, ""); got != c.want {
 			t.Errorf("%s：得到 %q，想要 %q", c.name, got, c.want)
 		}
 	}
@@ -103,7 +105,7 @@ func TestSuVerdictWithoutExitCodeStaysOutOfCommandFailure(t *testing.T) {
 	res := contract.NodeResult{
 		ErrorText: "sshfleet.run.su_not_started: no startup marker seen, identity not switched\nsu: Authentication failure",
 	}
-	got := categoryOf(contract.ModeCommand, tables, &res, "")
+	got := categoryOf(contract.ModeCommand, withSuCategories(tables), &res, "")
 	if strings.HasPrefix(got, "执行失败") {
 		t.Fatalf("没有退出码不该报执行失败：%q", got)
 	}
@@ -118,7 +120,7 @@ func TestSuPasswordExpiredBeatsPasswordExpired(t *testing.T) {
 	res := contract.NodeResult{
 		ErrorText: "sshfleet.run.su_password_expired: change-password conversation detected, session closed\nChanging password for ops\nYou are required to change your password immediately",
 	}
-	if got := categoryOf(contract.ModeCommand, tables, &res, ""); got != "su 目标账号口令已过期" {
+	if got := categoryOf(contract.ModeCommand, withSuCategories(tables), &res, ""); got != "su 目标账号口令已过期" {
 		t.Fatalf("su 的过期类该排在「密码过期」之前：%q", got)
 	}
 }
@@ -139,5 +141,58 @@ func TestVerdictNotesSplitTimeout(t *testing.T) {
 	}
 	if got, want := suNotStartedNote(false), "sshfleet.run.su_not_started: no startup marker seen, identity not switched"; got != want {
 		t.Fatalf("没超时的「身份没切」报文不对：\n got  %q\n want %q", got, want)
+	}
+}
+
+// TestSuCategoriesOnlyUnderSu 同一句原话出现在普通命令里，不落 su 的名字。
+//
+// incorrect password 不带 su: 前缀：远端程序自己吐这句、或者命令里碰到的程序回了这句，
+// 都会原样进待匹配文本。这一条钉住「分类名跟着工具做过的事走」。
+func TestSuCategoriesOnlyUnderSu(t *testing.T) {
+	tables := suCategories()
+	res := contract.NodeResult{ErrorText: "incorrect password"}
+
+	if got := categoryOf(contract.ModeCommand, tables, &res, ""); got != "incorrect password" {
+		t.Fatalf("普通命令不该报 su 的类：%q", got)
+	}
+	if got := categoryOf(contract.ModeCommand, withSuCategories(tables), &res, ""); got != "su 认证失败" {
+		t.Fatalf("su 那一趟该落「su 认证失败」：%q", got)
+	}
+}
+
+// TestSuVerdictReadsBothMarkers 判定三行：两枚到齐按命令收场；只有起跑标记按「正文没落盘」；
+// 两枚都没到按「身份没切」。三种的退出码归属是这张表的全部内容，判错就是把工具的准备动作
+// 当成命令的失败。
+func TestSuVerdictReadsBothMarkers(t *testing.T) {
+	code := 3
+	f := endFacts{exitCode: &code}
+
+	both := newSuWatch(nil)
+	both.observe([]byte(suStartMarker))
+	both.observe([]byte(suPayloadMarker))
+
+	startedOnly := newSuWatch(nil)
+	startedOnly.observe([]byte(suStartMarker))
+
+	none := newSuWatch(nil)
+
+	if v := suVerdictOf(true, both, f, "out"); v.code == nil || *v.code != 3 || v.output != "out" {
+		t.Fatalf("两枚到齐该取命令自己的码：%+v", v)
+	}
+	if v := suVerdictOf(false, startedOnly, f, "out"); v.code != nil || !strings.Contains(v.msg, "payload_not_delivered") {
+		t.Fatalf("只有起跑标记时该报「正文没落盘」且退出码为空：%+v", v)
+	}
+	if v := suVerdictOf(false, none, f, "su: Authentication failure"); v.code != nil || !strings.Contains(v.msg, "su_not_started") {
+		t.Fatalf("两枚都没到该报「身份没切」且退出码为空：%+v", v)
+	}
+}
+
+// TestSuVerdictCancelKeepsAbortSeal 被按停那台：报错里带中止封皮，与命令路、代填路同口径。
+func TestSuVerdictCancelKeepsAbortSeal(t *testing.T) {
+	text := "context canceled"
+	f := endFacts{errText: &text, cancelled: true}
+	v := suVerdictOf(false, newSuWatch(nil), f, "Password: \n")
+	if !strings.Contains(v.note, "sshfleet.abort.canceled:") {
+		t.Fatalf("取消没带中止封皮：%q", v.note)
 	}
 }

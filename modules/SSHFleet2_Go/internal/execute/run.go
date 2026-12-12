@@ -180,6 +180,11 @@ func Run(ctx context.Context, p *contract.Plan, landings contract.Landings, scre
 func visit(ctx context.Context, p *contract.Plan, idx int, ag *aggregator) contract.NodeResult {
 	node := p.Nodes[idx]
 	res := contract.NodeResult{IP: node.IP, Port: node.Port, User: node.User}
+	// 本台切到哪个账号：只在 su 那一趟带上。老用法一个字段都不多——
+	// 清单第 5 列照旧填着，但它不是这一趟的事实（逐台日志与报告的「一字不动」靠这一格）
+	if p.Run.Su {
+		res.SuUser = node.SuUser
+	}
 
 	c := &client{node: node, timeout: seconds(p.Run.TimeoutConnect)}
 	start := time.Now()
@@ -221,7 +226,11 @@ func visit(ctx context.Context, p *contract.Plan, idx int, ag *aggregator) contr
 // 已经在用的同一个干净判据：判成功 ⇔ 分类落在本模式的成功那一类，所以面板与结算对
 // 同一台不会给出两个答案。结算仍拿分类去对（ADR-0035 决定四），不读这一格。
 func closeNode(p *contract.Plan, idx int, res *contract.NodeResult, ag *aggregator, ignoredHint string) {
-	res.Category = categoryOf(p.Mode, p.Tables, res, ignoredHint)
+	tables := p.Tables
+	if p.Run.Su {
+		tables = withSuCategories(tables)
+	}
+	res.Category = categoryOf(p.Mode, tables, res, ignoredHint)
 	if ag == nil {
 		return
 	}

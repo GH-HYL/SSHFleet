@@ -124,6 +124,24 @@ func isMessage(text string) bool {
 	return false
 }
 
+// withSuCategories 把 su 专用组并到第一组前面；这一趟不是 su 就原样交回。
+//
+// 「这一趟怎么跑」在这里收口一次：判定层拿到的仍是同一份 `Tables`，它不必知道自己是在
+// su 会话里——要它猜，六处匹配与两条兜底都得跟着长分支（ADR-0075 之后分类按身份分组的落法）。
+//
+// 并进去而不是换一张表：su 的类照样要压过通用组里同形的「密码过期」，而通用组后半截
+// （连不上、超时、传输失败）在 su 会话里一样要认。
+func withSuCategories(t contract.Tables) contract.Tables {
+	if len(t.SuCategories) == 0 {
+		return t
+	}
+	merged := make([]contract.Category, 0, len(t.SuCategories)+len(t.Categories))
+	merged = append(merged, t.SuCategories...)
+	merged = append(merged, t.Categories...)
+	t.Categories = merged
+	return t
+}
+
 // failCategories 这一模式按哪几张表认失败分类：顺序即优先级，命中即停。
 //
 // 改密的专用表排在最前。它说的是「改密对话跑了、没改成」的话（新密码不合规、写不进

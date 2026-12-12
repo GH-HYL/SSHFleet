@@ -300,7 +300,7 @@ func exitCodeHintLine(categories []contract.CategoryCount) string {
 // 改名不认模式：名字是全局唯一起作用的那个键，改密的失败分类名也可能来自它自己那张表
 // （`keywords_passwd.conf`）。这里只回答「这个名字登记过没有、写没写提示」。
 func tipOf(t contract.Tables, name string) string {
-	for _, list := range [][]contract.Category{t.Categories, t.ExitCategories, t.PasswdCategories} {
+	for _, list := range categoryLists(t) {
 		for _, c := range list {
 			if c.Name == name && c.Tip != "" {
 				return c.Tip
@@ -310,10 +310,18 @@ func tipOf(t contract.Tables, name string) string {
 	return ""
 }
 
+// categoryLists 一份判据表里所有登记过分类的组：通用两组、su 专用组、改密那张。
+//
+// 分类名是全局的键，不因为登记在哪一组里而改变——查提示语与判「未归类」两处都要看全。
+func categoryLists(t contract.Tables) [][]contract.Category {
+	return [][]contract.Category{t.Categories, t.ExitCategories, t.SuCategories, t.PasswdCategories}
+}
+
 // isFallbackCategory 这个分类名是不是「判据表里压根没有」——那种显示的是报错原文本身，
 // 归到「未归类」那一栏下面。
 //
-// 三张表都算「有」：改密的失败分类登记在它自己那张表里，登记过就不该再被当成未归类，
+// 每一组都算「有」：su 的分类登记在它自己那一组里（只在 `--su` 那一趟命中，但名字照样
+// 是登记过的），改密的失败分类登记在它自己那张表里——登记过就不该被当成未归类，
 // 更不该引导使用者去改 `keywords_error.conf`。
 //
 // 空名与「原因未知」不算：那是完全没信息，不是「有名字但没登记」。
@@ -321,7 +329,7 @@ func isFallbackCategory(t contract.Tables, name string) bool {
 	if name == "" || name == CategoryUnknown {
 		return false
 	}
-	for _, list := range [][]contract.Category{t.Categories, t.ExitCategories, t.PasswdCategories} {
+	for _, list := range categoryLists(t) {
 		for _, c := range list {
 			if c.Name == name {
 				return false

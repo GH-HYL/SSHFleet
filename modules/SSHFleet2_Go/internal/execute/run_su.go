@@ -19,6 +19,7 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"sshfleet2/internal/contract"
+	"sshfleet2/internal/mask"
 )
 
 const (
@@ -157,7 +158,9 @@ func (c *client) runSuCommand(ctx context.Context, p *contract.Plan, res *contra
 	}
 
 	// 先只写口令：正文等标记到了再写。
-	_, _ = io.WriteString(w, c.node.SuPassword+"\n")
+	if _, werr := io.WriteString(w, c.node.SuPassword+"\n"); werr == nil {
+		res.SuPasswordSent = true
+	}
 
 	stop := make(chan struct{})
 	defer close(stop)
@@ -174,7 +177,10 @@ func (c *client) runSuCommand(ctx context.Context, p *contract.Plan, res *contra
 	res.PayloadDir = dir
 	// 剥法两支共用：先剥标记、再剥第 0 字节的提示语（次序不能反）。
 	landed := strings.Contains(raw, suPayloadMarker)
-	v := suVerdictOf(landed, watch, f, trimOuterBlankLines(stripPasswordPrompt(stripPayloadMarkers(raw))))
+	// 口袋里那把口令万一被目标机回显，它就会留在采集文本里——擦掉再交出去。
+	stripped := trimOuterBlankLines(stripPasswordPrompt(stripPayloadMarkers(raw)))
+	stripped = mask.Scrub(stripped, c.node.SuPassword)
+	v := suVerdictOf(landed, watch, f, stripped)
 	res.Output, res.ExitCode = v.output, v.code
 	res.ErrorText = c.noteBeforeHint(v.note, v.msg)
 }
@@ -194,30 +200,37 @@ type suVerdictFacts struct {
 // 判据只有这一份，su 的两支（不带代填、带代填）都照它落；差别全在额外那句报文上。
 // 载荷标记由调用方全文搜一次传进来——它决定「文件写好没有」，收工时手上就有完整输出。
 func suVerdictOf(landed bool, w *suWatch, f endFacts, stripped string) suVerdictFacts {
+	var v suVerdictFacts
 	switch {
 	case landed:
 		// 文件写好了、命令开跑了：退出码是命令自己的，输出剥干净之后就是命令的输出。
-		return suVerdictFacts{output: stripped, code: f.exitCode, note: deref(f.errText)}
+		v = suVerdictFacts{output: stripped, code: f.exitCode, note: deref(f.errText)}
 	case w.hasMarker():
 		// 身份切过去了、正文没落盘：写文件那条命令的退出码不算本次任务的码。
-		return suVerdictFacts{
+		v = suVerdictFacts{
 			output: stripped,
 			note:   deref(f.errText),
 			msg:    payloadNotDeliveredNote(f.timedOut),
 		}
 	case w.hasExpired():
 		// 口令过期：已经关了会话，一个字节的输入都不补（ADR-0074 决定 6）。
-		return suVerdictFacts{
+		v = suVerdictFacts{
 			note: strings.TrimSpace(stripped),
 			msg:  msg(envRun, runSuPasswordExpired, "change-password conversation detected, session closed"),
 		}
 	default:
 		// 没有起跑标记：身份没切过去，su 的 1 不是命令的 1——退出码置空，握手原文留着给人看。
-		return suVerdictFacts{
+		v = suVerdictFacts{
 			note: strings.TrimSpace(stripped),
 			msg:  suNotStartedNote(f.timedOut),
 		}
 	}
+	// 被按停那台补中止封皮：与非 su 的命令路、代填那一路同口径（`abortMessage(true)` 那句
+	// 说的是「会话建立之后才断的」）。不补的话，取消只能靠 `context canceled` 那几个字认。
+	if f.cancelled {
+		v.note = appendText(v.note, abortMessage(true))
+	}
+	return v
 }
 
 // feedSuBody 等标记到了再写正文与关 stdin；标记之前先见到改密问答，就把会话关掉。

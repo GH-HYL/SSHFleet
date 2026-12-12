@@ -56,7 +56,7 @@ func isCredentialColumn(idx int) bool {
 	return false
 }
 
-// maskCredentialFields 把一条节点记录里的两个凭据段遮掉。
+// maskCredentialFields 把一条节点记录里每个凭据段都遮掉（第 4／6／7 列）。
 //
 // 内联清单与清单副本共用这一处：段号与遮法都只在这里，两处各判各的空（空段不动）。
 func maskCredentialFields(fields []string) {

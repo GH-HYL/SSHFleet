@@ -73,7 +73,8 @@ func sealSuDownlink(p *contract.Plan) {
 
 // suDownlinkOf 一台机器在 su 分支下的下发串与 stdin 正文。
 //
-// 形态照 ADR-0075 决定 2：外层仍是工具那层 `sh -c`，里面是 `su - -s /bin/sh <账号> -c '<内层>'`。
+// 形态照 ADR-0075 决定 2：外壳是 `su - -s /bin/sh <账号> -c '<内层>'`，`--no-shell` 时就用它；
+// 其余分支由 `suWrapped` 在外层再加工具那层 `sh -c`。
 // 内层段序：环境段 → 起跑标记 → 落文件 → 载荷标记 → 解释器 → 取码清理。
 // 起跑标记在落文件之前不只为了顺序好看：它排在 `cat` 之后就是互锁（ADR-0075 决定 3）。
 //
@@ -82,12 +83,12 @@ func sealSuDownlink(p *contract.Plan) {
 func suDownlinkOf(p *contract.Plan, suUser string) (downlink, stdin string) {
 	run := p.Run
 	// `--no-shell`：工具的外壳、`[env]` 与编码片段都不塞，正文落在命令行上；
-	// su 的包裹与两枚标记照加（开发者 2026-12-10 定的口径）。
+	// su 的包裹与两枚标记照加，**工具那层 `sh -c` 不套**——它就是使用者要剥的那一层。
 	if run.NoShell {
 		if p.Task.Command == nil {
 			return "", ""
 		}
-		return suWrapped(suMarker+payloadMarker+p.Task.Command.Text, suUser), ""
+		return suCall(suMarker+payloadMarker+p.Task.Command.Text, suUser), ""
 	}
 
 	if run.Answer != "" {
@@ -118,9 +119,16 @@ func suDownlinkOf(p *contract.Plan, suUser string) (downlink, stdin string) {
 }
 
 // suWrapped 把内层那段包成 su 的一次调用，再交给工具那层 `sh -c`。
+//
+// 那层壳只有非 `--no-shell` 的分支要：它提供的是「先设环境、再起解释器」的容器，
+// 而 su 的 `-c` 已经是一个新 shell 了。`--no-shell` 剥的就是它。
 func suWrapped(inner, suUser string) string {
-	call := "su - -s /bin/sh " + criterion.SingleQuoted(suUser) + " -c " + criterion.SingleQuoted(inner)
-	return "sh -c " + criterion.SingleQuoted(call)
+	return "sh -c " + criterion.SingleQuoted(suCall(inner, suUser))
+}
+
+// suCall 只是 su 那一次调用本身：账号钉单引号、内层整体钉单引号。
+func suCall(inner, suUser string) string {
+	return "su - -s /bin/sh " + criterion.SingleQuoted(suUser) + " -c " + criterion.SingleQuoted(inner)
 }
 
 // 标记的形态：`printf` 用八进制转义 `\036` 打那个 RS 字节，下发行里因此只有可见字符，

@@ -7,7 +7,7 @@ import (
 	"sshfleet2/internal/message"
 )
 
-// 选项表：二十条、五组、十三条带值；标记列跟着配置走。期望串是从老工程
+// 选项表：二十一条、五组、十三条带值；标记列跟着配置走。期望串是从老工程
 // cli/args.go 的 helpEntries 与 pflag 登记处抄的字面量——期望值独立于被测代码。
 
 func TestOptionTableShape(t *testing.T) {

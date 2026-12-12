@@ -652,3 +652,25 @@ func TestStatisticsBlockTipFromPasswdTable(t *testing.T) {
 		t.Fatalf("登记过的分类名不该被当成未归类：%q", got)
 	}
 }
+
+// TestStatisticsBlockTipFromSuGroup su 那一组里的分类名：提示语取得到，也不算「未归类」。
+//
+// 分组只是「只在 su 那一趟命中」，不是「没登记过」。漏掉这一组，su 的失败分类会同时
+// 丢提示语、被划进「未归类」，而末尾引导又把使用者指向那张表里明明写着的那一条。
+func TestStatisticsBlockTipFromSuGroup(t *testing.T) {
+	l := ledgerFail()
+	l.FailCategories = []contract.CategoryCount{{Category: "su 认证失败", Count: 1}}
+	l.CategoryIPs = []contract.CategoryIPs{{Category: "su 认证失败", IPs: []string{"127.0.0.1"}}}
+	l.Tables = contract.Tables{SuCategories: []contract.Category{
+		{Name: "su 认证失败", Tip: "口令错、PAM 策略拒、或被 faillock 记账——先核口令"},
+	}}
+
+	got := StatisticsLine(l, true, "config/keywords_error.conf").Text()
+
+	if !strings.Contains(got, "su 认证失败：口令错、PAM 策略拒、或被 faillock 记账——先核口令") {
+		t.Fatalf("su 那一组里的提示语没取出来：%q", got)
+	}
+	if strings.Contains(got, "未归类") {
+		t.Fatalf("登记过的分类名不该被当成未归类：%q", got)
+	}
+}

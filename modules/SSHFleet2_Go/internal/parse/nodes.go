@@ -177,8 +177,10 @@ func buildNodes(rows [][]string, cfg *settings, useKey, su bool) ([]contract.Nod
 }
 
 // suUserBad 账号名里 su 认不了的东西：以 `-` 开头（会被当选项）、含空白（这一格被拆成了两段）。
+// 内部的 `\r`／`\n` 也算：账号会整段落进 `su - -s /bin/sh '账号'`，带换行的那一格
+// 到了目标机只会报「账号不存在」，不如在开跑前点明是这一列写坏了。
 func suUserBad(name string) bool {
-	return strings.HasPrefix(name, "-") || strings.ContainsAny(name, " \t")
+	return strings.HasPrefix(name, "-") || strings.ContainsAny(name, " \t\r\n")
 }
 
 // precheckCredentials 第一遍：把每一行与配置里的密码／口令解成明文，一处不对就整批停。
@@ -240,10 +242,11 @@ func precheckCredentials(rows [][]string, cfg *settings, useKey, su bool) ([]row
 	if needsDefault(rows, useKey) && defErr != nil {
 		bad = append(bad, configRow(contract.CannotStartRowCredConfigPassword, defErr))
 	}
-	if confErr != nil {
+	// 配置里那两格兜底凭据同理：这一趟用不到，它解不开也不该拦下整批。
+	if needsConfigKeyPass(rows, useKey) && confErr != nil {
 		bad = append(bad, configRow(contract.CannotStartRowCredConfigKeyPassword, confErr))
 	}
-	if suErr != nil {
+	if needsConfigSuPass(rows, su) && suErr != nil {
 		bad = append(bad, configRow(contract.CannotStartRowCredConfigSuPassword, suErr))
 	}
 
@@ -266,6 +269,32 @@ func needsDefault(rows [][]string, useKey bool) bool {
 	for _, raw := range rows {
 		row := padRow(raw)
 		if strings.TrimSpace(row[3]) == "" {
+			return true
+		}
+	}
+	return false
+}
+
+// needsConfigKeyPass 这一趟会不会用到配置里的私钥口令：密钥登录，且有一行的第 7 列留空。
+func needsConfigKeyPass(rows [][]string, useKey bool) bool {
+	if !useKey {
+		return false
+	}
+	for _, raw := range rows {
+		if strings.TrimSpace(padRow(raw)[6]) == "" {
+			return true
+		}
+	}
+	return false
+}
+
+// needsConfigSuPass 这一趟会不会用到配置里的 su 口令：带 `--su`，且有一行的第 6 列留空。
+func needsConfigSuPass(rows [][]string, su bool) bool {
+	if !su {
+		return false
+	}
+	for _, raw := range rows {
+		if strings.TrimSpace(padRow(raw)[5]) == "" {
 			return true
 		}
 	}
@@ -318,8 +347,8 @@ func credKind(err error) contract.CannotStartKind {
 // resolveSecret 把一个凭据位置解释成明文。
 //
 // 加密关着：那一格就是密码本身，原样交回（不修剪空白——本程序不替使用者改凭据）。
-// 加密开着：那一格是密文文件的路径；相对名先拼 `secret_dir`（只服务清单第 4、6 列与
-// 配置里的凭据字段，别处不用它），再交给凭据包解。
+// 加密开着：那一格是密文文件的路径；相对名先拼 `secret_dir`（只服务清单第 4 列密码登录时、
+// 第 6、7 列与配置里的凭据字段，别处不用它），再交给凭据包解。
 func resolveSecret(raw string, cfg *settings) (string, error) {
 	if !cfg.credentialCfg.Encrypt {
 		return raw, nil

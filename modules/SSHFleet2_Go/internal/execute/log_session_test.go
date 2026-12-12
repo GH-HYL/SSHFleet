@@ -182,3 +182,41 @@ func TestSplitLinesDropsTransferHeader(t *testing.T) {
 		t.Fatalf("命令模式的统计头也该丢：%q", got)
 	}
 }
+
+// TestLogSessionCommandSu 命令模式的 su 那一支：运行头写 su:账号，说明行交代
+// 「PATH 除外，归目标账号」，谓语不再缀「（su）」。
+func TestLogSessionCommandSu(t *testing.T) {
+	p := sessionPlan(contract.ModeCommand)
+	p.Task.Command = &contract.CommandTask{Text: "id"}
+	p.Run.Stdin = "id"
+	p.Run.Su = true
+	p.Nodes[0].SuUser = "ops"
+
+	body := logBody(t, captureSessionLog(t, p, 1))
+	for _, want := range []string{
+		"执行身份 su:ops\n",
+		"    说明：   先导入配置文件里的环境变量（PATH 除外，归目标账号），再判断目标机编码、把提示语钉成英文，然后把 stdin 送来的命令交给 su:ops 身份的 bash 执行\n",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("su 那一支缺了 %q\n整份：%q", want, body)
+		}
+	}
+	if strings.Contains(body, "（su）执行") {
+		t.Fatalf("身份值已经带前缀，谓语不该再缀「（su）」：%q", body)
+	}
+}
+
+// TestLogSessionScriptSu 脚本模式的 su 那一支：说明行写「以 su:账号 身份执行 stdin 送来的脚本」。
+func TestLogSessionScriptSu(t *testing.T) {
+	p := sessionPlan(contract.ModeScript)
+	p.Task.Script = &contract.ScriptTask{Path: "./scripts/hello.sh", Body: "echo hi\n"}
+	p.Run.Stdin = p.Task.Script.Body
+	p.Run.Su = true
+	p.Run.Downlink = "sh -c 'su - -s /bin/sh '\"'\"'ops'\"'\"' -c '\"'\"'echo hi'\"'\"''"
+	p.Nodes[0].SuUser = "ops"
+
+	body := logBody(t, captureSessionLog(t, p, 1))
+	if !strings.Contains(body, "    说明：   先导入配置文件里的环境变量（PATH 除外，归目标账号），再判断目标机编码、把提示语钉成英文，然后以 su:ops 身份执行 stdin 送来的脚本\n") {
+		t.Fatalf("脚本模式的 su 说明行不对\n整份：%q", body)
+	}
+}

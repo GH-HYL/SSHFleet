@@ -24,7 +24,7 @@ func TestSecretKeepsShapeNotContent(t *testing.T) {
 	}
 }
 
-// 内联清单：只遮凭据那两段，其余原样；读不成一条记录的不动。
+// 内联清单：只遮凭据那几段，其余原样；读不成一条记录的不动。
 func TestInlineRecordMasksCredentialColumns(t *testing.T) {
 	cases := []struct{ in, want string }{
 		{"10.0.0.1,22,root,pw", "10.0.0.1,22,root,****"},
@@ -57,7 +57,7 @@ func TestInlineRecordHidesPassword(t *testing.T) {
 
 // 命令行脱敏：三个位置会带秘密，其余段一个字都不许动。
 //
-// 期望值写成字面量：遮只有一种形态（前二后二），内联记录那两段也一样（建站 07 第六节）。
+// 期望值写成字面量：遮只有一种形态（前二后二），内联记录那几段也一样（建站 07 第六节）。
 func TestCommandLineMasksCredentialPositions(t *testing.T) {
 	cases := []struct {
 		name string
@@ -179,5 +179,15 @@ func TestInlineRecordIfLeavesMalformedAlone(t *testing.T) {
 		if got := InlineRecordIf(raw, false); got != raw {
 			t.Errorf("畸形值不该被遮：%q → %q", raw, got)
 		}
+	}
+}
+
+// TestInlineRecordMasksSeventhColumn 七列的行：第 4 列（登录材料）、第 6 列（su 口令）、
+// 第 7 列（私钥口令）三段凭据都遮。
+func TestInlineRecordMasksSeventhColumn(t *testing.T) {
+	in := "10.0.0.1,22,root,rootpass,/k/id_rsa,supass,keypass"
+	want := "10.0.0.1,22,root,ro****ss,/k/id_rsa,su****ss,ke****ss"
+	if got := InlineRecordIf(in, false); got != want {
+		t.Fatalf("七列的内联记录没遮全\n got=%q\nwant=%q", got, want)
 	}
 }

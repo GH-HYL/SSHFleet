@@ -124,6 +124,7 @@ var paperFields = []PaperField{
 	{"NodeResult", "IP", PaperFact},
 	{"NodeResult", "Port", PaperFact},
 	{"NodeResult", "User", PaperFact},
+	{"NodeResult", "SuUser", PaperFact},
 	{"NodeResult", "Category", PaperFact},
 	{"NodeResult", "ErrorText", PaperReport},
 	{"NodeResult", "Output", PaperReport},

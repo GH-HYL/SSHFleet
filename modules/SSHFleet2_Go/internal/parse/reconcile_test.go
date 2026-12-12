@@ -47,7 +47,7 @@ var newOnlyKeys = map[string][]string{
 	"SSHFleet.conf":             {"execution.transfer_retry", "credential.su_password", "script", "script.max_mb"},
 	"SSHFleet-for-linux.conf":   {"execution.transfer_retry", "credential.su_password", "script", "script.max_mb"},
 	"SSHFleet-for-windows.conf": {"execution.transfer_retry", "credential.su_password", "script", "script.max_mb"},
-	"keywords_error.conf":       {"su_prompt", "su_prompt.prompt"},
+	"keywords_error.conf":       {"su_prompt", "su_prompt.prompt", "category_su", "category_su.name", "category_su.keywords", "category_su.tip"},
 }
 
 // movedKeys 新工程把某个键挪到了别的节：文件 → 老位置 → 新位置。

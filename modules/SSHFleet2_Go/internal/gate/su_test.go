@@ -178,3 +178,30 @@ func TestAnswerHitsSuPromptOnlyUnderSu(t *testing.T) {
 		t.Fatalf("不开 --su 不该按这条拒：%s", firstLine(t, r.Say()))
 	}
 }
+
+// TestSuWithNoShellPasses `--su` 配 `--no-shell` 不互斥（ADR-0072 决定 4 的射程表）：
+// 两个开关说的是两件事，一条命剥壳、一条命换身份，闸门不该把它们凑成一对。
+func TestSuWithNoShellPasses(t *testing.T) {
+	p := planOf(contract.ModeCommand, func(p *contract.Plan) {
+		p.Task.Command = &contract.CommandTask{Text: "id"}
+		p.Run.Su = true
+		p.Run.NoShell = true
+		p.Resources.Manifest = "ok.csv"
+	})
+	if r, _ := Run(p, true); r != nil {
+		t.Fatalf("不该被拒：%s", firstLine(t, r.Say()))
+	}
+}
+
+// TestSuWithKeyPasses `--su` 配 `-k` 放行：密钥登录之后照样能切账号（ADR-0072 决定 5）。
+func TestSuWithKeyPasses(t *testing.T) {
+	p := planOf(contract.ModeCommand, func(p *contract.Plan) {
+		p.Task.Command = &contract.CommandTask{Text: "id"}
+		p.Run.Su = true
+		p.Run.Key = true
+		p.Resources.Manifest = "ok.csv"
+	})
+	if r, _ := Run(p, true); r != nil {
+		t.Fatalf("不该被拒：%s", firstLine(t, r.Say()))
+	}
+}

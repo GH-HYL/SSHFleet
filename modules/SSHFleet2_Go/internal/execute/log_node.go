@@ -50,6 +50,17 @@ func logNode(lg *log.Logger, res contract.NodeResult, mode contract.Mode, termPa
 		lg.Info(ip + "脚本没落盘：/dev/shm 与 /tmp 都不可写")
 	}
 
+	// 本台切到哪个账号：只在这台有这一格时写。多账号时屏上只写「su:多账号」，
+	// 逐台不记账号，事后就答不出「这台当时拿哪个账号跑的」。
+	if res.SuUser != "" {
+		lg.Info(ip + "su 目标账号 " + res.SuUser)
+	}
+	// 口令交出去没有：卡住那台靠这一行分清是没送到，还是送出去了对面没收。
+	// 措辞只在这里成形，su 的两支都只置事实。
+	if res.SuPasswordSent {
+		lg.Info(ip + suPasswordNote(res.SuUser))
+	}
+
 	if message.IsSuccess(res, mode) {
 		lg.Success(ip + "成功：" + successDetail(res, mode))
 		return
@@ -110,6 +121,14 @@ func logNode(lg *log.Logger, res contract.NodeResult, mode contract.Mode, termPa
 
 	// 五级：分类。
 	lg.Info(ip + "分类: " + res.Category)
+}
+
+// suPasswordNote 日志里「已向 su 提交口令」那一行的措辞；账号取不到时只写口令这一句。
+func suPasswordNote(suUser string) string {
+	if strings.TrimSpace(suUser) == "" {
+		return "已向 su 提交口令"
+	}
+	return "已向 su 提交口令（账号：" + suUser + "）"
 }
 
 // userNote 日志里「，用户 xxx」那一截；没给用户时给空串（不占位）。

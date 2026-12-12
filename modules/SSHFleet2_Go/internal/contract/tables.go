@@ -39,6 +39,7 @@ type Tables struct {
 	Danger           []DangerRule
 	Categories       []Category // 第一组：目的命令没有退出码时用
 	ExitCategories   []Category // 第二组：目的命令自己以非 0 收场时用
+	SuCategories     []Category // su 专用组：只在跑 --su 那一趟并到第一组前面
 	PasswdSteps      []PasswdStep
 	PasswdCategories []Category
 

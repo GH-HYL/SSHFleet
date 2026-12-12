@@ -36,7 +36,7 @@ func TestIdentityLabelSu(t *testing.T) {
 	}{
 		{"一个账号", []contract.Node{{SuUser: "ops"}, {SuUser: "ops"}}, "su:ops"},
 		{"两个账号", []contract.Node{{SuUser: "ops"}, {SuUser: "dba"}}, "su:多账号"},
-		{"没有节点", nil, "su"},
+		{"没有节点", nil, "su:（未取到账号）"},
 	}
 	for _, c := range cases {
 		plan := &contract.Plan{Run: contract.RunParams{Su: true}, Nodes: c.nodes}

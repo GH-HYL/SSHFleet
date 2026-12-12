@@ -172,7 +172,8 @@ func suIdentity(p *contract.Plan) string {
 	case first != "":
 		return "su:" + first
 	}
-	return "su"
+	// 到了这里说明纸上一个账号都没有：写裸 `su` 看不出缺的是哪一格，把缺的那一格说出来
+	return "su:（未取到账号）"
 }
 
 // concurrencyText 是并发数那一格：没指定 -n 时补一句「全部并行」，让人知道这个数从哪来。

@@ -3,8 +3,8 @@ package contract
 // Node 是「对谁做」那一格里的一台机器：连接要素五样，外加凭据三样。
 //
 // 字段到这里时已经按「清单优先、配置兜底」补全过（词表「字段补全」），下游不再回头
-// 看清单或配置——那是解析站的活。加密开着时 Password 与 KeyPassword 是**密文文件的
-// 相对名**，由凭据包解出明文后换掉；别处不该假设它已经是密码。
+// 看清单或配置——那是解析站的活。加密开着时 Password、KeyPassword 与 SuPassword 是
+// **密文文件的相对名**，由凭据包解出明文后换掉；别处不该假设它已经是密码。
 type Node struct {
 	IP   string
 	Port string

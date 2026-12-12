@@ -94,7 +94,8 @@ func TestSuDownlinkScriptLandsInFile(t *testing.T) {
 	}
 }
 
-// TestSuDownlinkNoShell  --no-shell 加 --su：不塞环境与编码片段，正文进命令行，标记照加。
+// TestSuDownlinkNoShell  --no-shell 加 --su：不塞环境与编码片段，正文进命令行，标记照加，
+// 工具那层 `sh -c` 剥掉。
 func TestSuDownlinkNoShell(t *testing.T) {
 	p := &contract.Plan{
 		Mode: contract.ModeCommand,
@@ -107,6 +108,12 @@ func TestSuDownlinkNoShell(t *testing.T) {
 	sealDownlink(p)
 
 	got := unescapeQuote(p.Nodes[0].Downlink)
+	if strings.HasPrefix(got, "sh -c ") {
+		t.Fatalf("--no-shell 剥的就是工具那层壳，它还套着：%q", got)
+	}
+	if !strings.HasPrefix(got, "su - -s /bin/sh ") {
+		t.Fatalf("su 的包裹要照留，串首该是 su 调用：%q", got)
+	}
 	if strings.Contains(got, "export ") || strings.Contains(got, "locale charmap") {
 		t.Fatalf("--no-shell 不塞环境与编码片段：%q", got)
 	}

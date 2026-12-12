@@ -170,5 +170,6 @@ func commandWho(interpreter, identity string) string {
 	case "登录用户":
 		return "交给登录用户的 " + interpreter + " 执行"
 	}
-	return "交给 " + identity + " 身份的 " + interpreter + "（su）执行"
+	// 身份值本身已经带 `su:` 前缀，谓语不再缀「（su）」——否则落成日志是「su:ops 身份的 bash（su）执行」。
+	return "交给 " + identity + " 身份的 " + interpreter + " 执行"
 }
