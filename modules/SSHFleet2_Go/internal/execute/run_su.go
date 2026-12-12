@@ -19,7 +19,6 @@ import (
 	"golang.org/x/crypto/ssh"
 
 	"sshfleet2/internal/contract"
-	"sshfleet2/internal/mask"
 )
 
 const (
@@ -37,9 +36,19 @@ const (
 )
 
 // suExpireMarks 是改密问答的入场信号：见到任一条就认定「目标账号口令已过期」。
+//
+// 两句一组，按发行版分：新 util-linux 先打 `Changing password for`、再问 `Current password:`；
+// 红帽系 6/7 先打 PAM 那句「必须立刻改密」，再问 `(current) UNIX password:`，而
+// `Changing password for` 要等当前口令输进去才出现——只认前两句的话，那一路会一直等下去，
+// 最后按「su 认证阶段超时」收场（2026-12-12 真机，CentOS 7.9 等满 60 秒）。
+//
+// 不收裸 `New password:`：目标账号的 profile 打一句同形文字就会被当成改密问答、直接关会话。
 var suExpireMarks = [][]byte{
 	[]byte("Changing password for"),
 	[]byte("Current password:"),
+	[]byte("(current) UNIX password:"),
+	[]byte("You are required to change your password immediately"),
+	[]byte("(root enforced)"),
 }
 
 // suWatch 一边盯输出，一边记两件事：起跑标记出现没有、改密问答开始了没有。
@@ -127,7 +136,7 @@ func (c *client) runSuCommand(ctx context.Context, p *contract.Plan, res *contra
 		res.ErrorText = c.mergeBanner(msg(envSession, sessionCreateFailed, err.Error()))
 		return
 	}
-	defer func() { _ = session.Close() }()
+	defer closeSession(session)
 
 	out := &lockedBuffer{}
 	watch := newSuWatch(out)
@@ -177,9 +186,8 @@ func (c *client) runSuCommand(ctx context.Context, p *contract.Plan, res *contra
 	res.PayloadDir = dir
 	// 剥法两支共用：先剥标记、再剥第 0 字节的提示语（次序不能反）。
 	landed := strings.Contains(raw, suPayloadMarker)
-	// 口袋里那把口令万一被目标机回显，它就会留在采集文本里——擦掉再交出去。
+	// 口令的擦除不在这里：分类要拿未遮的原文去匹配，擦由执行站收口那一处统一做。
 	stripped := trimOuterBlankLines(stripPasswordPrompt(stripPayloadMarkers(raw)))
-	stripped = mask.Scrub(stripped, c.node.SuPassword)
 	v := suVerdictOf(landed, watch, f, stripped)
 	res.Output, res.ExitCode = v.output, v.code
 	res.ErrorText = c.noteBeforeHint(v.note, v.msg)

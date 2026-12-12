@@ -58,7 +58,8 @@ func TestStripPasswordPromptOnlyAtHead(t *testing.T) {
 func suCategories() contract.Tables {
 	return contract.Tables{
 		SuCategories: []contract.Category{
-			{Name: "su 目标账号口令已过期", Keywords: []string{"sshfleet.run.su_password_expired", "Changing password for", "Current password:"}},
+			{Name: "su 目标账号口令已过期", Keywords: []string{"sshfleet.run.su_password_expired", "Changing password for", "Current password:", "(current) UNIX password:"}},
+			{Name: "su 目标账号已过期", Keywords: []string{"Your account has expired", "User account has expired"}},
 			{Name: "su 目标账号不存在", Keywords: []string{"does not exist or the user entry does not contain all the required fields", "user * does not exist"}},
 			{Name: "su 目标账号不允许登录", Keywords: []string{"su: using restricted shell", "This account is currently not available"}},
 			{Name: "su 认证阶段超时", Keywords: []string{"sshfleet.run.su_timeout"}},
@@ -87,6 +88,8 @@ func TestSuVerdict(t *testing.T) {
 		{"账号不存在", notStarted + "\nuser ops does not exist", "su 目标账号不存在"},
 		{"受限 shell", notStarted + "\nsu: using restricted shell /usr/sbin/nologin", "su 目标账号不允许登录"},
 		{"口令过期", notStarted + "\nChanging password for ops", "su 目标账号口令已过期"},
+		{"账号过期（Ubuntu）", notStarted + "\nYour account has expired; please contact your system administrator.", "su 目标账号已过期"},
+		{"账号过期（CentOS）", notStarted + "\nYour account has expired; please contact your system administrator\nsu: User account has expired", "su 目标账号已过期"},
 		{"认不出", notStarted + "\nsu: Error in service module", "su 身份切换异常"},
 		{"认证阶段就超时", "sshfleet.run.su_timeout: timeout before startup marker, su did not finish", "su 认证阶段超时"},
 		{"写脚本超时", "sshfleet.run.payload_timeout: payload write cut off by timeout, script never landed", "写脚本超时"},
@@ -194,5 +197,84 @@ func TestSuVerdictCancelKeepsAbortSeal(t *testing.T) {
 	v := suVerdictOf(false, newSuWatch(nil), f, "Password: \n")
 	if !strings.Contains(v.note, "sshfleet.abort.canceled:") {
 		t.Fatalf("取消没带中止封皮：%q", v.note)
+	}
+}
+
+// TestSuWatchRecognizesRHELExpiry 红帽系 6/7 的改密问答：先一句 PAM 强制，再问
+// `(current) UNIX password:`——`Changing password for` 要等当前口令输进去才出现，
+// 只认那两句就会一直等到执行超时（2026-12-12 真机：CentOS 7.9 等满 60 秒）。
+func TestSuWatchRecognizesRHELExpiry(t *testing.T) {
+	w := newSuWatch(nil)
+	w.observe([]byte("Password: "))
+	if w.hasExpired() {
+		t.Fatal("只有提示语，不该认成改密问答")
+	}
+	w.observe([]byte("You are required to change your password immediately (root enforced)\n"))
+	if !w.hasExpired() {
+		t.Fatal("PAM 那句「必须立刻改密」没认出来")
+	}
+}
+
+// TestSuWatchRecognizesCurrentUnixPassword 红帽系的当前口令提示单独出现也要认。
+func TestSuWatchRecognizesCurrentUnixPassword(t *testing.T) {
+	w := newSuWatch(nil)
+	w.observe([]byte("(current) UNIX password: "))
+	if !w.hasExpired() {
+		t.Fatal("`(current) UNIX password:` 没认出来")
+	}
+}
+
+// TestSuWatchExpiryMarksAfterStartIgnored 起跑标记之后那句话是命令自己的，不算改密问答。
+func TestSuWatchExpiryMarksAfterStartIgnored(t *testing.T) {
+	w := newSuWatch(nil)
+	w.observe([]byte(suStartMarker))
+	w.observe([]byte("\n(current) UNIX password: "))
+	if w.hasExpired() {
+		t.Fatal("标记之后不该再认改密问答")
+	}
+}
+
+// TestCloseNodeClassifiesBeforeScrubbing 口令与关键词撞字时，分类看原文、交出去的两格已经擦过。
+//
+// 1 位口令 `x` 会把 `exist` 遮成 `e****ist`；先遮再分类的话，关键词就匹配不上了
+// （2026-12-12 实测：分类从「su 目标账号不存在」掉成「su 身份切换异常」）。
+func TestCloseNodeClassifiesBeforeScrubbing(t *testing.T) {
+	p := &contract.Plan{
+		Mode:   contract.ModeCommand,
+		Run:    contract.RunParams{Su: true},
+		Tables: suCategories(),
+		Nodes:  []contract.Node{{IP: "10.0.0.1", SuUser: "ghost", SuPassword: "x"}},
+	}
+	res := &contract.NodeResult{
+		IP:        "10.0.0.1",
+		ErrorText: "sshfleet.run.su_not_started: no startup marker seen, identity not switched\nsu: user ghost does not exist",
+		Output:    "exist",
+	}
+	closeNode(p, 0, res, nil, "")
+
+	if res.Category != "su 目标账号不存在" {
+		t.Fatalf("分类该按未遮原文算：%q", res.Category)
+	}
+	if !strings.Contains(res.ErrorText, "e****ist") || strings.Contains(res.ErrorText, "does not exist") {
+		t.Fatalf("交出去的原文没擦口令：%q", res.ErrorText)
+	}
+	if res.Output != "e****ist" {
+		t.Fatalf("输出没擦口令：%q", res.Output)
+	}
+}
+
+// TestCloseNodeScrubsFallbackCategory 认不出时分类名就是原文截出来的，那一格也要擦。
+func TestCloseNodeScrubsFallbackCategory(t *testing.T) {
+	p := &contract.Plan{
+		Mode:   contract.ModeCommand,
+		Run:    contract.RunParams{Su: true},
+		Tables: suCategories(),
+		Nodes:  []contract.Node{{IP: "10.0.0.1", SuPassword: "x"}},
+	}
+	res := &contract.NodeResult{IP: "10.0.0.1", ErrorText: "boom x"}
+	closeNode(p, 0, res, nil, "")
+
+	if strings.Contains(res.Category, "x") {
+		t.Fatalf("兜底分类名里还留着口令：%q", res.Category)
 	}
 }

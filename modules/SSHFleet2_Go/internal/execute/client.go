@@ -148,11 +148,16 @@ func (c *client) attempt(ctx context.Context, addr string, authMethods []ssh.Aut
 	return nil
 }
 
-// close 关闭连接（幂等）。
+// close 关闭连接（幂等），**不等**它关完。
+//
+// `ssh.Client.Close` 要等通道都收干净；远端进程还在睡、还在写的时候，等它就等于让整批
+// 陪着等（2026-12-12：`-t 2` 的脚本批次 22～30 秒才收场）。这里把连接摘下来交给后台，
+// 节点结果先交出去；进程退出时内核会把剩下的套接字收掉。
 func (c *client) close() {
 	if c.conn != nil {
-		_ = c.conn.Close()
+		conn := c.conn
 		c.conn = nil
+		go func() { _ = conn.Close() }()
 	}
 }
 

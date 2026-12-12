@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"sshfleet2/internal/contract"
+	"sshfleet2/internal/mask"
 	"sshfleet2/internal/message"
 )
 
@@ -230,11 +231,53 @@ func closeNode(p *contract.Plan, idx int, res *contract.NodeResult, ag *aggregat
 	if p.Run.Su {
 		tables = withSuCategories(tables)
 	}
+	// 成不成先算：判据里有「报错原文里有没有工具报文」，口令恰好是 `run` 一类的词时，
+	// 先擦会把 `sshfleet.run.…` 遮成非报文，一台失败就被判成成功。
+	clean := ranClean(p.Mode, res)
+	// 分类拿未遮的原文算：口令与关键词撞字时（1 位口令 `x` 让 `exist` 变 `e****ist`），
+	// 先擦会把判据一起擦掉。擦只服务交出去的那两格与兜底分类名。
 	res.Category = categoryOf(p.Mode, tables, res, ignoredHint)
+	scrubSuSecret(p, idx, res)
 	if ag == nil {
 		return
 	}
-	ag.onResult(idx, res.IP, ranClean(p.Mode, res), res.Transfer)
+	ag.onResult(idx, res.IP, clean, res.Transfer)
+}
+
+// scrubSuSecret 把本台 su 口令从交出去的三格里擦掉：输出、报错原文、兜底分类名。
+//
+// 兜底那一格（认不出时用原文当分类名）只在它不是判据表里的名字时擦——表里的名字是
+// 工具的固定文案，口令恰好是 `su` 这种短词时不该把「su 认证失败」擦成「**** 认证失败」。
+func scrubSuSecret(p *contract.Plan, idx int, res *contract.NodeResult) {
+	if !p.Run.Su || idx < 0 || idx >= len(p.Nodes) {
+		return
+	}
+	secret := p.Nodes[idx].SuPassword
+	if secret == "" {
+		return
+	}
+	res.Output = mask.Scrub(res.Output, secret)
+	res.ErrorText = mask.Scrub(res.ErrorText, secret)
+	if !knownCategoryName(p, res.Category) {
+		res.Category = mask.Scrub(res.Category, secret)
+	}
+}
+
+// knownCategoryName 这个分类名是不是判据表里写着的（含成功那一类与「执行失败(退出码N)」）。
+func knownCategoryName(p *contract.Plan, name string) bool {
+	if name == "" || name == message.SuccessCategory(p.Mode) || message.IsExitCodeCategory(name) {
+		return true
+	}
+	for _, group := range [][]contract.Category{
+		p.Tables.Categories, p.Tables.SuCategories, p.Tables.PasswdCategories, p.Tables.ExitCategories,
+	} {
+		for _, c := range group {
+			if c.Name == name {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // seconds 把纸上按秒写的超时换成 time.Duration。

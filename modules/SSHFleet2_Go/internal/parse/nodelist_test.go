@@ -344,3 +344,29 @@ func TestReadManifestRejectsMalformedInline(t *testing.T) {
 		}
 	}
 }
+
+// TestManifestKeepsPasswordWhitespace 口令首尾的空格是口令的一部分：判缺看去空白后的值，
+// 送出去的是原值。之前拿 TrimSpace 的结果当口令，`" lead and trail "` 必失败。
+func TestManifestKeepsPasswordWhitespace(t *testing.T) {
+	dir := writeTempConfig(t)
+	manifest := writeFile(t, dir, "space.csv", "10.0.0.1,22,root, pw ,ops, op pass \n")
+
+	cfg, err := load()
+	if err != nil {
+		t.Fatalf("临时配置读不通：%v", err)
+	}
+	s := scan([]string{"sshfleet2", "-f", manifest, "-c", "id", "--su"})
+	p, _, fail := buildPlan(cfg, s)
+	if fail != nil {
+		t.Fatalf("不该起不来：%s", message.CannotStartBody(*fail).Text())
+	}
+	if len(p.Nodes) != 1 {
+		t.Fatalf("应当读到一台，实际 %d", len(p.Nodes))
+	}
+	if got := p.Nodes[0].Password; got != " pw " {
+		t.Fatalf("登录口令的首尾空格被削了：%q", got)
+	}
+	if got := p.Nodes[0].SuPassword; got != " op pass " {
+		t.Fatalf("su 口令的首尾空格被削了：%q", got)
+	}
+}

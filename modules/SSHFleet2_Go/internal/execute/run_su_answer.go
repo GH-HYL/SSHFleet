@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"sshfleet2/internal/contract"
-	"sshfleet2/internal/mask"
 	"sshfleet2/internal/message"
 )
 
@@ -50,8 +49,7 @@ func (c *client) runSuAnswer(ctx context.Context, p *contract.Plan, res *contrac
 	res.PayloadDir = dir
 	// 剥法照 su 那一支，两处的次序都不能反：先剥标记、再剥第 0 字节的提示语（ADR-0073 决定 6）。
 	stripped := trimOuterBlankLines(stripPasswordPrompt(stripPayloadMarkers(raw)))
-	// 口袋里那把口令万一被终端回显，它就会留在采集文本里——擦掉再交出去。
-	stripped = mask.Scrub(stripped, c.node.SuPassword)
+	// 口令的擦除不在这里：分类要拿未遮的原文去匹配，擦由执行站收口那一处统一做。
 	f := endFactsOf(outcome.err, outcome.timedOut, outcome.canceled)
 	res.TimedOut, res.Cancelled = f.timedOut, f.cancelled
 	// 口令发出去没有：终端那支要等第一个字节，实际发没发只有钩子知道。

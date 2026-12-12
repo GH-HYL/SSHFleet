@@ -207,7 +207,8 @@ func precheckCredentials(rows [][]string, cfg *settings, useKey, su bool) ([]row
 		creds[idx].configSuPass = configSuPass
 
 		if !useKey {
-			if rawPass := strings.TrimSpace(row[3]); rawPass != "" {
+			// 判空看去空白后的值，送出去的是原值：口令首尾的空格也是口令的一部分。
+			if rawPass := row[3]; strings.TrimSpace(rawPass) != "" {
 				plain, err := resolveSecret(rawPass, cfg)
 				if err != nil {
 					bad = append(bad, credRow(lineNo, row[0], "密码", rawPass, err))
@@ -217,7 +218,7 @@ func precheckCredentials(rows [][]string, cfg *settings, useKey, su bool) ([]row
 			}
 		}
 		if useKey {
-			if rawPass := strings.TrimSpace(row[6]); rawPass != "" {
+			if rawPass := row[6]; strings.TrimSpace(rawPass) != "" {
 				plain, err := resolveSecret(rawPass, cfg)
 				if err != nil {
 					bad = append(bad, credRow(lineNo, row[0], "私钥口令", rawPass, err))
@@ -227,7 +228,7 @@ func precheckCredentials(rows [][]string, cfg *settings, useKey, su bool) ([]row
 			}
 		}
 		if su {
-			if rawPass := strings.TrimSpace(row[5]); rawPass != "" {
+			if rawPass := row[5]; strings.TrimSpace(rawPass) != "" {
 				plain, err := resolveSecret(rawPass, cfg)
 				if err != nil {
 					bad = append(bad, credRow(lineNo, row[0], "su 口令", rawPass, err))

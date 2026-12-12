@@ -30,6 +30,7 @@ func TestSuCategoriesLiveInTheirOwnGroup(t *testing.T) {
 	}
 	for _, name := range []string{
 		"su 目标账号口令已过期",
+		"su 目标账号已过期",
 		"su 目标账号不存在",
 		"su 目标账号不允许登录",
 		"su 认证阶段超时",
@@ -118,4 +119,28 @@ func dropSection(body, section string) string {
 		}
 	}
 	return strings.Join(out, "\n")
+}
+
+// TestSuAccountExpiredBeforeMissing 账号过期必须排在「不存在」与「认证失败」之前：
+// 账号到期那一路的原文里同时有 `su: Authentication failure`，排后面就永远抢不到。
+func TestSuAccountExpiredBeforeMissing(t *testing.T) {
+	writeTempConfig(t)
+	tables, fail := loadTables(contract.ModeCommand)
+	if fail != nil {
+		t.Fatalf("随包判据表读不通：%v", fail)
+	}
+
+	index := map[string]int{}
+	for i, c := range tables.SuCategories {
+		index[c.Name] = i
+	}
+	expired, okExpired := index["su 目标账号已过期"]
+	if !okExpired {
+		t.Fatal("su 专用组里没有「su 目标账号已过期」")
+	}
+	for _, later := range []string{"su 目标账号不存在", "su 认证失败", "su 身份切换异常"} {
+		if i, ok := index[later]; ok && expired > i {
+			t.Fatalf("「su 目标账号已过期」排在 %q 之后，会被抢走", later)
+		}
+	}
 }

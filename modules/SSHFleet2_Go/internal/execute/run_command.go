@@ -68,7 +68,7 @@ func (c *client) runCommand(ctx context.Context, p *contract.Plan, res *contract
 		res.ErrorText = c.mergeBanner(msg(envSession, sessionCreateFailed, err.Error()))
 		return
 	}
-	defer func() { _ = session.Close() }()
+	defer closeSession(session)
 
 	out := &lockedBuffer{}
 	session.Stdout = out
@@ -290,13 +290,15 @@ func waitSession(parent context.Context, session *ssh.Session, timeout time.Dura
 
 // waitDone 等一次执行收场：正常返回、到点收场、被外部喊停三条路。
 //
-// 超时经 context 表达：到点就关会话，远端那条命令随之收手。
+// 超时经 context 表达：到点就关会话。**关会话不等远端**——exec 通道的 Close 要等对面把
+// 通道关掉，远端写进程不放手时会把整批拖住（2026-12-12：`-t 2` 的脚本批次 22～30 秒才收场）。
+// 结果先交出去，底层连接随后关闭，会把后台那次 Close 解开。
 func waitDone(parent, ctx context.Context, session *ssh.Session, done <-chan error, timeout time.Duration) (error, bool, bool) {
 	select {
 	case err := <-done:
 		return err, false, false
 	case <-ctx.Done():
-		_ = session.Close()
+		closeSession(session)
 		if parent.Err() != nil {
 			// 外部喊停（Ctrl+C / 上级取消）：不是这台机器自己的毛病。
 			return parent.Err(), false, true
@@ -402,4 +404,12 @@ func deref(p *string) string {
 		return ""
 	}
 	return *p
+}
+
+// closeSession 在后台把会话关掉，不等远端退出。
+//
+// 正常收场与超时收场都走它：Close 要等对面关通道，远端进程还在写、还在睡的时候，
+// 等它就等于让整批陪着等。会话所属的连接在 step 返回后关闭，后台这次 Close 随之解开。
+func closeSession(s *ssh.Session) {
+	go func() { _ = s.Close() }()
 }
