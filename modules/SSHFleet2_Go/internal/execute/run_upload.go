@@ -50,9 +50,23 @@ func (c *client) upload(ctx context.Context, p *contract.Plan, res *contract.Nod
 	}
 	acct := newTransferAccount(len(files), lines)
 
+	var totalBytes int64
+	for _, f := range files {
+		totalBytes += f.Size
+	}
+	need := spaceNeed{bytes: totalBytes, inodes: int64(len(files))}
+
 	sftpClient, err := c.openSFTP(useSudo)
 	if err != nil {
 		res.ErrorText = appendText(res.ErrorText, openFailureText(err))
+		// 通道没建起来时量一次：根分区满会让 sshd 起不来 sftp-server，先判根分区，
+		// 再判目标分区；都够或量不到时保留上面那句通道失败原文（ADR-0081）。
+		spaceMsg, end := c.channelSpaceShort(clock, remotePath, useSudo, need)
+		if !end.ran() {
+			c.uploadStopped(clock, res, acct, nil, nil, useSudo)
+			return
+		}
+		res.ErrorText = appendText(res.ErrorText, spaceMsg)
 		acct.allFailed()
 		acct.settle(res)
 		return
@@ -61,11 +75,6 @@ func (c *client) upload(ctx context.Context, p *contract.Plan, res *contract.Nod
 	// 到点的动作：关掉这一刻占着连接的那条通道。只关 SFTP，不关整条 SSH 连接——连接还要
 	// 留给清理（ADR-0063 决定 6）。
 	closeSFTP := func() { _ = sftpClient.Close() }
-
-	var totalBytes int64
-	for _, f := range files {
-		totalBytes += f.Size
-	}
 
 	// 远程目标路径检查：必须存在且是目录（工具不建 -p 指的目录）。
 	var fi os.FileInfo
@@ -101,7 +110,7 @@ func (c *client) upload(ctx context.Context, p *contract.Plan, res *contract.Nod
 	// 只有目标目录这一侧——提权时文件直接写最终路径，没有暂存分区要判（ADR-0026）。
 	var spaceMsg string
 	if end := clock.arm(closeSFTP, func() {
-		spaceMsg = spaceShort(sftpProbe(sftpClient), remotePath, useSudo, totalBytes, true)
+		spaceMsg = spaceShort(sftpProbe(sftpClient), transferTargetSpaceShort, remotePath, useSudo, need, true)
 	}); !end.ran() {
 		c.uploadStopped(clock, res, acct, nil, nil, useSudo)
 		return
@@ -197,7 +206,11 @@ func (c *client) upload(ctx context.Context, p *contract.Plan, res *contract.Nod
 			// **必须在回滚之前问**：回滚会把空间还回去，那时再探永远是「够」。
 			// 它同时决定要不要重传——目标盘装不下，重试只是把同一个结果再等一遍。
 			if end := clock.arm(closeSFTP, func() {
-				spaceNote = spaceShort(sftpProbe(sftpClient), remotePath, useSudo, totalBytes-acct.stat.TotalBytes, false)
+				leftNeed := spaceNeed{
+					bytes:  totalBytes - acct.stat.TotalBytes,
+					inodes: int64(len(files) - len(written)),
+				}
+				spaceNote = spaceShort(sftpProbe(sftpClient), transferTargetSpaceShort, remotePath, useSudo, leftNeed, false)
 			}); !end.ran() {
 				c.uploadStopped(clock, res, acct, written, leftover, useSudo)
 				return

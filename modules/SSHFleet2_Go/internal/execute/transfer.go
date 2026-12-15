@@ -28,7 +28,8 @@ const (
 	transferRemoteFileFailed  = "remote_file_failed" // 远端建目录 / 建文件 / 写文件失败
 	transferLocalFileFailed   = "local_file_failed"  // 下载侧建本地文件 / 写本地失败
 	transferRemoteExists      = "remote_exists"      // 目标机上已有同名文件
-	transferTargetSpaceShort  = "target_space_short" // 目标目录所在分区的可用量不够
+	transferTargetSpaceShort  = "target_space_short" // 目标目录所在分区的可用量或 inode 不够
+	transferRootSpaceShort    = "root_space_short"   // 根分区 / 的可用量或 inode 不够
 	transferSizeMismatch      = "size_mismatch"      // 写完核大小不一致
 	transferRolledBack        = "rolled_back"        // 上传失败后，本次写进去的文件已清干净
 	transferRollbackPartial   = "rollback_partial"   // 回滚没清干净：还剩哪些路径
@@ -201,27 +202,60 @@ func dedupePaths(groups ...[]string) []string {
 	return out
 }
 
-// —— 空间预检（ADR-0026） ——
+// —— 空间预检（ADR-0026、ADR-0081） ——
 
-// spaceShort 问一次**目标目录所在分区**：装不下就给出该发的那条报文，够就一个字都不说。
+// spaceInfo 一次测量拿到的分区余量：可写字节与空闲 inode。
 //
-// 只有这一侧：提权时文件直接写最终路径，没有暂存分区要判（ADR-0063 决定 1）。
-// beforeWrite 区分两种场景：预检（一个文件都没写，报文里要声明这一点）与失败后再查
-// （已经写过——探测发生在回滚之前，那时文件还在，只说还差多少）。
-func spaceShort(probe func(string, bool) (int64, bool), remotePath string, asRoot bool, need int64, beforeWrite bool) string {
-	avail, ok := probe(remotePath, asRoot)
-	if !ok || avail >= need {
-		return ""
-	}
-	return msg(envTransfer, transferTargetSpaceShort, spaceShortDetail(remotePath, avail, need, beforeWrite))
+// inodesKnown 为 false 表示服务端没报 inode 数（例如某些文件系统的 Files 为 0），
+// 这时只判字节、不拿 0 当成 inode 耗尽。
+type spaceInfo struct {
+	availBytes  int64
+	freeInodes  int64
+	inodesKnown bool
 }
 
-// spaceShortDetail 报文正文：路径 + 两个数（执行侧只陈述事实）。
-func spaceShortDetail(p string, avail, need int64, beforeWrite bool) string {
-	// 目标目录常以 "/" 结尾（-p /opt/ 那种写法），报文里别写成 "/opt/: 51 MB"。
-	if trimmed := strings.TrimRight(p, "/"); trimmed != "" {
-		p = trimmed
+// spaceNeed 本次要写的量：总字节与还要建的文件数。
+type spaceNeed struct {
+	bytes  int64
+	inodes int64
+}
+
+// spaceShort 问一次某个分区：字节或 inode 装不下就给出该发的那条报文，够就一个字都不说。
+//
+// stage 决定报文前缀（目标分区或根分区）；只有目标分区这一侧参与常规预检与失败复测，
+// 根分区只在 SFTP 通道没建起来时由命令通道量（见 channelSpaceShort）。
+// beforeWrite 区分两种场景：预检（一个文件都没写，报文里要声明这一点）与失败后再查
+// （已经写过——探测发生在回滚之前，那时文件还在，只说还差多少）。
+func spaceShort(probe func(string, bool) (spaceInfo, bool), stage, remotePath string, asRoot bool, need spaceNeed, beforeWrite bool) string {
+	info, ok := probe(remotePath, asRoot)
+	if !ok {
+		return ""
 	}
+	return spaceShortInfo(info, stage, remotePath, need, beforeWrite)
+}
+
+// spaceShortInfo 按一次测量结果决定要不要发报文；先判字节，再判 inode。
+func spaceShortInfo(info spaceInfo, stage, remotePath string, need spaceNeed, beforeWrite bool) string {
+	if need.bytes > 0 && info.availBytes < need.bytes {
+		return msg(envTransfer, stage, spaceShortDetail(remotePath, info.availBytes, need.bytes, beforeWrite))
+	}
+	if need.inodes > 0 && info.inodesKnown && info.freeInodes < need.inodes {
+		return msg(envTransfer, stage, inodeShortDetail(remotePath, info.freeInodes, need.inodes, beforeWrite))
+	}
+	return ""
+}
+
+// trimSpacePath 去掉目标路径尾部的 "/"：-p /opt/ 那种写法在报文里别写成 "/opt/:"。
+func trimSpacePath(p string) string {
+	if trimmed := strings.TrimRight(p, "/"); trimmed != "" {
+		return trimmed
+	}
+	return p
+}
+
+// spaceShortDetail 报文正文：路径 + 字节两个数（执行侧只陈述事实）。
+func spaceShortDetail(p string, avail, need int64, beforeWrite bool) string {
+	p = trimSpacePath(p)
 	if beforeWrite {
 		return fmt.Sprintf("%s: %s available, %s needed; no file written",
 			p, message.BytesExact(avail), message.BytesExact(need))
@@ -229,29 +263,44 @@ func spaceShortDetail(p string, avail, need int64, beforeWrite bool) string {
 	return fmt.Sprintf("%s: %s available, %s left to send", p, message.BytesExact(avail), message.BytesExact(need))
 }
 
-// sftpAvail 问一次某条路径所在分区还能用多少字节；探不出来就返回 false。
+// inodeShortDetail 报文正文：路径 + inode 两个数。与字节不足共用同一个分类。
+func inodeShortDetail(p string, free, need int64, beforeWrite bool) string {
+	p = trimSpacePath(p)
+	if beforeWrite {
+		return fmt.Sprintf("%s: %d inodes available, %d needed; no file written", p, free, need)
+	}
+	return fmt.Sprintf("%s: %d inodes available, %d left to create", p, free, need)
+}
+
+// sftpAvail 问一次某条路径所在分区还能用多少字节与 inode；探不出来就返回 false。
 //
-// 取哪个字段由「谁在写」决定：以 root 写时 root 能用保留块（Bfree），普通账号只能用
-// Bavail。块大小按 Frsize 算，有的实现只填 Bsize 时退回它。
-func sftpAvail(client *sftpConn, p string, asRoot bool) (int64, bool) {
+// 取哪个字段由「谁在写」决定：以 root 写时 root 能用保留块（Bfree）与 Ffree，
+// 普通账号只能用 Bavail 与 Favail。块大小按 Frsize 算，有的实现只填 Bsize 时退回它。
+func sftpAvail(client *sftpConn, p string, asRoot bool) (spaceInfo, bool) {
 	st, err := client.StatVFS(p)
 	if err != nil {
-		return 0, false
+		return spaceInfo{}, false
 	}
 	unit := st.Frsize
 	if unit == 0 {
 		unit = st.Bsize
 	}
 	blocks := st.Bavail
+	inodes := st.Favail
 	if asRoot {
 		blocks = st.Bfree
+		inodes = st.Ffree
 	}
-	return int64(blocks) * int64(unit), true
+	return spaceInfo{
+		availBytes:  int64(blocks) * int64(unit),
+		freeInodes:  int64(inodes),
+		inodesKnown: st.Files > 0,
+	}, true
 }
 
 // sftpProbe 把这条连接的探测包成 spaceShort 要的函数值。
-func sftpProbe(client *sftpConn) func(string, bool) (int64, bool) {
-	return func(p string, asRoot bool) (int64, bool) { return sftpAvail(client, p, asRoot) }
+func sftpProbe(client *sftpConn) func(string, bool) (spaceInfo, bool) {
+	return func(p string, asRoot bool) (spaceInfo, bool) { return sftpAvail(client, p, asRoot) }
 }
 
 // buildTransferOutput 传输明细文本：头部统计 + 逐文件行。

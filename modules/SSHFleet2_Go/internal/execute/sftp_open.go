@@ -68,7 +68,7 @@ func (c *client) openSFTP(useSudo bool) (*sftpConn, error) {
 // probeSFTPServer 问一次目标机：sudo 能把哪个 sftp-server 跑起来。
 //
 // 两种失败分开说：探不到（退出 127）与 sudo 拒绝（其余非 0）。都挂 `client_failed`——
-// 这一类连「开始传」都做不到，与「目标机不支持 SFTP」是同一档。
+// 这一类连「开始传」都做不到，与「SFTP 通道未建立」是同一档。
 func (c *client) probeSFTPServer() (string, error) {
 	sess, err := c.conn.NewSession()
 	if err != nil {

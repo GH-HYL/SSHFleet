@@ -41,3 +41,60 @@ func TestPackagedCategoryOrderPutsClientFailedFirst(t *testing.T) {
 			"带 Permission denied 的提权失败会被「权限不足」认走", clientFailed, denied)
 	}
 }
+
+// 随包判据表的分空间顺序：根目录已满、目标磁盘已满要压在「上传失败已回滚」前面；
+// 两条「未清干净」仍在最前，免得残留被别的分类抢走。
+func TestPackagedCategoryOrderPutsSpaceShortBeforeRolledBack(t *testing.T) {
+	t.Chdir(filepath.Join("..", ".."))
+
+	cats, _, _, _, fail := loadErrorKeywords()
+	if fail != nil {
+		t.Fatalf("随包判据表读不起来：%+v", *fail)
+	}
+
+	rank := func(keyword string) int {
+		for i, c := range cats {
+			if slices.Contains(c.Keywords, keyword) {
+				return i
+			}
+		}
+		return -1
+	}
+	nameOf := func(keyword string) string {
+		for _, c := range cats {
+			if slices.Contains(c.Keywords, keyword) {
+				return c.Name
+			}
+		}
+		return ""
+	}
+
+	unclean := rank("sshfleet.transfer.rollback_partial")
+	rootShort := rank("sshfleet.transfer.root_space_short")
+	targetShort := rank("sshfleet.transfer.target_space_short")
+	rolledBack := rank("sshfleet.transfer.rolled_back")
+	for name, idx := range map[string]int{
+		"rollback_partial": unclean, "root_space_short": rootShort,
+		"target_space_short": targetShort, "rolled_back": rolledBack,
+	} {
+		if idx < 0 {
+			t.Fatalf("随包判据表里少了关键词：%s", name)
+		}
+	}
+	if unclean > rootShort || unclean > targetShort {
+		t.Fatalf("未清干净应排在最前：rollback_partial=%d root=%d target=%d", unclean, rootShort, targetShort)
+	}
+	if rootShort > rolledBack || targetShort > rolledBack {
+		t.Fatalf("测出来的空间不足应压过「上传失败已回滚」：root=%d target=%d rolled_back=%d",
+			rootShort, targetShort, rolledBack)
+	}
+	if got := nameOf("sshfleet.transfer.root_space_short"); got != "根目录已满" {
+		t.Fatalf("root_space_short 应归「根目录已满」，实际 %q", got)
+	}
+	if got := nameOf("sshfleet.transfer.target_space_short"); got != "目标磁盘已满" {
+		t.Fatalf("target_space_short 应归「目标磁盘已满」，实际 %q", got)
+	}
+	if got := nameOf("sshfleet.transfer.client_failed"); got != "SFTP 通道未建立" {
+		t.Fatalf("client_failed 应归「SFTP 通道未建立」，实际 %q", got)
+	}
+}
