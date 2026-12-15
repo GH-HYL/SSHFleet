@@ -82,8 +82,13 @@
 
 ## 复审
 
-- 真机验收（目标机、ubuntu 26.04 sshd）尚未跑：需看 `--no-shell` 下进程环境无 `[env]` 那几条、`-s --no-shell` 的 `$0` 为 `/dev/shm/<名>` 全路径、`--sudo` 时 `id -u` 为 0、`chmod 700` 后非 sudo 与 sudo 两条路径都跑得起来、带与不带 shebang 的脚本各验一次。
+- **实测（2026-12-15，WSL2 Ubuntu 26.04 sshd，`127.0.0.1:2201`，账号 `sshfleet` / NOPASSWD sudo，当前二进制）**：
+  - `--no-shell` 下进程环境无 `[env]`：配置里加 `AUDIT_ENV = "present"`，不带 `--no-shell` 时 `echo "$AUDIT_ENV"` 得 `present`，带 `--no-shell` 时 `printenv` 无 `AUDIT_ENV`、`echo` 得空（目标机 `bash` 对未导出的 `$TERM` 自填 `dumb`，原生 `ssh` 会话同样如此，不是工具注入）。
+  - `-s --no-shell` 的 `$0` 为 `/dev/shm/<名>` 全路径：脚本打印 `argv0=/dev/shm/perm.sh`，带与不带 `--sudo` 同。
+  - `--sudo` 时 `id -u` 为 0：`-c 'id -u'` 与 `-s` 脚本两条路径、带与不带 `--no-shell` 都得 `0`；对照 `--no-sudo` 为 `1001`。
+  - `chmod 700` 后非 sudo 与 sudo 两条路径都跑得起来：`-s --no-shell` 脚本内 `stat -c %a "$0"` 得 `700`，非 sudo 与 `--sudo` 均成功；对照普通 `-s` 为 `600`。
+  - 带与不带 shebang 各验一次：`#!/bin/sh` 脚本与无 shebang 脚本在 `-s --no-shell` 下、非 sudo 与 `--sudo` 均成功，`$0` 为全路径、uid 分别为 `1001`／`0`。
 - 「目标机找不到 `sudo` 命令」是已知会失败的现场，本轮不处理失败观测，只承认它存在；其退出码与命令失败不可分的缺口留待另议。
 - `sudo /bin/sh -c 'exec "$1"' _ "$f"` 在目标机无 `/bin/sh` 时失败，属已知前提；这类机器是否还有 sudo 未验证。
-- 无 shebang 脚本在 `sudo /bin/sh -c 'exec "$1"' _ "$f"` 下由 `/bin/sh` 兜底是源码推断＋既有 shell 行为，未真机验证。
+- 无 shebang 脚本在 `sudo /bin/sh -c 'exec "$1"' _ "$f"` 下由 `/bin/sh` 兜底：2026-12-15 在 Ubuntu 26.04 的 `/bin/sh`（dash）上实测成功（`$0` 全路径、`id -u` 为 0）；其他发行版未复验。
 - 外部 `/etc/sudoers` 的 `secure_path`、`env_reset`、`requiretty` 等限制对 `sudo /bin/sh -c` 的影响沿用 ADR-0024 的取证边界；不逐发行版分档。
