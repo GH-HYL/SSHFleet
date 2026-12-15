@@ -154,6 +154,75 @@ func TestLogSessionCommandAnswer(t *testing.T) {
 	}
 }
 
+// TestLogSessionCommandNoShell 命令模式加 `--no-shell`：没有环境段、正文不经 stdin，
+// 原文就是目标机登录 shell 要解析的那一行。
+func TestLogSessionCommandNoShell(t *testing.T) {
+	p := sessionPlan(contract.ModeCommand)
+	p.Run.Sudo = false
+	p.Run.NoShell = true
+	p.Task.Command = &contract.CommandTask{Text: "uptime"}
+	p.Run.Downlink = "uptime"
+
+	body := logBody(t, captureSessionLog(t, p, 1))
+	for _, want := range []string{
+		"    命令行： uptime\n",
+		"    说明：   --no-shell 不设环境、不判断编码、不用配置解释器；命令原文交给目标机的登录 shell 解析、不经 stdin\n",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("--no-shell 缺了 %q\n整份：%q", want, body)
+		}
+	}
+	if strings.Contains(body, "stdin：") {
+		t.Fatalf("--no-shell 不经 stdin，不该有 stdin 那一行：%q", body)
+	}
+	if strings.Contains(body, "先导入配置文件里的环境变量") {
+		t.Fatalf("--no-shell 不导环境，不该说导过：%q", body)
+	}
+}
+
+// TestLogSessionCommandNoShellSudo `--no-shell` 加 sudo：原文钉进身份入口自带的
+// `/bin/sh -c`，不再是「不套外壳」。
+func TestLogSessionCommandNoShellSudo(t *testing.T) {
+	p := sessionPlan(contract.ModeCommand)
+	p.Run.NoShell = true
+	p.Task.Command = &contract.CommandTask{Text: "uptime"}
+	p.Run.Downlink = "sudo /bin/sh -c 'uptime'"
+
+	body := logBody(t, captureSessionLog(t, p, 1))
+	for _, want := range []string{
+		"    命令行： sudo /bin/sh -c 'uptime'\n",
+		"    说明：   --no-shell 不设环境、不判断编码、不用配置解释器；命令原文经 sudo 的 /bin/sh 以 root 身份解析、不经 stdin\n",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("--no-shell --sudo 缺了 %q\n整份：%q", want, body)
+		}
+	}
+}
+
+// TestLogSessionScriptNoShell 脚本模式加 `--no-shell`：正文仍经 stdin 落盘，但落盘后
+// 按路径执行、解释器交给脚本的 shebang，配置的解释器不参与。
+func TestLogSessionScriptNoShell(t *testing.T) {
+	p := sessionPlan(contract.ModeScript)
+	p.Run.Sudo = false
+	p.Run.NoShell = true
+	p.Task.Script = &contract.ScriptTask{Path: "./scripts/hello.sh", Body: "echo hi\n"}
+	p.Run.Stdin = p.Task.Script.Body
+	p.Run.Downlink = "sh -c 'f=/dev/shm/hello.sh; chmod 700 \"$f\"; \"$f\"'"
+
+	body := logBody(t, captureSessionLog(t, p, 1))
+	for _, want := range []string{
+		"    stdin：  脚本 ./scripts/hello.sh 的内容（落成目标机上的临时文件，再按路径执行，解释器取脚本的 shebang）\n",
+		"    说明：   --no-shell 不设环境、不判断编码、不用配置解释器；以 登录用户 身份按路径执行这份脚本；`$0` 是那个文件路径\n",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("脚本加 --no-shell 缺了 %q\n整份：%q", want, body)
+		}
+	}
+	if strings.Contains(body, "再由 bash 读这个文件执行") {
+		t.Fatalf("--no-shell 下配置的解释器不参与，不该说由它读文件：%q", body)
+	}
+}
+
 // TestLogSessionUpload 上传：先交代被过滤的链接，再写两行；传输类的超时值是 300，
 // 且没有「交给 SSH 执行」那一块。
 func TestLogSessionUpload(t *testing.T) {

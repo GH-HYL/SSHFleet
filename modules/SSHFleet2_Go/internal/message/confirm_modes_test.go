@@ -70,6 +70,23 @@ func TestConfirmScreenInterpreterLineForNoShell(t *testing.T) {
 	}
 }
 
+// `--no-shell` 的脚本模式另有去处：正文落盘后按路径跑，解释器由脚本的 shebang 定，
+// 所以那一行不能说「原样下发」——脚本不是从命令行下发的。
+func TestConfirmScreenInterpreterLineForNoShellScript(t *testing.T) {
+	p := plainPlan(contract.ModeScript)
+	p.Task.Script = &contract.ScriptTask{Path: "deploy.sh"}
+	p.Run.Interpreter = "python3"
+	p.Run.NoShell = true
+
+	got := stripANSI(ConfirmScreen(p, "ok.csv", "", false).Text())
+	if !strings.Contains(got, "脚本按 shebang 执行，本次不生效") {
+		t.Fatalf("脚本加 --no-shell 时解释器行要说按 shebang 跑：\n%s", got)
+	}
+	if strings.Contains(got, "原样下发") {
+		t.Fatalf("脚本模式不该说原样下发：\n%s", got)
+	}
+}
+
 // 上传屏：执行身份、本地与远程路径，代填行与上传内容树不在这张表里。
 func TestConfirmScreenUpload(t *testing.T) {
 	p := plainPlan(contract.ModeUpload)

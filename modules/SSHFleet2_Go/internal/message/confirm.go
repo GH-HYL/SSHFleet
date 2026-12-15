@@ -72,7 +72,12 @@ func confirmRows(p *contract.Plan, manifest, maskedPassword string, concurrencyA
 		if p.Run.Interpreter != "" && criterion.InterpreterBaseName(p.Run.Interpreter) != "bash" {
 			value := p.Run.Interpreter
 			if p.Run.NoShell {
+				// 两种模式各有各的去处：`-c` 的原文直接下发，`-s` 的正文落成文件后按路径跑，
+				// 解释器由脚本的 shebang 定。这一格问的始终是配置里的解释器，所以都要说「不生效」。
 				value = "原样下发，本次不生效"
+				if p.Mode == contract.ModeScript {
+					value = "脚本按 shebang 执行，本次不生效"
+				}
 			}
 			t = append(t, [2]string{"解释器", value})
 		}
