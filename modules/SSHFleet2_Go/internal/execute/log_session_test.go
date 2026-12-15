@@ -31,9 +31,13 @@ func captureSessionLog(t *testing.T, p *contract.Plan, limit int) string {
 }
 
 // sessionPlan 造一张与老版那次真跑同形的纸（一台、root、英文、配了环境变量）。
+//
+// 形状照真跑那一趟填：它是解析站算好随纸来的，日志只取不改。身份这一维默认按 sudo——
+// 「说明」行说交给谁执行，取的就是这一格。
 func sessionPlan(mode contract.Mode) *contract.Plan {
 	return &contract.Plan{
 		Mode:  mode,
+		Shape: contract.Shape{Identity: contract.IdentitySudo},
 		Nodes: []contract.Node{{IP: "127.0.0.1", Port: "2201", User: "sshfleet"}},
 		Run: contract.RunParams{
 			Sudo:           true,
@@ -160,6 +164,8 @@ func TestLogSessionCommandNoShell(t *testing.T) {
 	p := sessionPlan(contract.ModeCommand)
 	p.Run.Sudo = false
 	p.Run.NoShell = true
+	p.Shape.Identity = contract.IdentityLogin
+	p.Shape.Shell = contract.ShellRaw
 	p.Task.Command = &contract.CommandTask{Text: "uptime"}
 	p.Run.Downlink = "uptime"
 
@@ -185,6 +191,7 @@ func TestLogSessionCommandNoShell(t *testing.T) {
 func TestLogSessionCommandNoShellSudo(t *testing.T) {
 	p := sessionPlan(contract.ModeCommand)
 	p.Run.NoShell = true
+	p.Shape.Shell = contract.ShellRaw
 	p.Task.Command = &contract.CommandTask{Text: "uptime"}
 	p.Run.Downlink = "sudo /bin/sh -c 'uptime'"
 
@@ -205,6 +212,8 @@ func TestLogSessionScriptNoShell(t *testing.T) {
 	p := sessionPlan(contract.ModeScript)
 	p.Run.Sudo = false
 	p.Run.NoShell = true
+	p.Shape.Identity = contract.IdentityLogin
+	p.Shape.Shell = contract.ShellRaw
 	p.Task.Script = &contract.ScriptTask{Path: "./scripts/hello.sh", Body: "echo hi\n"}
 	p.Run.Stdin = p.Task.Script.Body
 	p.Run.Downlink = "sh -c 'f=/dev/shm/hello.sh; chmod 700 \"$f\"; \"$f\"'"
@@ -262,6 +271,7 @@ func TestLogSessionCommandSu(t *testing.T) {
 	p.Task.Command = &contract.CommandTask{Text: "id"}
 	p.Run.Stdin = "id"
 	p.Run.Su = true
+	p.Shape.Identity = contract.IdentitySu
 	p.Nodes[0].SuUser = "ops"
 
 	body := logBody(t, captureSessionLog(t, p, 1))
@@ -284,6 +294,7 @@ func TestLogSessionScriptSu(t *testing.T) {
 	p.Task.Script = &contract.ScriptTask{Path: "./scripts/hello.sh", Body: "echo hi\n"}
 	p.Run.Stdin = p.Task.Script.Body
 	p.Run.Su = true
+	p.Shape.Identity = contract.IdentitySu
 	p.Run.Downlink = "sh -c 'su - -s /bin/sh '\"'\"'ops'\"'\"' -c '\"'\"'echo hi'\"'\"''"
 	p.Nodes[0].SuUser = "ops"
 

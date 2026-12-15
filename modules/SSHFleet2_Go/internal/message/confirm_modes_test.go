@@ -63,6 +63,7 @@ func TestConfirmScreenInterpreterLineForNoShell(t *testing.T) {
 	p.Task.Command = &contract.CommandTask{Text: "uptime"}
 	p.Run.Interpreter = "python3"
 	p.Run.NoShell = true
+	p.Shape = contract.Shape{Shell: contract.ShellRaw, Payload: contract.PayloadRawInline}
 
 	got := stripANSI(ConfirmScreen(p, "ok.csv", "", false).Text())
 	if !strings.Contains(got, "原样下发，本次不生效") {
@@ -77,6 +78,7 @@ func TestConfirmScreenInterpreterLineForNoShellScript(t *testing.T) {
 	p.Task.Script = &contract.ScriptTask{Path: "deploy.sh"}
 	p.Run.Interpreter = "python3"
 	p.Run.NoShell = true
+	p.Shape = contract.Shape{Shell: contract.ShellRaw, Payload: contract.PayloadStdinFile}
 
 	got := stripANSI(ConfirmScreen(p, "ok.csv", "", false).Text())
 	if !strings.Contains(got, "脚本按 shebang 执行，本次不生效") {

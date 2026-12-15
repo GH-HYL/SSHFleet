@@ -66,18 +66,13 @@ func confirmRows(p *contract.Plan, manifest, maskedPassword string, concurrencyA
 	// 解释器行只在命令／脚本模式出现，且只在解释器不是 bash 时占一行——默认值不必提醒。
 	// 这一格问的是「是不是那个默认值 bash」，不是「是不是 shell 家族」——后者是解析站查表的事
 	// （`sh`、`dash` 也算 shell 家族，但它们不是默认值，仍要占一行）。
-	// --no-shell 时解释器配置不参与执行，这一行改放提示。
+	// 配置的解释器这次参不参与，按形状取（`DeliveryOf` 的 `InterpreterOff`），不按开关猜。
 	switch p.Mode {
 	case contract.ModeCommand, contract.ModeScript:
 		if p.Run.Interpreter != "" && criterion.InterpreterBaseName(p.Run.Interpreter) != "bash" {
 			value := p.Run.Interpreter
-			if p.Run.NoShell {
-				// 两种模式各有各的去处：`-c` 的原文直接下发，`-s` 的正文落成文件后按路径跑，
-				// 解释器由脚本的 shebang 定。这一格问的始终是配置里的解释器，所以都要说「不生效」。
-				value = "原样下发，本次不生效"
-				if p.Mode == contract.ModeScript {
-					value = "脚本按 shebang 执行，本次不生效"
-				}
+			if off := DeliveryOf(p).InterpreterOff; off != "" {
+				value = off
 			}
 			t = append(t, [2]string{"解释器", value})
 		}
@@ -178,6 +173,71 @@ func suIdentity(p *contract.Plan) string {
 	}
 	// 到了这里说明纸上一个账号都没有：写裸 `su` 看不出缺的是哪一格，把缺的那一格说出来
 	return "su:（未取到账号）"
+}
+
+// Delivery 是「这次怎么交付」的几句现成话：由形状算出一次，日志与参数屏各取自己那一句。
+//
+// 为什么住这里：这几句说的都是合成器按五维形状拼出来的那件事（套不套外壳、原文由谁解析、
+// 配置解释器参不参与、命令交给谁），而站里不拼句子。取的是 `Shape`，**不按命令行开关再推一遍**
+// ——`116c9dbc` 那次三处说法与实际下发的形态不符，正是各自按开关推了一遍的结果。
+//
+// 四格各自只有一处用地：前三格进执行期日志，最后一格上参数屏。空串表示这一句这次用不上。
+type Delivery struct {
+	// ParseWho 是 `--no-shell` 下这行原文由谁解析：登录 shell、sudo 的 `/bin/sh`、su 的 `/bin/sh`。
+	ParseWho string
+
+	// Runner 是脚本体落成目标机上的文件之后，由谁读这个文件执行。
+	Runner string
+
+	// Command 是「这条命令交给谁执行」那半句。
+	Command string
+
+	// InterpreterOff 是配置的解释器这次不参与执行时，参数屏那一格的说法；参与时是空串。
+	InterpreterOff string
+}
+
+// DeliveryOf 按形状算这一次的交付说法。
+//
+// 判据全在 `Shape` 上：身份看 `Identity`，套不套外壳看 `Shell`，正文走哪条路看 `Payload`。
+// `Run.Interpreter` 只是配置里的那个值——它参不参与由 `Shell` 定，不由有没有给 `--no-shell` 猜。
+func DeliveryOf(p *contract.Plan) Delivery {
+	d := Delivery{}
+
+	// `--no-shell` 下各层自己的 /bin/sh 接过去解析（ADR-0083 决定二、三）。
+	switch p.Shape.Identity {
+	case contract.IdentitySudo:
+		d.ParseWho = "命令原文经 sudo 的 /bin/sh 以 " + IdentityLabel(p) + " 身份解析、不经 stdin"
+	case contract.IdentitySu:
+		d.ParseWho = "命令原文经 su 的 /bin/sh 以 " + IdentityLabel(p) + " 身份解析、不经 stdin"
+	default:
+		d.ParseWho = "命令原文交给目标机的登录 shell 解析、不经 stdin"
+	}
+
+	switch p.Shape.Identity {
+	case contract.IdentitySudo:
+		d.Command = "交给 root 身份的 " + p.Run.Interpreter + "（sudo）执行"
+	case contract.IdentityLogin:
+		d.Command = "交给登录用户的 " + p.Run.Interpreter + " 执行"
+	default:
+		// su 的显示名自带 `su:` 前缀，谓语不再缀「（su）」——否则落成日志是
+		// 「su:ops 身份的 bash（su）执行」。
+		d.Command = "交给 " + IdentityLabel(p) + " 身份的 " + p.Run.Interpreter + " 执行"
+	}
+
+	if p.Shape.Shell == contract.ShellRaw {
+		// 解释器由脚本自己的 shebang 定，配置里那个不参与（ADR-0083 决定三）。
+		d.Runner = "再按路径执行，解释器取脚本的 shebang"
+		if p.Shape.Payload == contract.PayloadRawInline {
+			// -c 的原文直接下发，没有文件可读，配置的解释器整条都不生效。
+			d.InterpreterOff = "原样下发，本次不生效"
+		} else {
+			// -s 的正文落成文件后按路径跑。
+			d.InterpreterOff = "脚本按 shebang 执行，本次不生效"
+		}
+	} else {
+		d.Runner = "再由 " + p.Run.Interpreter + " 读这个文件执行"
+	}
+	return d
 }
 
 // concurrencyText 是并发数那一格：没指定 -n 时补一句「全部并行」，让人知道这个数从哪来。

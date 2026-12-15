@@ -103,17 +103,16 @@ func answersBlock(p *contract.Plan, answers []contract.Answer) []string {
 // 写的是实际形态，不是投递过程：脚本按文件执行之后，「执行 stdin 送来的脚本」这句已经不
 // 成立了——stdin 只是搬运，跑的是那个文件，`$0` 也是它（脚本里取名字靠这一格）。
 func scriptBlock(p *contract.Plan) []string {
-	// 落文件之后由谁读这个文件，两种形态各说各的：默认是配置的解释器；`--no-shell` 下配置
-	// 解释器不参与，解释器由脚本自己的 shebang 定（ADR-0083 决定 3）。
-	who := "再由 " + p.Run.Interpreter + " 读这个文件执行"
+	d := message.DeliveryOf(p)
 	note := envNote(p.Run) + scriptIdentity(p) + "执行这份脚本"
-	if p.Run.NoShell {
-		who = "再按路径执行，解释器取脚本的 shebang"
+	// 落文件之后由谁读这个文件：默认是配置的解释器；`--no-shell` 下配置解释器不参与，
+	// 解释器由脚本自己的 shebang 定（ADR-0083 决定 3）。这句按形状取，不按开关推。
+	if p.Shape.Shell == contract.ShellRaw {
 		note = "--no-shell 不设环境、不判断编码、不用配置解释器；" + scriptIdentity(p) + "按路径执行这份脚本"
 	}
 	text := "交给 SSH 执行：\n" +
 		"  命令行： " + p.Run.Downlink + "\n" +
-		"  stdin：  脚本 " + p.Task.Script.Path + " 的内容（落成目标机上的临时文件，" + who + "）\n" +
+		"  stdin：  脚本 " + p.Task.Script.Path + " 的内容（落成目标机上的临时文件，" + d.Runner + "）\n" +
 		"  说明：   " + note + "；`$0` 是那个文件路径"
 	return indentLines(text)
 }
@@ -128,20 +127,22 @@ func scriptIdentity(p *contract.Plan) string {
 // 三行各自说的是实际发生的事，不描述包装过程（没有「原始／最终」这种前后对照）。
 // 说明那一句只讲做了什么：先导入 `[env]`（配了才提）、再判断目标机编码、语言开关开了
 // 才提「钉成英文」，最后说这条命令交给谁执行。`--no-shell` 下前三件都不做，且原文可能被
-// sudo／su 那层自己的 `/bin/sh` 接过去解析，所以那一支单独说（见 noShellParse）。
+// sudo／su 那层自己的 `/bin/sh` 接过去解析，所以那一支单独说——两句都按形状取（见
+// `message.DeliveryOf`），不按命令行开关再推一遍。
 func downBlock(p *contract.Plan) []string {
 	command, stdin := p.Run.Downlink, p.Run.Stdin
+	d := message.DeliveryOf(p)
 
-	if p.Run.NoShell {
+	if p.Shape.Shell == contract.ShellRaw {
 		return indentLines("交给 SSH 执行：\n" +
 			"  命令行： " + command + "\n" +
-			"  说明：   --no-shell 不设环境、不判断编码、不用配置解释器；" + noShellParse(p))
+			"  说明：   --no-shell 不设环境、不判断编码、不用配置解释器；" + d.ParseWho)
 	}
 
 	return indentLines("交给 SSH 执行：\n" +
 		"  命令行： " + command + "\n" +
 		"  stdin：  " + stdin + "\n" +
-		"  说明：   " + envNote(p.Run) + "把 stdin 送来的命令" + commandWho(p.Run.Interpreter, message.IdentityLabel(p)))
+		"  说明：   " + envNote(p.Run) + "把 stdin 送来的命令" + d.Command)
 }
 
 // indent 日志正文逐行缩进两格（说明块在日志里自成一段）。
@@ -172,34 +173,5 @@ func envNote(run contract.RunParams) string {
 	return "先" + what + "，然后"
 }
 
-// noShellParse 「说明」行在 `--no-shell` 下交代这行原文由谁解析。
-//
-// 不带提权时原文就是登录 shell 要解析的那一行；`--sudo`／`--su` 各有自己的一层
-// `/bin/sh`，原文钉在那一层里（ADR-0083 决定 2、3），这时再说「不套外壳」就不实了。
-// 两种取命令行上真正拼出来的形态，不按「给没给 --sudo」猜。
-func noShellParse(p *contract.Plan) string {
-	var via string
-	switch {
-	case p.Run.Su:
-		via = "su"
-	case p.Run.Sudo:
-		via = "sudo"
-	default:
-		return "命令原文交给目标机的登录 shell 解析、不经 stdin"
-	}
-	return "命令原文经 " + via + " 的 /bin/sh 以 " + message.IdentityLabel(p) + " 身份解析、不经 stdin"
-}
-
-// commandWho 「说明」行的谓语：这条命令交给谁执行。
-//
-// identity 是 `message.IdentityLabel` 那一格的取值——三处说法同源，加第三态时不必再翻一遍。
-func commandWho(interpreter, identity string) string {
-	switch identity {
-	case "root":
-		return "交给 root 身份的 " + interpreter + "（sudo）执行"
-	case "登录用户":
-		return "交给登录用户的 " + interpreter + " 执行"
-	}
-	// 身份值本身已经带 `su:` 前缀，谓语不再缀「（su）」——否则落成日志是「su:ops 身份的 bash（su）执行」。
-	return "交给 " + identity + " 身份的 " + interpreter + " 执行"
-}
+// noShellParse 与 commandWho 原先住这里，各按 `Run.NoShell`／`Run.Sudo`／`Run.Su` 再推一遍；
+// 现在这两句由 `message.DeliveryOf` 按形状算（同一处也供参数屏取）。
