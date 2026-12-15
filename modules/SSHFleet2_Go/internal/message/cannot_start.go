@@ -278,7 +278,7 @@ func reasonText(r contract.CannotStartReason) string {
 	case contract.CannotStartReportManifest:
 		return "保存清单副本失败：" + r.Origin
 	}
-	panic("起不来：类别 " + string(r.Kind) + " 在 message.CannotStartText 里没有模板")
+	return missingTemplate(r.Kind)
 }
 
 // nodeRowsText 是逐台补全那一屏：表头一句，下面一行一台。
@@ -364,7 +364,7 @@ func rowItemText(r contract.CannotStartReason) string {
 	case contract.CannotStartRowCredConfigSuPassword:
 		return "配置 credential.su_password：" + r.Origin
 	}
-	panic("起不来：逐行报告里的类别 " + string(r.Kind) + " 没有模板")
+	return missingTemplate(r.Kind)
 }
 
 // 凭据预检那三种「文件怎么不对」：下一步各是一件不同的事，所以不合成一句。
@@ -447,4 +447,19 @@ func namesPreview(joined string) string {
 func manifestSyntaxText(prefix string, line int) string {
 	return "读取节点清单失败：" + prefix + "第 " + strconv.Itoa(line) +
 		" 行格式读不了——CSV 的双引号要成对出现" + hintTail("值里要用引号时，把里面的引号写成两个")
+}
+
+// missingTemplatePrefix 是兜底句的开头：模板漏写时那一屏的第一句。
+//
+// 它是一条**判据**，不是随手写的字：`cannot_start_test.go` 拿它认出「这句是兜底，不是模板」，
+// 所以只能写在这一处。改它，那条对账测试跟着认。
+const missingTemplatePrefix = "内部缺陷："
+
+// missingTemplate 是模板漏写时的兜底句。
+//
+// 这是程序缺陷（谁加了一类原因却忘了在这里加一条），照 `docs/agents/按需-给使用者看的文字.md`
+// 保留现场：说清是哪一类，不包装成使用者语。**不 panic**——这一句正要打在报错屏上，崩在这里
+// 等于把要说的话连同日志一起吞掉；漏写由对账测试在提交前抓住，不靠运行时兜。
+func missingTemplate(kind contract.CannotStartKind) string {
+	return missingTemplatePrefix + "「起不来」类别 " + string(kind) + " 没有模板"
 }
