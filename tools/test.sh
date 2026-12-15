@@ -32,7 +32,7 @@ export TMPDIR="$sandbox"
 export TMP="$sandbox"
 export TEMP="$sandbox"
 
-cd "$root/modules/SSHFleet2_Go"
+cd "$root/modules/SSHFleet_Go"
 if [ "$#" -eq 0 ]; then
 	set -- ./...
 fi

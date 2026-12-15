@@ -251,7 +251,7 @@ doc_check() {
 }
 
 run_fmt() {
-	cd "$root/modules/SSHFleet2_Go"
+	cd "$root/modules/SSHFleet_Go"
 	local dirty
 	dirty="$(gofmt -l internal)"
 	if [ -n "$dirty" ]; then
@@ -262,7 +262,7 @@ run_fmt() {
 }
 
 run_vet() {
-	cd "$root/modules/SSHFleet2_Go"
+	cd "$root/modules/SSHFleet_Go"
 	go vet ./... >/dev/null || {
 		echo "闸门没过：go vet 有意见（上面就是）" >&2
 		return 1
@@ -270,7 +270,7 @@ run_vet() {
 }
 
 run_guard() {
-	cd "$root/modules/SSHFleet2_Go"
+	cd "$root/modules/SSHFleet_Go"
 	# -vet=off：go test 自带的那遍 vet 只覆盖本包一小撮分析器，全量 go vet 已经扫过，
 	# 这一遍是重算，白等一到三秒。
 	go test -count=1 -vet=off -run TestProjectIsClean ./internal/guard/ >/dev/null || {
