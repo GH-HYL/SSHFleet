@@ -2,7 +2,8 @@
 
 package execute
 
-// 对着真机器跑脚本（10 号单）：正文真的经 stdin 下去、$0 是脚本自己的名字、退出码与输出收得回来。
+// 对着真机器跑脚本（10 号单）：正文真的经 stdin 下去、`$0` 是远端文件路径（ADR-0075）、
+// 退出码与输出收得回来。
 //
 // 脚本模式与命令模式在下发行这一层只差两处——正文走 stdin、shell 家族补 `$0`。这两处
 // 单测断言的是串，这里断言的是「远端真按这个名字跑起来」。
@@ -17,7 +18,7 @@ import (
 	"sshfleet/internal/contract"
 )
 
-// TestRunScriptCarriesBodyViaStdin 脚本正文不在命令行里，$0 是脚本文件名。
+// TestRunScriptCarriesBodyViaStdin 脚本正文不在命令行里，$0 是远端文件路径。
 //
 // 断言三样：`$0` 对、正文确实跑到了、命令行里没有正文的一段（正文走的是 stdin）。
 func TestRunScriptCarriesBodyViaStdin(t *testing.T) {
@@ -45,8 +46,11 @@ func TestRunScriptCarriesBodyViaStdin(t *testing.T) {
 	if item.ExitCode == nil || *item.ExitCode != 0 {
 		t.Fatalf("退出码应是 0，实际 %v（输出 %q，原文 %q）", item.ExitCode, item.Output, item.ErrorText)
 	}
-	if want := "zero=" + filepath.Base(script); !strings.Contains(item.Output, want) {
-		t.Fatalf("$0 应是脚本文件名 %q，实际输出：\n%s", want, item.Output)
+	// ADR-0075：正文落远端文件后由解释器读文件，`$0` 是那个文件的路径。
+	// 目录允许 /dev/shm 与 /tmp 两处兜底，所以只钉基名，不钉整条路径。
+	base := filepath.Base(script)
+	if !strings.Contains(item.Output, "zero=/dev/shm/"+base) && !strings.Contains(item.Output, "zero=/tmp/"+base) {
+		t.Fatalf("$0 应是远端文件路径（/dev/shm 或 /tmp 下的 %s），实际输出：\n%s", base, item.Output)
 	}
 	if !strings.Contains(item.Output, "body-marker=script-body-ok") {
 		t.Fatalf("正文没跑到，输出：\n%s", item.Output)
