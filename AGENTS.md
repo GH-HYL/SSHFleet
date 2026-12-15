@@ -13,7 +13,7 @@
 | 触发场景 | 读 |
 | --- | --- |
 | 动手写代码、选落点、写测试（删改导出符号先 `codegraph callers`） | `docs/agents/按需-写代码.md` |
-| 定位符号、查调用方、沿调用链追上下游（先 `codegraph`，grep 只兜它看不见的三样） | `docs/agents/按需-查引用.md` |
+| 看代码：读懂一块实现、定位符号、查调用方、沿调用链追上下游（先 `codegraph`，它看不见的再 grep） | `docs/agents/按需-查引用.md` |
 | 派子 agent、等它的回报、停它 | `docs/agents/按需-子agent.md` |
 | 每次跑测试（`tools/test.sh`）、连目标机 | `docs/agents/按需-测试环境.md` |
 | 起规格、拆工单、写或改 ADR／spec／工单 | `docs/agents/按需-写文档.md` |
