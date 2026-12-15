@@ -1,7 +1,7 @@
 ---
 name: wait-what
-description: "Stop. That last message did not land: re-pitch it."
+description: 【没听懂，重讲】停一下，上一条话没落地：把话重新讲一遍。
 disable-model-invocation: true
 ---
 
-Wait, I don't understand where you've got to here. Re-pitch that: give me a little bit of context, talk in ASD-STE100 Simplified Technical English, and use the ubiquitous language from `GLOSSARY.md` (follow `GLOSSARY-MAP.md` to the right one if the repo has more than one).
+等一下，我没听懂你现在到了哪一步。把话重新讲一遍：先给一点背景，说清这件事从哪来、你在做什么、我该看哪里；用受控中文——短句，一句只说一件事，主动语态，只用常用词，不写长定语和套在一起的从句；用词只用 `GLOSSARY.md` 里定义过的那些（仓库里有多份的话，照 `GLOSSARY-MAP.md` 找到当前上下文那一份）。
