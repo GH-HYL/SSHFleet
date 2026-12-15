@@ -278,7 +278,7 @@ func loadErrorKeywords() ([]contract.Category, []contract.Category, []contract.C
 		}
 	}
 
-	cats, bad := buildCategories(lines, errorCategoriesKey)
+	cats, bad := buildCategories(lines, errorCategoriesKey, keywordCategoryRules)
 	if bad != nil {
 		return nil, nil, nil, nil, cannotStartReason("verdict", *bad)
 	}
@@ -288,7 +288,7 @@ func loadErrorKeywords() ([]contract.Category, []contract.Category, []contract.C
 			Place: errorKeywordsPath,
 		})
 	}
-	exitCats, bad := buildCategories(lines, exitCategoriesKey)
+	exitCats, bad := buildCategories(lines, exitCategoriesKey, keywordCategoryRules)
 	if bad != nil {
 		return nil, nil, nil, nil, cannotStartReason("verdict", *bad)
 	}
@@ -309,7 +309,7 @@ func loadErrorKeywords() ([]contract.Category, []contract.Category, []contract.C
 // 而它的原文里往往只有一句 PAM 提示——报告就再也说不清是哪一步断的。与同文件的
 // `[[su_prompt]]` 同口径。
 func loadSuCategories(lines []tomlLine) ([]contract.Category, *contract.CannotStartReason) {
-	cats, bad := buildCategories(lines, suCategoriesKey)
+	cats, bad := buildCategories(lines, suCategoriesKey, keywordCategoryRules)
 	if bad != nil {
 		return nil, bad
 	}
@@ -376,11 +376,48 @@ func unknownCategoryKeys(lines []tomlLine, section string) []string {
 	return out
 }
 
+// categoryRules 是分类校验里随表不同的那几处：三条错名、放在哪个块（`Place`）、
+// 关键词空项那一句要不要点出第几条。
+//
+// 两张表（错误分类关键词、改密提示词）的这三条检查一模一样，只有名字与措辞不同——
+// 所以差别收在这一格里，循环只留一份。
+type categoryRules struct {
+	NoName           contract.CannotStartKind
+	Duplicate        contract.CannotStartKind
+	EmptyItem        contract.CannotStartKind
+	Place            string
+	IndexOnEmptyItem bool
+}
+
+// 错误分类表那三块（`category`／`exit_code_category`／`su_category`）共用一套错名：
+// 三块是同一种表，只是各说各的分类组；空项那一句不带条目号。
+var keywordCategoryRules = categoryRules{
+	NoName:    contract.CannotStartKeywordCatNoName,
+	Duplicate: contract.CannotStartKeywordCatDuplicate,
+	EmptyItem: contract.CannotStartKeywordCatEmptyItem,
+}
+
+// 改密提示词表的 `category` 块：措辞里带「第 N 条 category」，空项也要点出第几条。
+var passwdCategoryRules = categoryRules{
+	NoName:           contract.CannotStartPasswdCatNoName,
+	Duplicate:        contract.CannotStartPasswdCatDuplicate,
+	EmptyItem:        contract.CannotStartPasswdCatEmptyItem,
+	Place:            "category",
+	IndexOnEmptyItem: true,
+}
+
 // buildCategories 把某个数组表建成分类清单：名字非空、同块内不许重名、关键词里不许有空项。
 //
 // 重名只查**这一次调用**里的那一块：`category` 与 `exit_code_category` 各是一次调用，两块的
 // 分类名撞上不算错——它们是两张互不相干的表。
-func buildCategories(lines []tomlLine, section string) ([]contract.Category, *contract.CannotStartReason) {
+//
+// 第三件（关键词空项）今天走不到：`splitArray` 已经把空项丢掉了。留着它是防御——删掉之后，
+// 哪天 `splitArray` 改了丢弃策略，「关键词里有个空项」就会静默通过，而它是配置写坏了。
+func buildCategories(lines []tomlLine, section string, rules categoryRules) ([]contract.Category, *contract.CannotStartReason) {
+	reason := func(kind contract.CannotStartKind) *contract.CannotStartReason {
+		return &contract.CannotStartReason{Kind: kind, Place: rules.Place}
+	}
+
 	var out []contract.Category
 	seen := make(map[string]int, len(arrayItems(lines, section)))
 	for i, item := range arrayItems(lines, section) {
@@ -390,26 +427,24 @@ func buildCategories(lines []tomlLine, section string) ([]contract.Category, *co
 			Tip:      unquote(item["tip"]),
 		}
 		if strings.TrimSpace(c.Name) == "" {
-			return nil, &contract.CannotStartReason{
-				Kind:  contract.CannotStartKeywordCatNoName,
-				Index: i + 1,
-			}
+			bad := reason(rules.NoName)
+			bad.Index = i + 1
+			return nil, bad
 		}
 		if first, ok := seen[c.Name]; ok {
-			return nil, &contract.CannotStartReason{
-				Kind:  contract.CannotStartKeywordCatDuplicate,
-				Index: first,
-				Limit: i + 1,
-				Value: c.Name,
-			}
+			bad := reason(rules.Duplicate)
+			bad.Index, bad.Limit, bad.Value = first, i+1, c.Name
+			return nil, bad
 		}
 		seen[c.Name] = i + 1
 		for _, kw := range c.Keywords {
 			if strings.TrimSpace(kw) == "" {
-				return nil, &contract.CannotStartReason{
-					Kind:  contract.CannotStartKeywordCatEmptyItem,
-					Value: c.Name,
+				bad := reason(rules.EmptyItem)
+				bad.Value = c.Name
+				if rules.IndexOnEmptyItem {
+					bad.Index = i + 1
 				}
+				return nil, bad
 			}
 		}
 		out = append(out, c)
@@ -517,43 +552,9 @@ func loadPasswdKeywords() ([]contract.PasswdStep, []contract.Category, *contract
 		steps = append(steps, step)
 	}
 
-	var cats []contract.Category
-	seenCat := make(map[string]int, len(arrayItems(lines, "category")))
-	for i, item := range arrayItems(lines, "category") {
-		c := contract.Category{
-			Name:     unquote(item["name"]),
-			Keywords: splitArray(item["keywords"]),
-			Tip:      unquote(item["tip"]),
-		}
-		if strings.TrimSpace(c.Name) == "" {
-			return nil, nil, cannotStartReason("config", contract.CannotStartReason{
-				Kind:  contract.CannotStartPasswdCatNoName,
-				Place: "category",
-				Index: i + 1,
-			})
-		}
-		// 同名只查这一块内：`step` 块里没有名字这一格，跨文件更谈不上。
-		if first, ok := seenCat[c.Name]; ok {
-			return nil, nil, cannotStartReason("config", contract.CannotStartReason{
-				Kind:  contract.CannotStartPasswdCatDuplicate,
-				Place: "category",
-				Index: first,
-				Limit: i + 1,
-				Value: c.Name,
-			})
-		}
-		seenCat[c.Name] = i + 1
-		for _, kw := range c.Keywords {
-			if strings.TrimSpace(kw) == "" {
-				return nil, nil, cannotStartReason("config", contract.CannotStartReason{
-					Kind:  contract.CannotStartPasswdCatEmptyItem,
-					Place: "category",
-					Index: i + 1,
-					Value: c.Name,
-				})
-			}
-		}
-		cats = append(cats, c)
+	cats, bad := buildCategories(lines, "category", passwdCategoryRules)
+	if bad != nil {
+		return nil, nil, cannotStartReason("config", *bad)
 	}
 	return steps, cats, nil
 }

@@ -66,10 +66,10 @@ keywords = ["上传失败"]
 		t.Fatalf("这份文件是合法的 TOML 子集，不该切不动：%v", err)
 	}
 	// 两块各查一次：exit_code_category 只有一条，与 category 块同名不算错。
-	if _, bad := buildCategories(lines, exitCategoriesKey); bad != nil {
+	if _, bad := buildCategories(lines, exitCategoriesKey, keywordCategoryRules); bad != nil {
 		t.Fatalf("跨块同名是合法的，不该报：%+v", *bad)
 	}
-	_, bad := buildCategories(lines, errorCategoriesKey)
+	_, bad := buildCategories(lines, errorCategoriesKey, keywordCategoryRules)
 	if bad == nil {
 		t.Fatalf("同一块里第 1 条与第 2 条重名，应当报")
 	}
@@ -126,6 +126,39 @@ func TestLoadPasswdKeywordsRejectsDuplicateCategory(t *testing.T) {
 	}
 	if _, _, bad := loadPasswdKeywords(); bad != nil {
 		t.Fatalf("两条名字不同，不该报重名：%+v", *bad)
+	}
+}
+
+// 改密表的分类校验与错误分类表共用一段循环，错名却各是各的（自定义区）：合并之后，
+// 改密这边报的必须仍是 `PasswdCatNoName`，不许串成错误分类表那一套。
+//
+// 「关键词空项」那一条不在这里试：`splitArray` 先把空项丢掉了，经判据表文本走不到那一支
+// （错误分类表那一侧同理）。那一支现在是防御性的，留着的理由是不让「关键词里有个空项」
+// 变成静默通过——真要验它，得直接喂一个带空串的 `Category`，而那已经绕开了这张表。
+func TestLoadPasswdCategoryNameRequired(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "config"), 0o755); err != nil {
+		t.Fatalf("建临时配置目录失败：%v", err)
+	}
+	conf := filepath.Join(dir, "config", "keywords_passwd.conf")
+	doc := "[[step]]\n" +
+		"keywords = [\"当前密码\"]\n" +
+		"value = \"" + contract.PasswdValueCurrent + "\"\n" +
+		"max = 1\n\n" +
+		"[[category]]\n" +
+		"keywords = [\"密码更新成功\"]\n"
+	if err := os.WriteFile(conf, []byte(doc), 0o644); err != nil {
+		t.Fatalf("写临时判据表失败：%v", err)
+	}
+	t.Chdir(dir)
+
+	_, _, bad := loadPasswdKeywords()
+	if bad == nil {
+		t.Fatalf("category 第 1 条没有 name，应当报")
+	}
+	r := bad.Reason
+	if r.Kind != contract.CannotStartPasswdCatNoName || r.Index != 1 || r.Place != "category" {
+		t.Fatalf("错的那一格装错了：%+v", r)
 	}
 }
 
