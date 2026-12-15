@@ -9,6 +9,8 @@ type Plan struct {
 	Task  Task
 	Nodes []Node
 	Run   RunParams
+	// Shape 是这次执行的五维形状：解析站算好，闸门与合成器读同一份声明（ADR-0082 决定 1、4）。
+	Shape Shape
 	// RunFacts 是这次执行的形状事实：解析站合成下发行时同一次产出，执行站只读它。
 	RunFacts RunFacts
 	Tables   Tables

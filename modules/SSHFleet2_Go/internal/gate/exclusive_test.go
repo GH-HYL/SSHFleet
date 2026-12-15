@@ -194,6 +194,7 @@ func TestScriptWithNoShellAndSudoPasses(t *testing.T) {
 	p := scriptPaper(contract.ScriptFacts{Bytes: 30, LimitMB: 10})
 	p.Run.NoShell = true
 	p.Run.Sudo = true
+	p = withShape(p)
 	r, note := Run(p, false)
 	if r != nil {
 		t.Fatalf("脚本带 --no-shell 不该被拒：%s", r.Say().Text())
@@ -208,6 +209,7 @@ func TestScriptNoShellWithAnswerStillRefused(t *testing.T) {
 	p := scriptPaper(contract.ScriptFacts{Bytes: 30, LimitMB: 10})
 	p.Run.NoShell = true
 	p.Run.Answer = "y,继续"
+	p = withShape(p)
 	if r, _ := Run(p, false); r == nil {
 		t.Fatal("--no-shell 与 -a 仍该互斥")
 	}

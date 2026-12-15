@@ -22,7 +22,7 @@ func planOf(mode contract.Mode, edit func(*contract.Plan)) *contract.Plan {
 	if edit != nil {
 		edit(p)
 	}
-	return p
+	return withShape(p)
 }
 
 // ansiEscape 去掉上色码：闸门造的话一律带色，判据只看字。

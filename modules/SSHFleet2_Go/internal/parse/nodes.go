@@ -384,25 +384,12 @@ func padRow(row []string) []string {
 func resolvePort(raw string, defaultPort int) (int, bool) {
 	if raw != "" {
 		v, err := strconv.Atoi(raw)
-		if err != nil || !allDigits(raw) || v < 1 || v > 65535 {
+		if err != nil || !criterion.AllDigits(raw) || v < 1 || v > 65535 {
 			return 0, true
 		}
 		return v, false
 	}
 	return defaultPort, false
-}
-
-// allDigits 纯数字判定：`+22`、` 22` 都不算。
-func allDigits(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, r := range s {
-		if r < '0' || r > '9' {
-			return false
-		}
-	}
-	return true
 }
 
 // resolveUser 用户名补全：清单第 3 列 > 配置 account.user。

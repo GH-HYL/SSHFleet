@@ -204,37 +204,26 @@ func argumentRefusal(p *contract.Plan) Refusal {
 	download := p.Task.Download
 	passwd := p.Task.Passwd
 	path := p.Task.Path
+	sh := p.Shape
 
-	// --no-shell 只和 -c、-s 一起用：上传、下载与改密没有可剥外壳的执行模式。
-	if p.Run.NoShell && (upload != nil || download != nil) {
-		return refuse(message.RefuseNoShellWithOtherMode())
-	}
-
-	// `--su` 的射程只到命令与脚本：撞上传、下载、批量改密各说一句话。
-	// 与 `-a` 不再互斥——正文落文件之后 stdin 只剩口令与代填，两条分得开（ADR-0076 决定 1）。
-	// 排在改密那一段之前——同一次给了 `--su` 与 `--change-password` 时，要说的是这两者
-	// 互斥，而不是改密的哪一条附带判据。
-	if p.Run.Su {
-		switch {
-		case upload != nil:
-			return refuse(message.RefuseSuWithTransfer("-u"))
-		case download != nil:
-			return refuse(message.RefuseSuWithTransfer("-d"))
-		case passwd != nil:
-			return refuse(message.RefuseSuWithPasswd())
-		}
+	// 能力冲突读形状声明（ADR-0082 决定 4）：
+	//   --no-shell 只和 -c、-s 一起用（上传、下载没有可下发的形状）；
+	//   `--su` 的射程只到命令与脚本（与 `-a` 不互斥，ADR-0076 决定 1）；
+	//   `-a` 与 --no-shell 互斥（-a 要占整条会话 stdin）。
+	if r := shapeRefusal(p); r != nil {
+		return r
 	}
 
 	// 改密与四个批量参数互斥：老版把这一段放在进任何模式分支之前（顺序也照它）。
 	if passwd != nil {
 		switch {
-		case p.Run.Answer != "":
+		case sh.Interact == contract.InteractionAnswers:
 			return refuse(message.RefusePasswdWithAnswer())
 		case path != "":
 			return refuse(message.RefusePasswdWithPath())
 		case p.Run.Key:
 			return refuse(message.RefusePasswdWithKey())
-		case p.Run.NoShell:
+		case sh.Shell == contract.ShellRaw:
 			return refuse(message.RefuseNoShellWithOtherMode())
 		case p.Run.SudoGiven:
 			// 只在命令行上**真的给了**身份开关时报：配置默认是 root 不算「给了」。
@@ -288,31 +277,26 @@ func argumentRefusal(p *contract.Plan) Refusal {
 
 	// 下面两条是 `-a` 的：老版把它们放在材料自检之后（`-s` 那一段读完才轮到代填），
 	// 所以位置也在这段末尾。
-	if p.Run.Answer != "" {
-		// 三条互斥：同一条会话该长什么样，冲突时明确报错、说明原因，不静默忽略。
-		switch {
-		case p.Run.NoShell:
-			return refuse(message.RefuseAnswerWithNoShell())
-		case upload != nil:
-			return refuse(message.RefuseAnswerWithUpload())
-		case download != nil:
-			return refuse(message.RefuseAnswerWithDownload())
-		}
+	// -a 的搭配冲突已由 shapeRefusal 判过；这里只剩 su 提示语碰撞与额度两条，同样读形状声明。
+	if sh.Interact == contract.InteractionAnswers {
 		// `--su` 时再加一条：触发词不许命中 su 的口令提示语，否则那条代填会抢在口令前面
 		// 往 su 的提示里写一条不相干的内容（ADR-0076 决定 4）。
-		if p.Run.Su {
+		if sh.Identity == contract.IdentitySu {
 			if trigger, prompt, hit := suPromptCollision(p); hit {
 				return refuse(message.RefuseAnswerHitsSuPrompt(trigger, prompt))
 			}
 		}
-		// 长度：量的是**整条下发行**（老版上限 98304 字节，写死不开放配置）。
+		// 长度：量的是**整条下发行**（老版上限 98304 字节，写死不开放配置）；受不受这个额度
+		// 由形状声明里的 SizeLimited 说（段落契约汇总来的那一格）。
 		// 理由：整条远端命令行是 sshd 以 `$SHELL -c "<整条>"` 交给内核 execve 的单个 argv 串，
 		// 受 MAX_ARG_STRLEN 约束；留 25% 余量，不把线算死。
 		//
 		// su 那一路的串逐台一条（账号取自清单），全场一致时才填进纸上那一格——所以这里
 		// 取最长的那条量，不能因为纸上空着就放过。
-		if line := longestDownlink(p); line > answerLimit {
-			return refuse(message.RefuseAnswerTooLong(answerBody(p), line, answerLimit))
+		if sh.SizeLimited {
+			if line := longestDownlink(p); line > answerLimit {
+				return refuse(message.RefuseAnswerTooLong(answerBody(p), line, answerLimit))
+			}
 		}
 	}
 	return nil

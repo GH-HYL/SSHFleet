@@ -8,6 +8,7 @@ package execute
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"sshfleet2/internal/message"
@@ -253,23 +254,27 @@ func trimSpacePath(p string) string {
 	return p
 }
 
-// spaceShortDetail 报文正文：路径 + 字节两个数（执行侧只陈述事实）。
-func spaceShortDetail(p string, avail, need int64, beforeWrite bool) string {
+// shortageDetail 报文正文骨架：路径 + 两个数（执行侧只陈述事实）。
+//
+// 字节与 inode 共用这一处：avail 形如「51.33 MB」或「0 inodes」，need 形如「70 MB」或「1」；
+// left 是失败后再量时那个尾（left to send／left to create），预检时统一写 no file written。
+func shortageDetail(p, avail, need, left string, beforeWrite bool) string {
 	p = trimSpacePath(p)
 	if beforeWrite {
-		return fmt.Sprintf("%s: %s available, %s needed; no file written",
-			p, message.BytesExact(avail), message.BytesExact(need))
+		return fmt.Sprintf("%s: %s available, %s needed; no file written", p, avail, need)
 	}
-	return fmt.Sprintf("%s: %s available, %s left to send", p, message.BytesExact(avail), message.BytesExact(need))
+	return fmt.Sprintf("%s: %s available, %s %s", p, avail, need, left)
 }
 
-// inodeShortDetail 报文正文：路径 + inode 两个数。与字节不足共用同一个分类。
+// spaceShortDetail 报文正文：路径 + 字节两个数。
+func spaceShortDetail(p string, avail, need int64, beforeWrite bool) string {
+	return shortageDetail(p, message.BytesExact(avail), message.BytesExact(need), "left to send", beforeWrite)
+}
+
+// inodeShortDetail 报文正文：路径 + inode 两个数。与字节不足共用一个骨架与同一个分类。
 func inodeShortDetail(p string, free, need int64, beforeWrite bool) string {
-	p = trimSpacePath(p)
-	if beforeWrite {
-		return fmt.Sprintf("%s: %d inodes available, %d needed; no file written", p, free, need)
-	}
-	return fmt.Sprintf("%s: %d inodes available, %d left to create", p, free, need)
+	return shortageDetail(p,
+		strconv.FormatInt(free, 10)+" inodes", strconv.FormatInt(need, 10), "left to create", beforeWrite)
 }
 
 // sftpAvail 问一次某条路径所在分区还能用多少字节与 inode；探不出来就返回 false。

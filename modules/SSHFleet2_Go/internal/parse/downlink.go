@@ -2,20 +2,19 @@ package parse
 
 // 下发行的拼装：交给 SSH 执行的那一条命令行，以及经 stdin 送下去的正文。
 //
-// 拼装只有一处：`synthesize` 按五维形状（见 shape.go）与固定槽位调用段落，产出
-// `(下发行, 正文, 形状事实)`。槽位与层序固定为：
+// 拼装只有一处：`synthesizeOut` 按五维形状（见 shape.go、contract.Shape）与固定槽位调用
+// 段落（segments.go），产出 `(下发行, 正文, 形状事实)`。槽位与层序固定为：
 //
 //	环境段 → locale 段 → 身份起跑标记 → 落文件段 → 载荷标记 → 执行核心 → 收尾段
 //
-// 段落各自写自己的正文、只拿自己声明的输入；谁排在哪、和谁拼由槽位决定。`Su` 不是前缀，
+// 段落各自写自己的正文、只拿自己声明的输入；谁排在哪、和谁拼由合成器决定。`Su` 不是前缀，
 // 而是开一个新作用域把整段包进 `su - -s /bin/sh <账号> -c '<内层>'`；`Sudo` 按执行核心
 // 定形态；外壳策略只管最外层（ADR-0082、ADR-0083）。
 //
 // 为什么在解析站拼（建站 05 规格第三节）：ADR-0010 的补充要求「参数合规阶段拼一次、存起来，
-// 量的串＝发的串」。纸上的 `Run.Downlink`／`Run.Stdin` 与事实两格由同一次合成填出。
+// 量的串＝发的串」。纸上的 `Run.Downlink`／`Run.Stdin`、形状声明与事实由同一次合成填出。
 
 import (
-	"encoding/base64"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -24,7 +23,7 @@ import (
 	"sshfleet2/internal/criterion"
 )
 
-// sealDownlink 把下发行、stdin 正文与形状事实一起拼好放进纸里。
+// sealDownlink 把形状声明、下发行、stdin 正文与形状事实一起拼好放进纸里。
 func sealDownlink(p *contract.Plan) {
 	// su 那一支的下发串逐台一条：账号取自清单第 5 列，可能每台不同。拼装仍在这里做，
 	// 执行站只取成品。
@@ -33,7 +32,7 @@ func sealDownlink(p *contract.Plan) {
 		return
 	}
 	out := synthesizeOut(p, "")
-	p.Run.Downlink, p.Run.Stdin, p.RunFacts = out.downlink, out.stdin, out.facts
+	p.Shape, p.Run.Downlink, p.Run.Stdin, p.RunFacts = out.shape, out.downlink, out.stdin, out.facts
 }
 
 // sealSuDownlink 给每台拼一条带 su 包裹的下发串。
@@ -44,7 +43,7 @@ func sealDownlink(p *contract.Plan) {
 func sealSuDownlink(p *contract.Plan) {
 	if len(p.Nodes) == 0 {
 		out := synthesizeOut(p, "")
-		p.Run.Downlink, p.Run.Stdin, p.RunFacts = out.downlink, out.stdin, out.facts
+		p.Shape, p.Run.Downlink, p.Run.Stdin, p.RunFacts = out.shape, out.downlink, out.stdin, out.facts
 		return
 	}
 
@@ -64,6 +63,7 @@ func sealSuDownlink(p *contract.Plan) {
 			first0 = out
 			first = out.downlink
 			p.Run.Stdin = out.stdin
+			p.Shape = out.shape
 			continue
 		}
 		if out.downlink != first {
@@ -79,28 +79,41 @@ func sealSuDownlink(p *contract.Plan) {
 	p.RunFacts = facts
 }
 
-// synthOut 是一次合成交出来的三样东西。
+// synthOut 是一次合成交出来的东西：形状声明、下发行、正文与事实。
 type synthOut struct {
+	shape    contract.Shape
 	downlink string
 	stdin    string
 	facts    contract.RunFacts
 }
 
-// synthesize 是合成器的唯一出口：输入纸与本次 su 账号，输出下发行、正文与事实。
+// synthesizeOut 是合成器的唯一出口：输入纸与本次 su 账号，输出形状声明、下发行、正文与事实。
+//
+// 槽位与层序固定在这里（ADR-0082 决定 3）：环境段 → 身份起跑标记 → 落文件段 → 载荷标记 →
+// 执行核心 → 收尾段。su 不是前缀，是把整段当内层包进 `su - -c`；外壳策略只管最外层。
+// 没有下发行的模式（上传、下载、改密）不拼任何东西。
 func synthesizeOut(p *contract.Plan, suUser string) synthOut {
 	sh := shapeOf(p)
-	out := synthOut{facts: factsOf(sh)}
-	out.stdin = payloadStdinOf(p, sh)
+	if sh.Payload == contract.PayloadNone {
+		return synthOut{shape: sh, facts: factsOf(sh, nil)}
+	}
+	segs := scopeSegments(p, sh)
+	// 额度由段落契约汇总：有段落声明受 98304 额度限制，整条下发行就受这个限制。
+	for _, s := range segs {
+		if s.decl().sized {
+			sh.SizeLimited = true
+		}
+	}
+	out := synthOut{shape: sh, facts: factsOf(sh, segs), stdin: stdinOf(segs)}
 
-	inner := scopeText(p, sh)
+	inner := joinSegments(segs)
 	call := inner
-	if sh.identity == identitySu {
+	if sh.Identity == contract.IdentitySu {
 		call = suCall(inner, suUser)
 	}
-	// 外层宿主：PosixHost 一律套；Raw 下只有需要落地文件、又没有 su -c 当宿主时才留一层
-	// （`-s --no-shell` 的落文件段与收尾段要它）；命令原文直下时不套。
-	hosted := sh.shell == shellPosixHost || (sh.hasFile() && sh.identity != identitySu)
-	if hosted {
+	// 外层宿主：PosixHost 一律套；Raw 下只有槽位里有段落声明要 POSIX sh、又没有 su -c 当宿主时
+	// 才留一层（`-s --no-shell` 的落文件段与收尾段要它）；命令原文直下时不套。
+	if sh.Shell == contract.ShellPosixHost || (sh.Identity != contract.IdentitySu && needSh(segs)) {
 		out.downlink = hostShell(call)
 	} else {
 		out.downlink = call
@@ -109,116 +122,133 @@ func synthesizeOut(p *contract.Plan, suUser string) synthOut {
 	return out
 }
 
-// payloadStdinOf 这次经 stdin 送下去的正文：只有 StdinDirect 与 StdinFile 两种载荷有正文；
-// ArgvFile 的正文在命令行上，RawInline 也没有正文。
-func payloadStdinOf(p *contract.Plan, sh execShape) string {
-	switch sh.payload {
-	case payloadStdinDirect:
-		if p.Task.Command != nil {
-			return p.Task.Command.Text
-		}
-	case payloadStdinFile:
-		if p.Task.Script != nil {
-			return p.Task.Script.Body
-		}
-	}
-	return ""
-}
-
-// scopeText 一个 shell 作用域内的槽位正文。su 的作用域是 `su -c` 的内层，其余就是唯一那层。
-func scopeText(p *contract.Plan, sh execShape) string {
-	var b strings.Builder
-	if sh.shell == shellPosixHost {
-		b.WriteString(envSegment(p.Run, sh.identity == identitySu))
-	}
-	if sh.identity == identitySu {
-		b.WriteString(suMarker)
-	}
-	if sh.hasFile() {
-		b.WriteString(dropFileSegment(p, sh))
-	}
-	if sh.hasFile() || sh.identity == identitySu {
-		b.WriteString(payloadMarker)
-	}
-	b.WriteString(coreSegment(p, sh))
-	if sh.hasFile() {
-		b.WriteString(teardownSegment)
-	}
-	return b.String()
-}
-
-// envSegment 环境段与 locale 段：只有 PosixHost 注入；su 的作用域里环境在 `su -c` 内导出且
-// 跳过 PATH（归目标账号的 profile），登录与 sudo 两支照常导出。
-func envSegment(run contract.RunParams, asSu bool) string {
-	if asSu {
-		return suEnvHead(run.Env, run.English)
-	}
-	return envHead(run.Env, run.English)
-}
-
-// dropFileSegment 落文件段：探目录、清残留、写文件（`-s` 走 stdin，`-a` 走命令行上的
-// base64）；`--no-shell` 下要按路径直执，写好后补 `chmod 700 "$f"`。
-func dropFileSegment(p *contract.Plan, sh execShape) string {
-	name := fixedScriptName
-	if p.Task.Script != nil {
-		name = scriptFileBase(p.Task.Script.Path)
-	}
-	var b strings.Builder
-	b.WriteString(dropHead(name))
-	if sh.payload == payloadArgvFile {
-		body := ""
-		switch {
-		case p.Task.Script != nil:
-			body = p.Task.Script.Body
-		case p.Task.Command != nil:
-			body = p.Task.Command.Text
-		}
-		b.WriteString(dropWriteEncoded(base64.StdEncoding.EncodeToString([]byte(body))))
-	} else {
-		b.WriteString(dropWriteStdin())
-	}
-	if sh.shell == shellRaw {
-		b.WriteString(`chmod 700 "$f"; `)
-	}
-	return b.String()
-}
-
-// teardownSegment 收尾段：先取任务核心的退出码，再清掉落盘文件，不把清理的码当任务的码。
-const teardownSegment = `; r=$?; rm -f "$f"; exit $r`
-
-// coreSegment 执行核心。
+// scopeSegments 按五维形状与固定槽位摆出这一次的段落（ADR-0082 决定 2、3）。
 //
-//   - `RawText`：命令原文；`--no-shell` 下带 sudo 时套身份入口自带的壳
-//     `sudo /bin/sh -c '<原文>'`（/bin/sh 钉绝对路径，原文单引号转义）。
-//   - `Invoke`：一条程序调用。PosixHost 下是 `[sudo ]解释器 ["$f"]`；`Raw` 下按路径直执——
-//     不带 sudo 是 `"$f"`（外层 sh 对无 shebang 有 ENOEXEC 回退），带 sudo 是
-//     `sudo /bin/sh -c 'exec "$1"' _ "$f"`（`$f` 未 export，经 `"$1"` 传进 root 的 /bin/sh）。
-func coreSegment(p *contract.Plan, sh execShape) string {
-	switch sh.core {
-	case coreRawText:
-		text := ""
-		if p.Task.Command != nil {
-			text = p.Task.Command.Text
+// 段落各自声明自己要什么；排在哪、和谁拼、哪个槽位放哪一段只在这里定。段落拿到的是窄输入
+// （环境段只拿 Env 与 English、落文件段只拿名字与正文……），看不见整张纸，也看不见完整形状。
+func scopeSegments(p *contract.Plan, sh contract.Shape) []segment {
+	var segs []segment
+	// 槽位：环境段 → locale 段（只有 PosixHost 注入；su 作用域里 PATH 归目标账号）。
+	if sh.Shell == contract.ShellPosixHost {
+		if sh.Identity == contract.IdentitySu {
+			segs = append(segs, suEnvSegment{env: p.Run.Env, english: p.Run.English})
+		} else {
+			segs = append(segs, envSegment{env: p.Run.Env, english: p.Run.English})
 		}
-		if sh.identity == identitySudo {
-			// 整条原文进 root 的 /bin/sh，复合命令、管道、重定向一起提权，不按命令形态找位置。
-			return "sudo /bin/sh -c " + criterion.SingleQuoted(text)
+	}
+	// 槽位：身份起跑标记（只在 su 作用域里）。
+	if sh.Identity == contract.IdentitySu {
+		segs = append(segs, suMarkerSegment{})
+	}
+	// 槽位：落文件段（-s／-a）。--no-shell 下要按路径直执，落盘后补可执行位。
+	if hasFile(sh) {
+		segs = append(segs, dropFileSegment{
+			name:     dropFileName(p),
+			inline:   sh.Payload == contract.PayloadArgvFile,
+			body:     dropBody(p),
+			pathExec: sh.Shell == contract.ShellRaw,
+		})
+	}
+	// 槽位：载荷标记（落了文件时答「写好没有」；su 无文件支沿用同一枚标记兼作「已开跑」）。
+	if hasFile(sh) || sh.Identity == contract.IdentitySu {
+		segs = append(segs, payloadMarkerSegment{})
+	}
+	// 槽位：执行核心（形态按执行核心与身份定，ADR-0082 决定 3、ADR-0083 决定 2、3）。
+	segs = append(segs, coreSegmentOf(p, sh))
+	// 槽位：收尾段——只有槽位里已经有段落声明落文件时才需要。
+	if anyFile(segs) {
+		segs = append(segs, teardownSegment{})
+	}
+	return segs
+}
+
+// coreSegmentOf 把执行核心这一维落成一个具体段落：组合只在这里落成形态，段落自己不再判组合。
+func coreSegmentOf(p *contract.Plan, sh contract.Shape) segment {
+	asRoot := sh.Identity == contract.IdentitySudo
+	switch sh.Core {
+	case contract.CoreRawText:
+		return rawTextSegment{cmd: commandText(p), asRoot: asRoot}
+	case contract.CoreInvoke:
+		if sh.Shell == contract.ShellRaw {
+			return rawInvokeSegment{asRoot: asRoot}
 		}
-		return text
-	case coreInvoke:
-		if sh.shell == shellRaw {
-			if sh.identity == identitySudo {
-				return `sudo /bin/sh -c 'exec "$1"' _ "$f"`
-			}
-			return `"$f"`
+		return invokeSegment{
+			prog:     p.Run.Interpreter,
+			asRoot:   asRoot,
+			file:     hasFile(sh),
+			stdinCmd: commandText(p),
 		}
-		prog := p.Run.Interpreter
-		if sh.hasFile() {
-			return sudoPrefix(sh.identity == identitySudo) + prog + ` "$f"`
-		}
-		return sudoPrefix(sh.identity == identitySudo) + prog
+	}
+	return rawTextSegment{cmd: commandText(p), asRoot: asRoot}
+}
+
+// dropFileName 落盘文件名：脚本取基名，命令带代填用固定名。
+func dropFileName(p *contract.Plan) string {
+	if p.Task.Script != nil {
+		return scriptFileBase(p.Task.Script.Path)
+	}
+	return fixedScriptName
+}
+
+// dropBody 落盘与正文的源文本：脚本正文优先，其次命令原文。
+func dropBody(p *contract.Plan) string {
+	switch {
+	case p.Task.Script != nil:
+		return p.Task.Script.Body
+	case p.Task.Command != nil:
+		return p.Task.Command.Text
 	}
 	return ""
+}
+
+// commandText 命令模式的原文（没有命令就是空串）。
+func commandText(p *contract.Plan) string {
+	if p.Task.Command != nil {
+		return p.Task.Command.Text
+	}
+	return ""
+}
+
+// joinSegments 把摆好的段落按槽位次序连成一段文字。
+func joinSegments(segs []segment) string {
+	var b strings.Builder
+	for _, s := range segs {
+		b.WriteString(s.text())
+	}
+	return b.String()
+}
+
+// stdinOf 这次经会话 stdin 送下去的正文：由声明占 stdin 的那一段交出。
+func stdinOf(segs []segment) string {
+	for _, s := range segs {
+		if !s.decl().stdin {
+			continue
+		}
+		if st, ok := s.(stdinSegment); ok {
+			return st.stdinBody()
+		}
+	}
+	return ""
+}
+
+// needSh 槽位里有没有段落声明需要 POSIX sh。
+func needSh(segs []segment) bool {
+	for _, s := range segs {
+		if s.decl().sh {
+			return true
+		}
+	}
+	return false
+}
+
+// anyFile 槽位里有没有段落声明落文件。
+func anyFile(segs []segment) bool {
+	for _, s := range segs {
+		if s.decl().file {
+			return true
+		}
+	}
+	return false
 }
 
 // hostShell 外壳策略 PosixHost 的那层 `sh -c`：引号只在这里包一次。
@@ -232,12 +262,6 @@ func hostShell(inner string) string {
 func suCall(inner, suUser string) string {
 	return "su - -s /bin/sh " + criterion.SingleQuoted(suUser) + " -c " + criterion.SingleQuoted(inner)
 }
-
-// suMarker 与 payloadMarker 是解析站打进下发行的 `printf` 片段，字节形态单点在 `contract`。
-const (
-	suMarker      = contract.MarkerSuStartPrintf
-	payloadMarker = contract.MarkerPayloadPrintf
-)
 
 // suEnvHead su 分支的环境段：与 `envHead` 同序，只是 PATH 不导出。
 //
@@ -273,6 +297,9 @@ const (
 	dropClear  = `rm -f "$f"; `
 	dropWrite  = `(umask 077; set -C; `
 )
+
+// teardownText 收尾段正文：先取任务核心的退出码，再清掉落盘文件，不把清理的码当任务的码。
+const teardownText = `; r=$?; rm -f "$f"; exit $r`
 
 // fixedScriptName 是取不到干净脚本名时的落点：`filepath.Base` 给出空、`.`、`..` 或根时用它。
 const fixedScriptName = "sshfleet-script"
@@ -312,6 +339,14 @@ func sudoPrefix(asRoot bool) string {
 		return "sudo "
 	}
 	return ""
+}
+
+// sudoIdentityShell 身份入口自带的壳（ADR-0083 决定 2、3）：`sudo /bin/sh -c '<命令>'`。
+//
+// `/bin/sh` 钉绝对路径、不查 PATH，命令经 `criterion.SingleQuoted` 钉单引号。命令支与
+// 脚本支的 `--no-shell --sudo` 形态共用这一处，不再各写一份前缀。
+func sudoIdentityShell(command string) string {
+	return "sudo /bin/sh -c " + criterion.SingleQuoted(command)
 }
 
 // envHead 下发行开头的环境段（含尾随空格）：`[env]` 的 export 在前，locale 片段在后。

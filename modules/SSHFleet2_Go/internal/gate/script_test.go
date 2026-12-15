@@ -9,12 +9,12 @@ import (
 
 // scriptPaper 造一张脚本模式的纸：事实由调用点给，闸门只照它判。
 func scriptPaper(facts contract.ScriptFacts) *contract.Plan {
-	return &contract.Plan{
+	return withShape(&contract.Plan{
 		Mode:      contract.ModeScript,
 		Task:      contract.Task{Script: &contract.ScriptTask{Path: "a.sh", Body: "echo ok", Facts: facts}},
 		Run:       contract.RunParams{Yes: true},
 		Resources: contract.Resources{Manifest: "ok.csv"},
-	}
+	})
 }
 
 // 脚本体三条：空、超上限、最外层 return，命中就在开跑前拒。

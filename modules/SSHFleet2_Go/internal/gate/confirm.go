@@ -145,7 +145,7 @@ func fallbackSkipped(p *contract.Plan) (Refusal, message.Line) {
 // 命令行同给 --sudo 与 --su 已由参数搭配那层拒掉，到这里两者同真只可能是配置的 sudo
 // 默认碰上 --su。答否当场退出；--yes 自动按默认 y 继续并留痕。
 func suOverridesSudoGate(p *contract.Plan) (Refusal, message.Line) {
-	if !p.Run.Su || !p.Run.Sudo {
+	if p.Shape.Identity != contract.IdentitySu || !p.Run.Sudo {
 		return nil, message.Line{}
 	}
 	if p.Run.Yes {

@@ -73,8 +73,8 @@ func (c *client) shellSpace(clock *transferClock, p string, useSudo bool) (space
 		var blockOut string
 		var blockOK bool
 		for _, cmd := range []string{
-			"LC_ALL=C df -Pk -- " + quotedPath,
-			"LC_ALL=C df -k -- " + quotedPath,
+			dfSpaceCommand("-Pk", quotedPath),
+			dfSpaceCommand("-k", quotedPath),
 		} {
 			out, ok, end = c.runSpaceProbe(clock, wrap(cmd))
 			if !end.ran() {
@@ -94,8 +94,8 @@ func (c *client) shellSpace(clock *transferClock, p string, useSudo bool) (space
 		}
 		info := spaceInfo{availBytes: avail}
 		for _, cmd := range []string{
-			"LC_ALL=C df -Pi -- " + quotedPath,
-			"LC_ALL=C df -k -i -- " + quotedPath,
+			dfSpaceCommand("-Pi", quotedPath),
+			dfSpaceCommand("-k -i", quotedPath),
 		} {
 			out, ok, end = c.runSpaceProbe(clock, wrap(cmd))
 			if !end.ran() {
@@ -136,6 +136,13 @@ func statSpaceCommand(asRoot bool, p string) string {
 	}
 	format := blocks + " %S %c %d"
 	return "stat -f -c " + criterion.SingleQuoted(format) + " -- " + criterion.SingleQuoted(p)
+}
+
+// dfSpaceCommand 拼一条 df 测量命令：统一带 LC_ALL=C 与 `--`，路径由调用方定好引号。
+//
+// -P 不支持时的回退（-k／-k -i）走同一个拼法，`LC_ALL`、`--` 与路径只在这里拼一次。
+func dfSpaceCommand(flags, quotedPath string) string {
+	return "LC_ALL=C df " + flags + " -- " + quotedPath
 }
 
 // parseStatFS 解析 stat -f 的四列输出；总 inode 为 0 视为服务端不报 inode，跳过 inode 判断。
@@ -185,7 +192,7 @@ func dfNumbers(out string) []int64 {
 			continue
 		}
 		for _, field := range strings.Fields(line) {
-			if !allDigits(field) {
+			if !criterion.AllDigits(field) {
 				continue
 			}
 			if v, err := strconv.ParseInt(field, 10, 64); err == nil {
@@ -212,17 +219,4 @@ func parseDFInodes(out string) (free int64, known bool, ok bool) {
 		return 0, false, false
 	}
 	return vals[2], vals[0] > 0, true
-}
-
-// allDigits 判一个 token 是不是纯数字（不带符号、小数点或百分号）。
-func allDigits(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, r := range s {
-		if r < '0' || r > '9' {
-			return false
-		}
-	}
-	return true
 }
