@@ -8,14 +8,11 @@ package execute
 // （ADR-0076 决定 2）。
 
 import (
-	"context"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"sshfleet2/internal/contract"
-	"sshfleet2/internal/message"
 )
 
 // suPasswordBlindDelay 是「等不到任何输出就直接写」的兜底（ADR-0076 决定 2）：经验值，
@@ -23,45 +20,6 @@ import (
 //
 // 是变量不是常量：用例要把这三秒压掉才能验「两条路只发一次」，值本身不动。
 var suPasswordBlindDelay = 3 * time.Second
-
-// runSuAnswer 跑这一台的 su + 代填分支。
-//
-// 判定照 su 那一支的三行（身份未切／正文没落盘／命令自己的码），代填的收尾照代填那
-// 三条（未送出／表空了还在等／被按停）；两摊报文按「先因后果」排：su 的那句在前。
-func (c *client) runSuAnswer(ctx context.Context, p *contract.Plan, res *contract.NodeResult) {
-	out := &lockedBuffer{}
-	hook := newSuAnswerHook(out, p, c.abortKeywords(p), c.node.SuPassword)
-
-	command := p.Run.Downlink
-	if c.node.Downlink != "" {
-		command = c.node.Downlink
-	}
-
-	// 发送通道要放得下「口令 + 每一条代填 + 中止」：钩子从不阻塞，收手的机会留给驱动那头。
-	outcome, ok := c.runPTY(ctx, res, hook, len(p.Answers)+2, command, seconds(p.Run.TimeoutExecute), hook.startBlindTimer)
-	if !ok {
-		hook.Flush() // 会话没起来：停掉兜底那个计时器，没有东西可写
-		return
-	}
-
-	// 不是命令输出的那几样（会话上下文信令、落点通知）剥掉，落点记成事实、不上屏。
-	raw, dir := hideToolOutput(out.String())
-	res.PayloadDir = dir
-	// 剥法照 su 那一支，两处的次序都不能反：先剥标记、再剥第 0 字节的提示语（ADR-0073 决定 6）。
-	stripped := trimOuterBlankLines(stripPasswordPrompt(stripPayloadMarkers(raw)))
-	// 口令的擦除不在这里：分类要拿未遮的原文去匹配，擦由执行站收口那一处统一做。
-	f := endFactsOf(outcome.err, outcome.timedOut, outcome.canceled)
-	res.TimedOut, res.Cancelled = f.timedOut, f.cancelled
-	// 口令发出去没有：终端那支要等第一个字节，实际发没发只有钩子知道。
-	res.SuPasswordSent = hook.sent.Load()
-	// 代填的收尾要在超时与中断落到纸上之后判：它读的正是这两格。
-	reason := answerFacts(p, res, hook.inner, &outcome)
-
-	v := suVerdictOf(strings.Contains(raw, suPayloadMarker), hook.watch, f, stripped)
-	res.Output, res.ExitCode = v.output, v.code
-	res.ErrorText = c.noteBeforeHint(v.note, appendText(v.msg, reason))
-	res.ErrorText = appendText(res.ErrorText, message.AnswerMissedNote(p.Answers, res.Answer.Missed))
-}
 
 // suAnswerHook 代填钩子外面再包一层：第一字节到达时把 su 的口令送出去。
 //

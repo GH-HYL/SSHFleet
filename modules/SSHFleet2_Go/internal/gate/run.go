@@ -205,8 +205,8 @@ func argumentRefusal(p *contract.Plan) Refusal {
 	passwd := p.Task.Passwd
 	path := p.Task.Path
 
-	// --no-shell 只能和 -c 一起用（上传下载不拼下发命令，没有外壳可剥）。
-	if p.Run.NoShell && (script != nil || upload != nil || download != nil) {
+	// --no-shell 只和 -c、-s 一起用：上传、下载与改密没有可剥外壳的执行模式。
+	if p.Run.NoShell && (upload != nil || download != nil) {
 		return refuse(message.RefuseNoShellWithOtherMode())
 	}
 

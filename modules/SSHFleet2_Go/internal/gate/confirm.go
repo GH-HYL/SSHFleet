@@ -1,9 +1,9 @@
 package gate
 
-// 确认那一段（建站 05 的 09 号单）：三道门 + 确认屏 + 上传并发建议。
+// 确认那一段（建站 05 的 09 号单）：几道确认门 + 确认屏 + 上传并发建议。
 //
 // 次序照老版 `main.go` 第 7 步：脚本后缀回退那一问在确认屏之前（`cli.ConfirmInterpreterFallback`），
-// 然后是 confirm.Confirm 里的两道门（--sudo 撞 --no-shell、english 撞中文代填），再出屏。
+// 然后是人点头之前的几道门（english 撞中文代填、配置 sudo 撞 `--su`），再出屏。
 //
 // 闸门在这一段仍然只判不放：屏与问句由 message 造、打屏与收行归 ask。这里只决定
 // 「答了否算不算停」「采纳了建议之后纸上那一格取什么值」。
@@ -43,8 +43,8 @@ func confirmFlow(p *contract.Plan) (Refusal, message.Line) {
 	if r, note := fallbackSkipped(p); r != nil || note.Text() != "" {
 		return r, note
 	}
-	// 二、`--sudo` 与 `--no-shell` 同给：sudo 不生效，先说清再问一句。
-	if r, note := noShellSudoGate(p); r != nil || note.Text() != "" {
+	// 二、配置的 execution.sudo = true 撞上命令行 --su：su 会让 sudo 失效，先说清再问一句（缺省继续）。
+	if r, note := suOverridesSudoGate(p); r != nil || note.Text() != "" {
 		return r, note
 	}
 	// 三、english 开着而代填值里有汉字：一定失配，提醒后问一句（缺省否）。
@@ -109,11 +109,11 @@ func fallbackPending(p *contract.Plan) bool {
 
 // fallbackQuestion 是脚本后缀没配到解释器时那一问，住第三层尾。
 //
-// 判据是「答案改变后面判什么」（ADR-0052 决定二）：答是就回退到那个解释器，下发行跟着变，
-// 所以它算取值的一部分，必须排在判决之前——否则一条命中危险规则的脚本会先出禁止框，
-// 而使用者连「按什么解释器跑」都还没答。
+// 回退到哪个解释器在解析站已定（下发行已按回退解释器拼好），这一问只让使用者在判决之前
+// 先确认：答否当场停，答是照已定的解释器继续。它排在判决之前——否则一条命中危险规则的
+// 脚本会先出禁止框，而使用者连「按什么解释器跑」都还没答。
 //
-// 非交互（--yes）不问：那半句「跳过确认」与留痕在第七层（`fallbackSkipped`），
+// 非交互（--yes）不问：那半句「跳过确认」与留痕在确认段（`fallbackSkipped`），
 // 不该因为这里而提前。
 func fallbackQuestion(p *contract.Plan) (Refusal, message.Line) {
 	if !fallbackPending(p) || p.Run.Yes {
@@ -140,18 +140,19 @@ func fallbackSkipped(p *contract.Plan) (Refusal, message.Line) {
 	return nil, message.FallbackTrace(p.Run.FallbackExt, p.Run.Interpreter)
 }
 
-// noShellSudoGate `--sudo` 与 `--no-shell` 同给时那道门（04 漏下的一道，本阶段补齐）。
+// suOverridesSudoGate 配置 execution.sudo = true 而命令行给了 --su 时那道门。
 //
-// 老版在确认屏之前做这件事，这里同一位置。答否当场退出；`--yes` 下上屏一行并留痕。
-func noShellSudoGate(p *contract.Plan) (Refusal, message.Line) {
-	if !p.Run.NoShell || !p.Run.Sudo {
+// 命令行同给 --sudo 与 --su 已由参数搭配那层拒掉，到这里两者同真只可能是配置的 sudo
+// 默认碰上 --su。答否当场退出；--yes 自动按默认 y 继续并留痕。
+func suOverridesSudoGate(p *contract.Plan) (Refusal, message.Line) {
+	if !p.Run.Su || !p.Run.Sudo {
 		return nil, message.Line{}
 	}
 	if p.Run.Yes {
-		ask.Ask(message.NoShellDropsSudoNotice(), true, true)
-		return nil, message.NoShellDropsSudoTrace()
+		ask.Ask(message.SuOverridesSudoNotice(), true, true)
+		return nil, message.SuOverridesSudoTrace()
 	}
-	switch ask.AskQuestion(message.NoShellDropsSudoNotice(), message.NoShellDropsSudoPrompt(), true) {
+	switch ask.AskQuestion(message.SuOverridesSudoNotice(), message.SuOverridesSudoPrompt(), true) {
 	case ask.NoInput:
 		return newRefusal(message.Line{}), message.Line{}
 	case ask.No:

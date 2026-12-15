@@ -1,6 +1,7 @@
 package execute
 
-// 跑一条命令：开会话、把正文经 stdin 喂下去、收输出、收退出码、按纸上那个超时收场。
+// 会话驱动的共用件：合并输出缓冲、超时与取消收场、结束信号成事实、工具自己那几枚标记的
+// 剥离。开哪条会话（PTY 还是管道）与结果怎么收尾在 `session.go`。
 //
 // 只写事实：退出码、输出原文、超时与取消两个标志、报错原文。**「这一台算成功还是失败」
 // 不在这一层**——分类由 `visit` 收齐事实之后统一定（本包 `verdict.go`），成败由结算站
@@ -11,7 +12,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"sync"
 	"time"
@@ -42,82 +42,6 @@ func (w *lockedBuffer) String() string {
 	return w.buf.String()
 }
 
-// runCommand 在一台已有连接上跑这次的任务，把事实写进 res。
-//
-// 会话开不起来、拿不到输入通道：两件事分开报（老版同口径）——前者是目标机不给开会话，
-// 后者是会话开了但 stdin 通道没拿到，排查方向不同。
-func (c *client) runCommand(ctx context.Context, p *contract.Plan, res *contract.NodeResult) {
-	// `--su` 配 `-a`：一条终端会话里两件事——切身份、再代填（ADR-0076 决定 1）。
-	// 排在另外两支之前：它既不是纯代填（还要先写口令），也不是纯 su（还要应答提问）。
-	if p.Run.Su && p.Run.Answer != "" {
-		c.runSuAnswer(ctx, p, res)
-		return
-	}
-	// 给了 `-a` 就走交互分支：一次会话只有一条 stdin，代填要独占它（11 号单）。
-	if p.Run.Answer != "" {
-		c.runAnswer(ctx, p, res)
-		return
-	}
-	// `--su`：stdin 归 su 的口令与正文，写法与其余分支差在「分两次写」，单列一支。
-	if p.Run.Su {
-		c.runSuCommand(ctx, p, res)
-		return
-	}
-	session, err := c.conn.NewSession()
-	if err != nil {
-		res.ErrorText = c.mergeBanner(msg(envSession, sessionCreateFailed, err.Error()))
-		return
-	}
-	defer closeSession(session)
-
-	out := &lockedBuffer{}
-	session.Stdout = out
-	session.Stderr = out
-
-	// 下发行与 stdin 正文都是纸上那一格（解析站拼好，本包只发不拼——建站 05 的 02 号单）。
-	command, stdin := p.Run.Downlink, p.Run.Stdin
-	if stdin != "" {
-		w, werr := session.StdinPipe()
-		if werr != nil {
-			res.ErrorText = c.mergeBanner(msg(envSession, sessionChannelFailed, werr.Error()))
-			return
-		}
-		go func() {
-			_, _ = io.WriteString(w, stdin)
-			_ = w.Close()
-		}()
-	}
-
-	start := time.Now()
-	err, timedOut, cancelled := runWithTimeout(ctx, session, command, seconds(p.Run.TimeoutExecute))
-	res.Cost = time.Since(start)
-	// 工具自己打在合并流上的那几样（落点通知、载荷标记）不上屏，只变成事实。
-	var delivered bool
-	res.Output, res.PayloadDir, delivered = stripToolNotices(out.String(), landsPayload(p))
-	res.Output = trimOuterBlankLines(res.Output)
-
-	// 结束信号 → 事实字段（单点在 endFactsOf）。
-	f := endFactsOf(err, timedOut, cancelled)
-	res.ExitCode = f.exitCode
-	res.TimedOut = f.timedOut
-	res.Cancelled = f.cancelled
-	// 服务端提示无条件附上：密码过期那类提示伴随的是成功的连接，分类要靠它认出来。
-	// 跑到一半被喊停：说清「会话已经建立之后才断的」，与还没连上那一档分开。这句夹在
-	// 原文与提示之间（老版次序：原文 → 报文 → 提示），拼法在 noteBeforeHint 那一处。
-	note := ""
-	if f.cancelled {
-		note = abortMessage(true)
-	}
-	// 正文该落盘却没落成：写文件那条命令的退出码不是本次任务的码，置空并记一条报文。
-	// 中断不往这一格塞——那件的现场是「跑到一半被按停」，另有标志说；到点收场要报，
-	// 但报的是另一条（见 `payloadNotDeliveredNote`）。
-	if !delivered && !f.cancelled {
-		res.ExitCode = nil
-		note = payloadNotDeliveredNote(f.timedOut)
-	}
-	res.ErrorText = c.noteBeforeHint(deref(f.errText), note)
-}
-
 // payloadNotDeliveredNote 「正文没落盘」那一条报文，三支共用（`-s`／`-a`／su 的两支）。
 //
 // 到点与写不进去分开说：超时的现场是「送到一半到点了」，该去查网络与超时配置；
@@ -141,21 +65,13 @@ func suNotStartedNote(timedOut bool) string {
 	return msg(envRun, runSuNotStarted, "no startup marker seen, identity not switched")
 }
 
-// landsPayload 这一趟要不要等载荷标记：正文落成文件的两种模式才等（`-s` 与 `-a`）。
-func landsPayload(p *contract.Plan) bool {
-	if p.Run.NoShell {
-		return false
-	}
-	return p.Task.Script != nil || p.Run.Answer != ""
-}
-
 // stripToolNotices 剥掉不是命令输出的那几样，交回「脚本落在哪」与「正文落盘没有」。
 //
 // 几样都在工具这边写、也只有工具这边要：落点通知只对维护者有用（某台为什么慢、
 // 某台为什么没落地），载荷标记只回答「文件写好没有」，那串会话上下文信令只服务认得
 // 它的终端——它们都不该出现在命令输出里，更不该跟着进归档与分类面（ADR-0075 决定 3、5）。
 //
-// expect 为假时不找标记（`--no-shell` 那一路根本没有落文件那一段），落盘就当成立。
+// expect 为假时不找标记（形状事实说这次没有落盘动作），落盘就当成立。
 func stripToolNotices(raw string, expect bool) (out string, dir contract.PayloadDir, landed bool) {
 	out, dir = hideToolOutput(raw)
 	landed = true
@@ -225,14 +141,11 @@ func oscContextEnd(rest string) int {
 	}
 }
 
-// markByte 标记两侧包着的那个 RS 字节；名字住 `contract`，两端各自拼形态。
-const markByte = "\x1e"
-
 // 落点通知的两枚标记：内存盘不可写退了 `/tmp`、两个目录都不可写（形状在解析站的
-// `dropNotice` 与 `dropNoDir`）。
+// `dropNotice` 与 `dropNoDir`）。字节形态单点在 contract。
 const (
-	payloadDirTmpNotice  = markByte + contract.MarkerDirTmp + markByte
-	payloadDirNoneNotice = markByte + contract.MarkerDirNone + markByte
+	payloadDirTmpNotice  = contract.MarkerDirTmpVisible
+	payloadDirNoneNotice = contract.MarkerDirNoneVisible
 )
 
 // stripDirNotices 把落点通知那几行从输出里整行摘掉，交回「脚本落在哪」。

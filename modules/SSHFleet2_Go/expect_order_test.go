@@ -115,7 +115,7 @@ var orderRows = []orderRow{
 	{49, "6", []string{"-c", "ls", "-f", "bad-cred.csv"}, "凭据预检", nil, "", "", encryptOn},
 
 	// 第七层：人点头
-	{50, "7", []string{"--sudo", "--no-shell", "-c", "ls", "-f", "ok.csv"}, "--no-shell 是原样下发",
+	{50, "7", []string{"--sudo", "--no-shell", "-c", "ls", "-f", "ok.csv"}, "执行选项/参数确认",
 		nil, "", "n", nil},
 	{51, "7", []string{"-a", "确认,y", "-c", "ls", "-f", "ok.csv"}, "代填值里有中文",
 		nil, "", "n", englishOn},
@@ -131,9 +131,9 @@ var orderRows = []orderRow{
 
 	// 补的：审计后补齐那 39 条里原先没落的输入（A 组 8、B 组 1、C 组 1、D 组 5），
 	// 外加 5/6 那一对相邻层的底线，以及「--yes × 延后项」那个交点。
-	{56, "3", []string{"--no-shell", "-s", "./hello.sh"}, "--no-shell 只能和 -c 一起使用",
+	{56, "3", []string{"--no-shell", "-s", "./hello.sh"}, "这次没有节点清单",
 		[]string{"读取 CSV 失败"}, "", "", nil},
-	{57, "3", []string{"--no-shell", "-u", ".", "-p", "/tmp/"}, "--no-shell 只能和 -c 一起使用",
+	{57, "3", []string{"--no-shell", "-u", ".", "-p", "/tmp/"}, "--no-shell 只能和 -c 或 -s 一起使用",
 		[]string{"读取 CSV 失败"}, "", "", nil},
 	{58, "3", []string{"-c", "rm -rf /opt", "--yes"}, "这次没有节点清单",
 		[]string{"发现危险命令"}, "", "", nil},

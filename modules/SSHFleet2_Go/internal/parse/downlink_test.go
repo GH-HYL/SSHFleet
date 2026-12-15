@@ -18,6 +18,12 @@ import (
 	"sshfleet2/internal/contract"
 )
 
+// sealedDownlink 走真实入口 sealDownlink，取纸上那两格成品。
+func sealedDownlink(p *contract.Plan) (string, string) {
+	sealDownlink(p)
+	return p.Run.Downlink, p.Run.Stdin
+}
+
 // factoryEnv 是出厂配置里那一段 `[env]`，黄金串照它取证。
 var factoryEnv = map[string]string{
 	"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
@@ -53,11 +59,11 @@ func TestDownCommandMatchesLegacy(t *testing.T) {
 			wantIn: "uptime",
 		},
 		{
-			// 老版：`-c uptime --no-shell`——原样下发，不套外壳、不设环境、不加 sudo
-			name:   "no-shell：原样下发",
+			// `-c uptime --no-shell --sudo`：整条原文交给 root 的 /bin/sh（ADR-0083）。
+			name:   "no-shell：sudo 套身份壳",
 			text:   "uptime",
 			run:    contract.RunParams{Interpreter: "bash", Env: factoryEnv, Sudo: true, NoShell: true, English: true},
-			want:   "uptime",
+			want:   "sudo /bin/sh -c 'uptime'",
 			wantIn: "",
 		},
 		{
@@ -83,7 +89,7 @@ func TestDownCommandMatchesLegacy(t *testing.T) {
 				Task: contract.Task{Command: &contract.CommandTask{Text: c.text}},
 				Run:  c.run,
 			}
-			got, stdin := downlinkOf(plan)
+			got, stdin := sealedDownlink(plan)
 			if got != c.want {
 				t.Fatalf("下发行不对\n期望：%s\n实际：%s", c.want, got)
 			}
@@ -103,7 +109,7 @@ func TestDownlinkScriptLandsInFile(t *testing.T) {
 		Task: contract.Task{Script: &contract.ScriptTask{Path: "/tmp/deploy.sh", Body: "echo hi"}},
 		Run:  contract.RunParams{Interpreter: "bash", Sudo: true},
 	}
-	got, stdin := downlinkOf(plan)
+	got, stdin := sealedDownlink(plan)
 
 	// 期望值一律写死字面量，不拿被测代码拼。
 	for _, frag := range []string{
@@ -131,7 +137,7 @@ func TestDownlinkScriptZshReadsFileDirectly(t *testing.T) {
 		Task: contract.Task{Script: &contract.ScriptTask{Path: "/tmp/a.sh", Body: "echo"}},
 		Run:  contract.RunParams{Interpreter: "zsh"},
 	}
-	got, _ := downlinkOf(plan)
+	got, _ := sealedDownlink(plan)
 	if strings.Contains(got, "no_function_argzero") || strings.Contains(got, "/dev/stdin") {
 		t.Fatalf("zsh 不该再有 source 前奏：%s", got)
 	}
@@ -147,7 +153,7 @@ func TestDownlinkScriptPythonReadsFileDirectly(t *testing.T) {
 		Task: contract.Task{Script: &contract.ScriptTask{Path: "/tmp/a.py", Body: "print(1)"}},
 		Run:  contract.RunParams{Interpreter: "python3"},
 	}
-	got, _ := downlinkOf(plan)
+	got, _ := sealedDownlink(plan)
 	if !strings.HasSuffix(got, `python3 "$f"; r=$?; rm -f "$f"; exit $r'`) {
 		t.Fatalf("python 应当直接读文件：%s", got)
 	}
@@ -160,7 +166,7 @@ func TestDownlinkTablelessInterpreterRunsFromFile(t *testing.T) {
 		Task: contract.Task{Command: &contract.CommandTask{Text: "puts hi"}},
 		Run:  contract.RunParams{Interpreter: "tclsh", Answer: "y,继续"},
 	}
-	got, stdin := downlinkOf(plan)
+	got, stdin := sealedDownlink(plan)
 	if !strings.Contains(got, `tclsh "$f"`) {
 		t.Fatalf("表外解释器应当直接读文件：%s", got)
 	}
@@ -177,7 +183,7 @@ func TestDownlinkAnswerLandsEncodedBodyInFile(t *testing.T) {
 		Task: contract.Task{Command: &contract.CommandTask{Text: "install.sh"}},
 		Run:  contract.RunParams{Interpreter: "bash", Answer: "y,是否继续"},
 	}
-	got, stdin := downlinkOf(plan)
+	got, stdin := sealedDownlink(plan)
 	encoded := base64.StdEncoding.EncodeToString([]byte("install.sh"))
 
 	if !strings.Contains(got, encoded) {
@@ -204,7 +210,7 @@ func TestDownlinkAnswerWithScriptKeepsName(t *testing.T) {
 		Task: contract.Task{Script: &contract.ScriptTask{Path: "/opt/deploy.sh", Body: "echo"}},
 		Run:  contract.RunParams{Interpreter: "sh", Answer: "y,继续"},
 	}
-	got, _ := downlinkOf(plan)
+	got, _ := sealedDownlink(plan)
 	encoded := base64.StdEncoding.EncodeToString([]byte("echo"))
 
 	if !strings.Contains(got, encoded) {

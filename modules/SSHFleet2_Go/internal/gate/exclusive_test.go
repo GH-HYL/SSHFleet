@@ -60,7 +60,7 @@ func TestRefuseExclusivePairs(t *testing.T) {
 				p.Task.Passwd = &contract.PasswdTask{Raw: "pw"}
 				p.Run.NoShell = true
 			}),
-			want: "选项/参数合规性检查未通过：--no-shell 只能和 -c 一起使用",
+			want: "选项/参数合规性检查未通过：--no-shell 只能和 -c 或 -s 一起使用",
 		},
 	}
 
@@ -173,8 +173,8 @@ func TestFallbackAdoptedUnderYes(t *testing.T) {
 	}
 }
 
-// `--sudo` 撞 `--no-shell`：非交互上屏一行并留痕。
-func TestNoShellDropsSudoUnderYes(t *testing.T) {
+// `--no-shell` 下 `--sudo` 不再被忽略：不弹「sudo 不生效」的门、不留那种痕。
+func TestNoShellKeepsSudoUnderYes(t *testing.T) {
 	plan := planOf(contract.ModeCommand, func(p *contract.Plan) {
 		p.Task.Command = &contract.CommandTask{Text: "uptime"}
 		p.Run.Sudo = true
@@ -184,8 +184,32 @@ func TestNoShellDropsSudoUnderYes(t *testing.T) {
 	if r != nil {
 		t.Fatalf("不该拒：%q", r.Say().Text())
 	}
-	if !strings.Contains(note.Text(), "--sudo 被 --no-shell 忽略") {
-		t.Fatalf("留痕不对：%q", note.Text())
+	if strings.Contains(note.Text(), "sudo") {
+		t.Fatalf("不该再有 sudo 被忽略的留痕：%q", note.Text())
+	}
+}
+
+// 脚本可以带 `--no-shell`；出厂配置 `sudo = true` 下也不弹门、不拒。
+func TestScriptWithNoShellAndSudoPasses(t *testing.T) {
+	p := scriptPaper(contract.ScriptFacts{Bytes: 30, LimitMB: 10})
+	p.Run.NoShell = true
+	p.Run.Sudo = true
+	r, note := Run(p, false)
+	if r != nil {
+		t.Fatalf("脚本带 --no-shell 不该被拒：%s", r.Say().Text())
+	}
+	if strings.Contains(note.Text(), "sudo") {
+		t.Fatalf("不该再有 sudo 被忽略的留痕：%q", note.Text())
+	}
+}
+
+// `-s --no-shell -a` 仍拒：代填与 --no-shell 互斥。
+func TestScriptNoShellWithAnswerStillRefused(t *testing.T) {
+	p := scriptPaper(contract.ScriptFacts{Bytes: 30, LimitMB: 10})
+	p.Run.NoShell = true
+	p.Run.Answer = "y,继续"
+	if r, _ := Run(p, false); r == nil {
+		t.Fatal("--no-shell 与 -a 仍该互斥")
 	}
 }
 

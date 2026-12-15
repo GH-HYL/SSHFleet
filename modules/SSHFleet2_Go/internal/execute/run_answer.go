@@ -1,55 +1,14 @@
 package execute
 
-// 代填：给了 `-a` 时改走交互分支——分配 PTY、发纸上那条下发行、会话 stdin 整条让给代填。
-//
-// 与普通路径的差别只有三处：分配 PTY、正文改经命令行承载（解析站已经 base64 编好）、
-// 会话 stdin 整条让给代填；其余（结果字段、超时与中断语义）同源。
-//
-// 命中触发词就填、命中中止词就停；没送出去的条目在收尾时说清（序号进纸，话由
-// message 按事实造）。
+// 代填的收尾判定与写侧钩子：会话怎么开在 `session.go`，这里只留触发词匹配、
+// 中止词优先与「没送出去的条目」那几条事实。
 
 import (
-	"context"
 	"strconv"
 
 	"sshfleet2/internal/contract"
 	"sshfleet2/internal/message"
 )
-
-// runAnswer 走交互分支跑这次的任务。
-func (c *client) runAnswer(ctx context.Context, p *contract.Plan, res *contract.NodeResult) {
-	answers := p.Answers
-	out := &lockedBuffer{}
-	hook := newAnswerHook(out, answers, MatchOptions{Regex: p.Run.MatchRegex, CaseSensitive: p.Run.MatchCaseSensitive}, c.abortKeywords(p))
-	outcome, ok := c.runPTY(ctx, res, hook, len(answers)+1, p.Run.Downlink, seconds(p.Run.TimeoutExecute), nil)
-	if !ok {
-		return
-	}
-
-	// 工具自己打在合并流上的那几样（落点通知、载荷标记）不上屏，只变成事实；
-	// 走交互分支的 `-s -a` 与 `-a` 同样要落文件，所以同样等标记。
-	var delivered bool
-	res.Output, res.PayloadDir, delivered = stripToolNotices(out.String(), landsPayload(p))
-	res.Output = trimOuterBlankLines(res.Output)
-
-	f := endFactsOf(outcome.err, outcome.timedOut, outcome.canceled)
-	res.ExitCode = f.exitCode
-	res.TimedOut = f.timedOut
-	res.Cancelled = f.cancelled
-
-	// 收尾时说清这一摊是怎么结束的：代填没送完 / 表空了还在等 / 被中断。
-	// 服务端提示排在报文之后（老版次序：原文 → 报文 → 提示 → 未送出的代填），所以提示
-	// 留到这儿再接：先接报文、再接提示，别让报文落到提示后面。
-	reason := answerFacts(p, res, hook, &outcome)
-	// 正文该落盘却没落成：写文件那条命令的退出码不是本次任务的码，置空并把原因排在代填那句之前。
-	if !delivered && !f.cancelled {
-		res.ExitCode = nil
-		reason = appendText(payloadNotDeliveredNote(f.timedOut), reason)
-	}
-	res.ErrorText = c.noteBeforeHint(deref(f.errText), reason)
-	// 末尾这一段逐条列出没送出去的：被按停不等于那些条已经送出去了，中断时照列（老版同）。
-	res.ErrorText = appendText(res.ErrorText, message.AnswerMissedNote(answers, res.Answer.Missed))
-}
 
 // answerFacts 记下代填收尾的三条事实，交回那句报文。
 //

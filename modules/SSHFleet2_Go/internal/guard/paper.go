@@ -105,6 +105,10 @@ var paperFields = []PaperField{
 	{"Node", "SuPassword", PaperFact},
 	{"Node", "Downlink", PaperFact},
 
+	// 形状事实（facts.go）：下发行与正文两格成品，与 RunParams 上那两格同值。
+	{"RunFacts", "Downlink", PaperFact},
+	{"RunFacts", "Stdin", PaperFact},
+
 	// 执行参数与解析时的问题（plan.go）
 	{"RunParams", "Answer", PaperFact},
 	{"RunParams", "Remark", PaperFact},

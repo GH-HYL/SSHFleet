@@ -32,10 +32,11 @@ func authPlan(t *testing.T, ft *fakeTarget, node contract.Node) *contract.Plan {
 	node.IP, node.Port = host, port
 	node.User = "tester"
 	return &contract.Plan{
-		Mode:  contract.ModeCommand,
-		Task:  contract.Task{Command: &contract.CommandTask{Text: "echo hi"}},
-		Nodes: []contract.Node{node},
-		Run:   contract.RunParams{Downlink: "echo hi", TimeoutExecute: 30, Interpreter: "bash"},
+		Mode:     contract.ModeCommand,
+		Task:     contract.Task{Command: &contract.CommandTask{Text: "echo hi"}},
+		Nodes:    []contract.Node{node},
+		Run:      contract.RunParams{Downlink: "echo hi", TimeoutExecute: 30, Interpreter: "bash"},
+		RunFacts: contract.RunFacts{Downlink: "echo hi", SuPassword: contract.SuPasswordNotSent},
 		Tables: contract.Tables{Categories: []contract.Category{
 			{Name: "密码过期", Keywords: []string{"You are required to change your password immediately"}},
 			// 与 config/keywords_error.conf 同形：`no_method` 挂在「身份验证失败」下，

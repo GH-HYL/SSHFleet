@@ -1,6 +1,8 @@
 package execute
 
-// su 那一支：先喂口令，见到起跑标记再喂正文，收场时按标记判「命令开跑没有」。
+// su 的观测与判定：suWatch 盯起跑标记与改密问答，suVerdictOf 按两枚标记与改密问答
+// 落退出码与报文；会话怎么开、口令什么时候写、正文什么时候送在 `session.go` 与
+// `feedSuBody`（等起跑标记）。
 //
 // 为什么要标记：su 认证失败退 1，命令自己失败也常退 1，退出码分不开（ADR-0074）。标记是
 // 一条不依赖语言的硬信号——它出现之后那一台的退出码才是命令的码，不出现就不是。
@@ -10,11 +12,9 @@ package execute
 
 import (
 	"bytes"
-	"context"
 	"io"
 	"strings"
 	"sync"
-	"time"
 
 	"golang.org/x/crypto/ssh"
 
@@ -23,10 +23,10 @@ import (
 
 const (
 	// suStartMarker 起跑标记的可见形态：身份切过去了，正文可以送。
-	suStartMarker = markByte + contract.MarkerSuStart + markByte
+	suStartMarker = contract.MarkerSuStartVisible
 
 	// suPayloadMarker 载荷标记的可见形态：文件已经写好，解释器就要启动（ADR-0075 决定 2）。
-	suPayloadMarker = markByte + contract.MarkerPayload + markByte
+	suPayloadMarker = contract.MarkerPayloadVisible
 
 	// suPasswordPrompt 是 su 的提示语：合并流第 0 字节那一截，剥掉它，它就不进输出与分类面。
 	suPasswordPrompt = "Password: "
@@ -127,70 +127,6 @@ func (w *suWatch) hasExpired() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.expiring
-}
-
-// runSuCommand 跑这一台的 su 分支。
-func (c *client) runSuCommand(ctx context.Context, p *contract.Plan, res *contract.NodeResult) {
-	session, err := c.conn.NewSession()
-	if err != nil {
-		res.ErrorText = c.mergeBanner(msg(envSession, sessionCreateFailed, err.Error()))
-		return
-	}
-	defer closeSession(session)
-
-	out := &lockedBuffer{}
-	watch := newSuWatch(out)
-	session.Stdout = watch
-	session.Stderr = watch
-
-	w, werr := session.StdinPipe()
-	if werr != nil {
-		res.ErrorText = c.mergeBanner(msg(envSession, sessionChannelFailed, werr.Error()))
-		return
-	}
-
-	command := p.Run.Downlink
-	if c.node.Downlink != "" {
-		command = c.node.Downlink
-	}
-
-	// 先把会话起起来，再写口令：`Run` 是「起 + 等」一步到底，而 stdin 管道在会话起来之前
-	// 没有读者——那一刻写进去的字节会一直挂在管道上，连口令都发不出去。
-	start := time.Now()
-	if err := session.Start(command); err != nil {
-		f := endFactsOf(err, false, false)
-		res.Cost = time.Since(start)
-		res.ExitCode = nil
-		res.ErrorText = c.noteBeforeHint(deref(f.errText),
-			msg(envRun, runSuNotStarted, "session did not start, identity not switched"))
-		return
-	}
-
-	// 先只写口令：正文等标记到了再写。
-	if _, werr := io.WriteString(w, c.node.SuPassword+"\n"); werr == nil {
-		res.SuPasswordSent = true
-	}
-
-	stop := make(chan struct{})
-	defer close(stop)
-	go feedSuBody(watch, w, session, p.Run.Stdin, stop)
-
-	err, timedOut, cancelled := waitSession(ctx, session, seconds(p.Run.TimeoutExecute))
-	res.Cost = time.Since(start)
-
-	f := endFactsOf(err, timedOut, cancelled)
-	res.TimedOut, res.Cancelled = f.timedOut, f.cancelled
-
-	// 不是命令输出的那几样（会话上下文信令、落点通知）剥掉，落点记成事实、不上屏。
-	raw, dir := hideToolOutput(out.String())
-	res.PayloadDir = dir
-	// 剥法两支共用：先剥标记、再剥第 0 字节的提示语（次序不能反）。
-	landed := strings.Contains(raw, suPayloadMarker)
-	// 口令的擦除不在这里：分类要拿未遮的原文去匹配，擦由执行站收口那一处统一做。
-	stripped := trimOuterBlankLines(stripPasswordPrompt(stripPayloadMarkers(raw)))
-	v := suVerdictOf(landed, watch, f, stripped)
-	res.Output, res.ExitCode = v.output, v.code
-	res.ErrorText = c.noteBeforeHint(v.note, v.msg)
 }
 
 // suVerdictFacts 一次 su 执行按判定表落下来的三样：命令输出、退出码、报错那一段。

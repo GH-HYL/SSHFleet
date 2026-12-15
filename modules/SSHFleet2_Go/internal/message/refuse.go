@@ -114,11 +114,11 @@ func RefuseModeMultiple() FatalBody {
 		"请只保留一个模式"))
 }
 
-// RefuseNoShellWithOtherMode `--no-shell` 只和 `-c` 一起用。
+// RefuseNoShellWithOtherMode 上传、下载、批量改密不能配 --no-shell：它们没有可剥外壳的命令。
 func RefuseNoShellWithOtherMode() FatalBody {
 	return shell(HeadCompliance, problemhint(
-		"--no-shell 只能和 -c 一起使用",
-		"请去掉 --no-shell，或改用 -c 执行"))
+		"--no-shell 只能和 -c 或 -s 一起使用",
+		"请去掉 --no-shell，或改用 -c / -s 执行"))
 }
 
 // RefusePasswdWithAnswer 改密不能配 -a。

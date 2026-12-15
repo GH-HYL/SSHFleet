@@ -232,8 +232,9 @@ func buildPlan(cfg *settings, s scanned) (*contract.Plan, *contract.KeyRun, *con
 	if noSudoGiven {
 		p.Run.Sudo = false
 	}
-	// 切账号与提权是两种结论，落到同一格上的只有「这次怎么定身份」——su 为真时 Sudo 一定是假
-	// （两者同给已经记成冲突），下游读哪一格都不会自相矛盾。
+	// 切账号与提权是同一格上的两种结论：命令行同给 --sudo 与 --su 记成冲突、闸门拒掉；
+	// 配置 execution.sudo = true 碰上命令行 --su 时两格会同时为真，这一趟由确认段提示
+	// 「su 会让 sudo 失效」，拼装按 su 走（su 忽略 Sudo）。
 	p.Run.Su = suGiven
 
 	// 认出五种模式：给的这些原样装进任务格，零个／多个都只记事实，由闸门下结论。

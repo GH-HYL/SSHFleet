@@ -1,7 +1,7 @@
 package message
 
 // 确认屏按模式摆全（建站 05 的 09 号单）：四支各自的几行、代填那一串、上传内容树、
-// 上传并发建议，以及三道确认门（脚本后缀回退、--sudo 撞 --no-shell、english 撞中文代填）。
+// 上传并发建议，以及确认门（脚本后缀回退、配置 sudo 撞 --su、english 撞中文代填）。
 //
 // 版式逐字照老版 `confirm/confirm.go`：使用者按下回车之前看的就是这一屏，差一个空格都会被
 // 当成「工具改版了」。
@@ -151,26 +151,22 @@ func FallbackDeclined(ext string) Line {
 	return Line{s: fmt.Sprintf("已取消：脚本后缀 %q 没有配置解释器，本次执行终止\n", ext)}
 }
 
-// NoShellDropsSudoNotice 是 `--sudo` 与 `--no-shell` 同给时的说明：先说清 sudo 不生效，
-// 再问一句。
-//
-// 这一道门老版有，建站 04 的 A/B 没测到它；本阶段既然要动确认屏，顺手补齐
-// （04 漏下的那道门，记在 09 号单里）。
-func NoShellDropsSudoNotice() Line {
-	return Line{s: ansiYellow + "⚠ --sudo 与 --no-shell 同时给出" + ansiReset + "\n" +
-		"  --no-shell 是原样下发、工具不附加任何东西，所以 --sudo 不生效：\n" +
-		"  本次将以【登录用户】身份执行，命令里不会带 sudo。\n" +
-		"  要 root 身份，请去掉 --no-shell；要原样跑，请去掉 --sudo。\n"}
+// SuOverridesSudoNotice 是配置 execution.sudo = true 而命令行给了 --su 时的说明：
+// 先说清 su 会让 sudo 失效，再问一句（缺省继续）。
+func SuOverridesSudoNotice() Line {
+	return Line{s: ansiYellow + "⚠ --su 与配置 execution.sudo = true 同时生效" + ansiReset + "\n" +
+		"  本次会用 su 切到清单里的账号执行，sudo 失效，不会以 root 身份跑。\n" +
+		"  要 root 身份，请去掉 --su；要继续用 su，直接回车或输入 y。\n"}
 }
 
-// NoShellDropsSudoPrompt 是那道门的问句。
-func NoShellDropsSudoPrompt() Line {
+// SuOverridesSudoPrompt 是那道门的问句。
+func SuOverridesSudoPrompt() Line {
 	return Line{s: "\n" + ansiYellow + "继续执行？" + ansiReset}
 }
 
-// NoShellDropsSudoTrace 是非交互（--yes）下跳过这一问时的留痕。
-func NoShellDropsSudoTrace() Line {
-	return Line{s: "--sudo 被 --no-shell 忽略：本次以登录用户身份执行，命令里不含 sudo"}
+// SuOverridesSudoTrace 是非交互（--yes）下按默认 y 继续时的留痕。
+func SuOverridesSudoTrace() Line {
+	return Line{s: "非交互模式（--yes）自动按默认继续：--su 会让配置 execution.sudo 的 sudo 失效，本次按 su 执行"}
 }
 
 // ChineseAnswerWarning 是「english 开着、代填值里却有汉字」那段说明。

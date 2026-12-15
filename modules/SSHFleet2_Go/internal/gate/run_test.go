@@ -76,7 +76,7 @@ func TestRefuseArguments(t *testing.T) {
 				p.Task.Upload = &contract.UploadTask{Source: "."}
 				p.Task.Path = "/tmp/"
 			}),
-			want: "选项/参数合规性检查未通过：--no-shell 只能和 -c 一起使用",
+			want: "选项/参数合规性检查未通过：--no-shell 只能和 -c 或 -s 一起使用",
 		},
 		{
 			name: "改密配 -p",

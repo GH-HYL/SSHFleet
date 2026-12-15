@@ -134,8 +134,7 @@ func answerRows(p *contract.Plan) [][2]string {
 	return rows
 }
 
-// IdentityLabel 「执行身份」那一格的值：取**实际生效**的那一个，不是使用者要的那一个
-// （`--sudo --no-shell` 下两者不同，记的必须是前者，老版 `Args.Identity()` 同一条）。
+// IdentityLabel 「执行身份」那一格的值：这次实际以谁的身份跑。
 //
 // 确认屏那一行、执行期日志那两处是同一个判断，只在这里成形；老版也只有一处。
 // 第三态是 su：账号逐台不同，所以要看纸上的节点——全场一致才写得出一个账号名。
@@ -143,7 +142,7 @@ func IdentityLabel(p *contract.Plan) string {
 	if p.Run.Su {
 		return suIdentity(p)
 	}
-	if p.Run.Sudo && !p.Run.NoShell {
+	if p.Run.Sudo {
 		return "root"
 	}
 	return "登录用户"

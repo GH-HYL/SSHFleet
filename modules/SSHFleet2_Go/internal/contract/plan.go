@@ -5,11 +5,13 @@ package contract
 // 纸上的格子：这次干什么、对谁做、执行参数、判据表、执行资源、运行上下文、解析时发现的问题、
 // 解析站要说给使用者的话、这次生效的代填表。判据见 ADR-0035 决定一；「闸门只加结论、不加数据」见决定三。
 type Plan struct {
-	Mode   Mode
-	Task   Task
-	Nodes  []Node
-	Run    RunParams
-	Tables Tables
+	Mode  Mode
+	Task  Task
+	Nodes []Node
+	Run   RunParams
+	// RunFacts 是这次执行的形状事实：解析站合成下发行时同一次产出，执行站只读它。
+	RunFacts RunFacts
+	Tables   Tables
 
 	// Answers 是这次生效的代填表：`-a` 只在命令与脚本两种模式里读，解析站造纸时归一到这里。
 	// 闸门、执行站、参数屏只读这一格，不再各自按 `Task` 分派「哪份载荷带代填」。空表示没给。
@@ -56,8 +58,10 @@ type RunParams struct {
 
 	// Su 是「这一次以 su 切换后的账号执行」：命令行上给了 `--su` 才为真。
 	//
-	// 它与 Sudo 是同一格上的两种结论，互斥由解析站记成事实、闸门照它拒——所以这里不设
-	// 「两者都真」的形态。切到哪个账号不在这张纸上：账号逐台不同，装在 Node 里。
+	// 它与 Sudo 是同一格上的两种结论：命令行同给 `--sudo` 与 `--su` 记成冲突、闸门照它拒；
+	// 配置 execution.sudo = true 碰上命令行 `--su` 时两格同时为真，确认段先提示「su 会让
+	// sudo 失效」，继续后拼装按 su 走（su 忽略 Sudo）。切到哪个账号不在这张纸上：账号逐台不同，
+	// 装在 Node 里。
 	Su bool
 
 	// SudoGiven 是「命令行上到底给没给身份开关」（`--sudo` 或 `--no-sudo`）。

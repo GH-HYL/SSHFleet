@@ -25,10 +25,11 @@ func TestRunCommandOverFakeTarget(t *testing.T) {
 	}
 
 	p := &contract.Plan{
-		Mode:  contract.ModeCommand,
-		Task:  contract.Task{Command: &contract.CommandTask{Text: "echo hi"}},
-		Nodes: []contract.Node{{IP: host, Port: port, User: "tester", Password: "secret"}},
-		Run:   contract.RunParams{Downlink: "echo hi", TimeoutExecute: 30, Interpreter: "bash"},
+		Mode:     contract.ModeCommand,
+		Task:     contract.Task{Command: &contract.CommandTask{Text: "echo hi"}},
+		Nodes:    []contract.Node{{IP: host, Port: port, User: "tester", Password: "secret"}},
+		Run:      contract.RunParams{Downlink: "echo hi", TimeoutExecute: 30, Interpreter: "bash"},
+		RunFacts: contract.RunFacts{Downlink: "echo hi", SuPassword: contract.SuPasswordNotSent},
 	}
 
 	dir := t.TempDir()

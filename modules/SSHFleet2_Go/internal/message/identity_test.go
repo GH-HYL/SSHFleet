@@ -6,7 +6,7 @@ import (
 	"sshfleet2/internal/contract"
 )
 
-// 执行身份：要了 root 且没被 --no-shell 削掉才算 root，其余都算登录用户；
+// 执行身份：要了 root 就是 root（--no-shell 不削 sudo），其余都算登录用户；
 // 加了 --su 是第三态，账号取自清单那一列。
 // 确认屏那一行与执行期日志那两处共用这一条，所以只在被测包测一次。
 
@@ -16,7 +16,7 @@ func TestIdentityLabel(t *testing.T) {
 		want          string
 	}{
 		{true, false, "root"},
-		{true, true, "登录用户"},   // --no-shell 削掉了 sudo
+		{true, true, "root"},   // --no-shell 不剥 sudo
 		{false, false, "登录用户"}, // 没要 root
 		{false, true, "登录用户"},
 	} {
