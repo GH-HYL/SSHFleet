@@ -1,6 +1,10 @@
-// 塔尖：只做四件——把控制台摆正、建日志、分叉走哪条路、给退出码。
+// 塔尖：入口所在的包，只做三件事——分叉（认这次走哪条路）、搬（把纸递给下一站）、退（按结论给退出码）。
 //
-// 它不判参数、不读配置、不拼句子：argv 与号递给解析站，纸递给闸门，话交给终端。
+// 五站按固定次序往下走，一站一个包，只把东西交给下一站：
+//
+//	解析 → 闸门 → 执行 → 结算 → 报告
+//
+// 塔尖不判参数、不读配置、不拼句子；分叉只依据各站递回来的结局。
 // 判据见 ADR-0032 第五条。
 package main
 
@@ -25,45 +29,43 @@ import (
 	"sshfleet/internal/settle"
 )
 
-// appVersion 是版本号的唯一出处：发布脚本按这一行改号（release.py 认这个字面量）。
-// 初值取老工程当前发布号；两套并存期间脚本只改老工程那一行，这里不许自己编号。
+// appVersion 是版本号的唯一出处：发布脚本按这一行改号（release.py 认这个字面量），
+// 不自行编号。
 const appVersion = "2.0.0"
 
 func main() {
-	// 步骤 0：适配控制台。Windows 出厂控制台是 936 码页，我们写出去的是 UTF-8 字节。
-	// 退出前一定要还回去——os.Exit 不跑 defer，所以每一条退出路径自己收尾。
+	// 起跑准备 1：摆正控制台。Windows 出厂是 936 码页，我们写出去的是 UTF-8；
+	// 退出前由 finish 还回去。
 	console.Prepare()
 
-	// 日志句柄先声明、后赋值：中断的登记要在「日志还没建起来」那一段就有人管，
-	// 而那两个收场口（finish／fatal）都要关它。Close 对 nil 是空动作。
+	// 起跑准备 2：日志句柄先声明、后赋值。几个收场口都要用它，而 Close 对 nil 是空动作，
+	// 没建起日志的路径也能安全走到收场。
 	var lg *log.Logger
 
-	// finish 是唯一的退场收尾：关日志、还码页、查表退出。os.Exit 不跑 defer，每条路径都得显式收，
-	// 所以只写这一处（lg 为 nil 时 Close 自己是空动作）。
+	// finish 是唯一的退场收尾：关日志、还码页、按结论退出。
+	// os.Exit 不跑 defer，所以每条退出路径都显式走这里。
 	finish := func(kind exitcode.Kind) {
 		_ = lg.Close()
 		console.Restore()
 		os.Exit(exitcode.Code(kind))
 	}
 
-	// 中断：控制台摆正之后立刻登记，覆盖解析、闸门、确认屏那一段——那一段最容易按，
-	// 而且那时还没改过任何东西，收场就是「还码页、关日志、退 130」（ADR-0042）。
-	// 登记一直活到进程结束，中途不撤；执行段的信号由同一条通道进来，只取消。
+	// 起跑准备 3：登记中断。此刻还没改过任何东西，收到中断就还码页、退 130；
+	// 确认屏放行后由 intr.Handoff() 交给执行段，此后中断只取消、不再收场（ADR-0042）。
 	intr := interrupt.Begin(func() { finish(exitcode.Interrupted) })
 
-	// 步骤 3 起：解析站给结局，闸门判放不放行。它排在建日志之前——只有它走到配置那一环，
-	// 才知道这一趟是不是站在运行根里。
-	//
-	// 解析站另交一条**延后的**「起不来」（材料读不到、判据表不齐）：那件事要等闸门判完前面
-	// 几层才报得出口，所以它不进纸、也不在这一站用，先接着（ADR-0052 决定五）。
+	// ── 1/5 解析站 ────────────────────────────────────────────────────────────
+	// 收：argv 与版本常量。交回一种结局，另带一条延后项：
+	//   plan  —— 信封，进五站流水线
+	//   krun  —— 一条不进流水线的密钥管理小命令
+	//   say   —— 一句要打给使用者的话（帮助、空参数）
+	//   fail  —— 起不来
+	//   later —— 解析时发现、等闸门判完前面几层才报的「起不来」（ADR-0052 决定五）
 	say, plan, krun, fail, later := parse.Run(os.Args, appVersion)
 
-	// 步骤 2：建工具日志，但只在「这一趟站在运行根里」时建。判据是那份配置读没读到手：历史根
-	// 与配置同一个基准，都是工作目录，敲错的目录不该因为跑了一次就长出一个 `history`。
-	// 不建时日志句柄留 nil——本包每个方法对 nil 都是空动作，下面几十处调用一行不用改；
-	// `toolPath` 同时置空，那一屏才不会再报一个不存在的日志。
-	// 建不起来仍是「起不来」，此时连日志都没有，那屏不带日志行。
-	// 两格落点由归档包发（本包不拼路径），本包只把这两格递给日志包。
+	// 建工具日志：只在解析读到了配置（这一趟站在运行根里）时建；配置都没读到的那条路
+	// 不该因为跑过一次就在工作目录里长出 history。两格落点由归档包发，本包只递给日志包；
+	// 不建时句柄留 nil，下面所有调用都无害。
 	toolDir, toolFile := archive.ToolLog(contract.HistoryDir)
 	toolPath := archive.ToolLogPath(contract.HistoryDir)
 	var err error
@@ -73,79 +75,78 @@ func main() {
 		lg, err = log.Init(toolDir, toolFile)
 	}
 
-	// fatal 是「起不来」的唯一收尾：落日志、打那一屏、按种类退。
-	// 那一屏向 message 要——纸上只装事实（哪一环、哪句话、带不带日志行），成品的话只在
-	// message 里成形（契约里连字都装不了：`message.Line` 字段不导出）。
+	// fatal 是「起不来」的统一收尾：落工具日志、打那一屏、按「起不来」退出。
+	// 屏由 message 成形，本包只递事实（哪一环、哪句话、带不带日志行）。
 	fatal := func(where string, body message.FatalBody, logPath string) {
 		lg.Fatal(where, body.Text())
 		console.Print(message.Fatal(where, body, logPath))
 		finish(exitcode.CannotStart)
 	}
 
+	// 日志都建不起来的那条路没有日志可写，直接打屏退出。
 	if err != nil {
 		console.Print(message.LogInitFailed(err))
 		finish(exitcode.CannotStart)
 	}
 	lg.Startup(toolDir, toolFile)
 
+	// 分叉：按解析站交回的结局决定走哪条路。
 	switch {
 	case fail != nil:
+		// 起不来。配置没读到的那一步日志还没建，屏上不带「日志：」行。
 		logPath := toolPath
 		if fail.NoLog {
-			logPath = "" // 配置那一步日志还没建起来，老版那一屏也不带「日志：」行
+			logPath = ""
 		}
 		fatal(fail.Where, message.CannotStartBody(*fail), logPath)
 
 	case krun != nil:
-		// 第四种结局：一条不进流水线的小命令。塔尖只把命令交给密钥包、按它交回的结局收场，
-		// 不判断「该不该跑」——那三条命令自己读自己那一小块配置（ADR-0032 第五条）。
+		// 一条不进流水线的小命令：交给密钥管理包执行，按它交回的结局收场。
+		// 塔尖不判断该不该跑——三条密钥命令各自读自己那一小块配置（ADR-0032 第五条）。
 		lg.Info(message.KeyModeEntered(krun.Which).Plain())
 		if cannot := keytool.Run(*krun, credential.DefaultKeySource()); cannot != nil {
 			fatal(cannot.Where, message.CannotStartBody(*cannot), toolPath)
 		}
 
 	case plan != nil:
-		// 开工前那一问：加密开着才问主密钥齐不齐。不归拒绝——问完照跑（ADR-0034 决定六）。
-		// 排在清单提示之前：老版这一步在清单读出来之前。
+		// 信封：这一趟进五站流水线，下面依次是闸门、执行、结算、报告。
+
+		// 主密钥预检：加密开着才问主密钥齐不齐；不一致只提醒、不拦（ADR-0034 决定六）。
+		// 排在闸门之前，先提醒再进确认屏。
 		if facts, need := credential.Precheck(plan.Run.Encrypted); need {
 			console.Print(message.KeyPrecheckNote(facts))
 			lg.Warn(message.KeyPrecheckTrace(facts.State).Plain())
 		}
 
-		// 解析站路上攒下的提示不在这里打：它们随纸递到闸门，由确认段开头印——被拒绝的那次、
-		// 或者这一趟根本不出屏的那次，屏幕上不该先冒出「已移除表头」（ADR-0052 决定五）。
+		// ── 2/5 闸门站 ────────────────────────────────────────────────────────
+		// 收：解析站的那张纸。交回拒绝（nil 表示放行）与一条留痕。
+		// 闸门不碰屏幕、不持日志：拒绝连同要说的话交回塔尖，由塔尖打屏、留痕、退。
 		refusal, note := gate.Run(plan, later != nil)
 		if note.Text() != "" {
-			lg.Warn(note.Text()) // 非交互放行危险命令的留痕：闸门不持有日志，交上来由这里落盘
+			lg.Warn(note.Text())
 		}
 		if refusal != nil {
 			console.Print(refusal.Say())
-			// 拒绝也要落日志：老版这一族（参数认不出、搭配不合规、取值不成）全走 fatal，
-			// 屏幕末尾报了「日志：<路径>」，日志里就得有那一行。闸门只交正文、不持日志句柄，
-			// 环节标签与多行续行由日志包按老版规矩补（`[cli] …` / `[cli]   …`）。
-			// 空正文表示这一拒不留痕——使用者自己答否、危险框上按「不继续」，都不是失败，
-			// 老版在 ErrCancelled 那条路上也是直接退（审计 a3）。
+			// 拒绝也落日志：屏末报了「日志：<路径>」，日志里就得有那一行。
+			// 空正文表示这一拒不留痕（使用者自己答否、危险框上按不继续）。
 			if trace := refusal.Trace(); trace.Plain() != "" {
 				lg.Fatal(contract.WhereCLI, trace.Plain())
 			}
 			finish(exitcode.Refused)
 		}
 
-		// 放行但带延后项：这一趟注定要退，报它、按「起不来」收场。排在建归档目录之前——
-		// 注定不成的那次不该留下产物。塔尖仍不判断，只认「有没有那一条」。
+		// 放行但带延后项：这一趟注定起不来。排在建归档目录之前——注定不成的不留产物。
 		if later != nil {
 			fatal(later.Where, message.CannotStartBody(*later), toolPath)
 		}
 
-		// 交棒：从这一刻起信号只取消、不再收场。位置在建归档目录之前——所以
-		// 「确认屏上按 Ctrl+C」归启动段，连归档目录都不建（ADR-0042）。
+		// 确认屏已过：中断从这里交给执行段，此后按 Ctrl+C 只取消、不直接收场（ADR-0042）。
 		intr.Handoff()
 
-		// 步骤 8 前半：建本次的归档目录。本次执行的产物全在它下面，四条落点由它发。
+		// 建本次归档目录：本次执行的产物全在它下面，落点字符串由归档包发。
 		paths, aerr := archive.Create(contract.HistoryDir, string(plan.Mode), plan.Run.Remark, time.Now())
 		if aerr != nil {
-			// 站只交事实：哪个目录、系统原话。那一句中文由 `message` 按类别成形（ADR-0047），
-			// 塔尖不替它加壳，更不许把 error 直接交给屏幕。
+			// 站只交事实（哪个目录、系统原话），句子由 message 成形（ADR-0047）。
 			fatal(contract.WhereOutput, message.CannotStartBody(contract.CannotStart{
 				Reason: contract.CannotStartReason{
 					Kind:   contract.CannotStartArchiveDir,
@@ -154,21 +155,16 @@ func main() {
 				},
 			}), toolPath)
 		}
-		// 塔尖自己做的动作，自己留痕（老版 `:435`／`:443`）。各站的「解析成功、合规通过、
-		// 读取节点成功」那一族不补：句柄只在塔尖，补它们就得替站宣布成功（见 `message.TraceArchiveCreated`）。
+		// 塔尖自己做过的动作自己留痕：归档目录已建、工具日志已轮转。
 		lg.Success(message.TraceArchiveCreated(paths.Dir).Plain())
 		lg.Info(message.TraceExecLogRotated(paths.ExecLog).Plain())
 
-		// 闸门交上来的留痕也要进归档执行日志（审计 09-1）：`--yes` 跳过确认、危险命令放行、
-		// 脚本后缀回退这几件事原来只躺在工具日志里，归档打开来查不到。执行日志是追加打开，
-		// 所以这一句先写、就落在最前面——它是「这一轮怎么开跑的」，排在节点明细之前。
+		// 闸门交上来的留痕也写进归档执行日志（--yes 跳过确认、危险命令放行、脚本后缀回退等）。
+		// 执行日志是追加打开，这一句先写、落在最前面，标出这一轮怎么开跑的。
 		if note.Text() != "" {
 			execLog, lerr := log.InitExec(paths.ExecLog)
 			if lerr != nil {
-				// 开执行期日志两处现在同一个口径：启动段开不出来就停（审计 09-3），另一处是
-				// 执行站起来那一下。收尾那一行不在此列——那时执行已经结束，停不下来，只补
-				// 一句留痕（见步骤 9、10 之后那一段）。原先这里把错误吞掉，
-				// 结果是一轮跑完、这几条留痕悄悄没了，事后对账才发现少了一截。
+				// 开不出执行期日志就不执行，不悄悄吞掉。
 				fatal(contract.WhereOutput, message.CannotStartBody(contract.CannotStart{
 					Reason: contract.CannotStartReason{
 						Kind:   contract.CannotStartOutputLog,
@@ -181,56 +177,55 @@ func main() {
 			_ = execLog.Close()
 		}
 
-		// 步骤 8：执行站连上去跑，跑完交第二张纸。取消经上下文递下去——同一个上下文，
-		// 启动段就建好了，执行站不必另造一个。
+		// ── 3/5 执行站 ────────────────────────────────────────────────────────
+		// 收：闸门的纸、归档落点、取消信号（同一上下文往下递）。
+		// 交回第二张纸（每台的事实）；执行期间刷屏与写执行日志都归它。
 		paper, cannot := execute.Run(intr.Context(), plan, contract.Landings{Terminal: paths.Terminal, ExecLog: paths.ExecLog}, nil)
 		if cannot != nil {
 			fatal(cannot.Where, message.CannotStartBody(*cannot), toolPath)
 		}
-		// 执行期日志写完、切回工具日志（老版 `:484`）。老版排在「执行结束：成功 N 台」那条
-		// 统计行**之前**，所以这一句也放在结算与执行日志收尾之前。
+		// 执行期日志写完，切回工具日志。
 		lg.Info(message.TraceExecLogClosed(paths.ExecLog).Plain())
 
-		// 步骤 9、10：结算站算总账，报告站出屏幕统计块与 `report.txt`。
+		// ── 4/5 结算站 ────────────────────────────────────────────────────────
+		// 收：第二张纸。交回第三张纸（总账），它不打开纸里的明细，原样往下递。
 		ledger := settle.Run(paper)
 
-		// 执行期日志收尾那一行：老版也是算完统计才补它，所以排在结算之后、报告之前。
-		// 句子由 message 成形，本包只把第三张纸递过去、让日志包落盘。
+		// 把总账补写进执行期日志的收尾行。执行已结束，开不出来只留痕、不停机。
 		if execLog, lerr := log.InitExec(paths.ExecLog); lerr == nil {
 			execLog.Info(message.ExecSummaryLog(ledger))
 			_ = execLog.Close()
 		} else {
-			// 开不出来不再停机（执行已经结束，停也停不回来），但也不许悄悄没了。
 			lg.Warn(message.TraceExecLogSummaryLost(paths.ExecLog, lerr.Error()).Plain())
 		}
 
-		// 被中断那次要多两句，次序照老版：屏幕那句在前、日志那句在后，都排在统计块之前。
-		// 「被中断」这件事读纸，不由本包自己看上下文——事实只有一个产出地（ADR-0042 决定二）。
+		// 被中断那次多两句：屏幕一句在前、日志一句在后，都排在报告之前。
+		// 「被中断」读纸上的事实，不由塔尖自己看上下文（ADR-0042 决定二）。
 		if paper.Interrupted {
 			console.Print(message.InterruptLine())
 			lg.Warn(message.InterruptLog().Text())
 		}
 
+		// ── 5/5 报告站 ────────────────────────────────────────────────────────
+		// 收：总账与归档落点。屏幕统计块、report.txt、两张表格都由它出；
+		// 它交回的 warns 自己打上屏，塔尖只负责落工具日志。
 		warns, cannot := report.Run(ledger, paths)
 		if cannot != nil {
-			// 与执行站同一接法：站交纸，句子由 message 成形（ADR-0057）。
 			fatal(cannot.Where, message.CannotStartBody(*cannot), toolPath)
 		}
-		// 报告站已经把这几句打上屏了；这里只管留痕——它不持日志句柄。
 		for _, w := range warns {
 			lg.Warn(w.Plain())
 		}
-		// 收尾那一句（老版 `:510`）：只在真跑完执行链之后写，帮助／拒绝／起不来那几条路都不写。
-		// 路径照老版用相对形态（`history/SSHFleetTools.log`）——日志是给人看的，工作目录就在旁边。
+		// 收尾：只在真正跑完执行链之后写退出留痕，再补一条与开头同形的分隔线。
 		lg.Info(message.TraceExit(filepath.Join(toolDir, toolFile)).Plain())
-		// 再补一条与开头同形的分隔线：一次运行在日志里自成一段（画法归日志包）。
 		lg.Closing()
 
 	default:
+		// 一句要打给使用者的话（-h、空参数）：打完即退。
 		console.Print(say)
 		finish(exitcode.Success)
 	}
 
-	// 跑完：有节点失败也退 0（既有行为，`exitcode` 那四格不动）。
+	// 跑完：有节点失败也退 0。
 	finish(exitcode.Success)
 }
