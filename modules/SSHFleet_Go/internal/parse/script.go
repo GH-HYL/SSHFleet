@@ -50,13 +50,13 @@ func scriptBody(data []byte) string {
 //
 // 量一次写进纸，闸门照它拒——闸门不下结论，也不回头读脚本文件。解释器不属 shell 家族时，
 // 「空」只判去掉空白，`return` 一条不适用（如实记假）。
-func scriptFacts(body, interpreter string, limitMB int) contract.ScriptFacts {
+func scriptFacts(body, interpreter string, limitBytes int) contract.ScriptFacts {
 	shell := isShellFamily(interpreter)
 	return contract.ScriptFacts{
-		Empty:     scriptEmpty(body, shell),
-		Bytes:     len(body),
-		LimitMB:   limitMB,
-		TopReturn: shell && topLevelReturn(body),
+		Empty:      scriptEmpty(body, shell),
+		Bytes:      len(body),
+		LimitBytes: limitBytes,
+		TopReturn:  shell && topLevelReturn(body),
 	}
 }
 

@@ -191,7 +191,7 @@ func TestNoShellKeepsSudoUnderYes(t *testing.T) {
 
 // 脚本可以带 `--no-shell`；出厂配置 `sudo = true` 下也不弹门、不拒。
 func TestScriptWithNoShellAndSudoPasses(t *testing.T) {
-	p := scriptPaper(contract.ScriptFacts{Bytes: 30, LimitMB: 10})
+	p := scriptPaper(contract.ScriptFacts{Bytes: 30, LimitBytes: 10 << 20})
 	p.Run.NoShell = true
 	p.Run.Sudo = true
 	p = withShape(p)
@@ -206,7 +206,7 @@ func TestScriptWithNoShellAndSudoPasses(t *testing.T) {
 
 // `-s --no-shell -a` 仍拒：代填与 --no-shell 互斥。
 func TestScriptNoShellWithAnswerStillRefused(t *testing.T) {
-	p := scriptPaper(contract.ScriptFacts{Bytes: 30, LimitMB: 10})
+	p := scriptPaper(contract.ScriptFacts{Bytes: 30, LimitBytes: 10 << 20})
 	p.Run.NoShell = true
 	p.Run.Answer = "y,继续"
 	p = withShape(p)

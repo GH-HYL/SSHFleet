@@ -262,11 +262,11 @@ func RefuseScriptEmpty() FatalBody {
 }
 
 // RefuseScriptTooLarge 脚本正文超过配置的上限：两个数一起给，只说「太大」不知道差多远。
-func RefuseScriptTooLarge(bytes, limitMB int) FatalBody {
+func RefuseScriptTooLarge(bytes, limitBytes int) FatalBody {
 	return shell(HeadCompliance, problem(
-		fmt.Sprintf("-s 指定的脚本有 %s，超过上限 %d MB", sizeText(bytes), limitMB),
-		"上限由配置 [script] max_mb 定：这么大的脚本要往每台机器各送一遍，几千台要跑很久",
-		fmt.Sprintf("把脚本裁到 %d MB 以内，或按需要调大 [script] max_mb", limitMB)))
+		fmt.Sprintf("-s 指定的脚本有 %s，超过上限 %s", sizeText(bytes), sizeText(limitBytes)),
+		"上限由配置 [script] max_bytes 定：这么大的脚本要往每台机器各送一遍，几千台要跑很久",
+		fmt.Sprintf("把脚本裁到 %s 以内，或按需要调大 [script] max_bytes", sizeText(limitBytes))))
 }
 
 // sizeText 把一个字节数写成「多少字节（多少 MB）」：两个数一起给，报大小的地方都读它。

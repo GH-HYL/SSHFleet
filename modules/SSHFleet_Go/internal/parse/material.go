@@ -59,7 +59,7 @@ func materialScript(p *contract.Plan, cfg *settings, vals map[string]string) *co
 		p.Task.Script.Body = scriptBody(data)
 		// 开跑前那三条判据要的事实，在正文落定的同一处量：解释器这时已经定了（随模式定的，
 		// 排在本支之前），上限从配置来。
-		p.Task.Script.Facts = scriptFacts(p.Task.Script.Body, p.Run.Interpreter, cfg.scriptCfg.MaxMB)
+		p.Task.Script.Facts = scriptFacts(p.Task.Script.Body, p.Run.Interpreter, cfg.scriptCfg.MaxBytes)
 	}
 	return nil
 }

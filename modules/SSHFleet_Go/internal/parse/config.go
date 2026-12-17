@@ -53,7 +53,7 @@ type credentialCfg struct {
 
 // scriptCfg 脚本模式的限度。正文长度只在这里量一次，闸门照它记下的事实拒。
 type scriptCfg struct {
-	MaxMB int
+	MaxBytes int
 }
 
 // execution 执行身份与三个超时。帮助那一屏也从这里取四格。
@@ -119,7 +119,7 @@ var knownKeys = map[string]map[string]bool{
 	"interactive": {"regex": true, "case_sensitive": true},
 	"locale":      {"english": true},
 	"interpreter": {"command": true},
-	"script":      {"max_mb": true},
+	"script":      {"max_bytes": true},
 	"upload":      {"small_file": true, "large_file": true, "medium_parallel": true},
 }
 
@@ -147,7 +147,7 @@ var required = [][2]string{
 	{"interactive", "case_sensitive"},
 	{"env", ""},
 	{"locale", "english"},
-	{"script", "max_mb"},
+	{"script", "max_bytes"},
 	{"upload", "small_file"},
 	{"upload", "large_file"},
 	{"upload", "medium_parallel"},
@@ -314,7 +314,7 @@ func decode(raw rawConfig) (*settings, error) {
 		return nil, err
 	}
 
-	if cfg.scriptCfg.MaxMB, err = intOf(raw, "script", "max_mb"); err != nil {
+	if cfg.scriptCfg.MaxBytes, err = intOf(raw, "script", "max_bytes"); err != nil {
 		return nil, err
 	}
 
@@ -426,8 +426,8 @@ func validateValues(cfg *settings) error {
 	if cfg.upload.MediumParallel < 1 {
 		return fmt.Errorf("%s", message.ValueInvalidBecause("upload.medium_parallel", strconv.Itoa(cfg.upload.MediumParallel), message.ReasonPositive))
 	}
-	if cfg.scriptCfg.MaxMB < 1 {
-		return fmt.Errorf("%s", message.ValueInvalidBecause("script.max_mb", strconv.Itoa(cfg.scriptCfg.MaxMB), message.ReasonPositive))
+	if cfg.scriptCfg.MaxBytes < 1 {
+		return fmt.Errorf("%s", message.ValueInvalidBecause("script.max_bytes", strconv.Itoa(cfg.scriptCfg.MaxBytes), message.ReasonPositiveBytes))
 	}
 	if err := validateEnv(cfg.Env); err != nil {
 		return err

@@ -26,9 +26,9 @@ func TestScriptRefusesBadBody(t *testing.T) {
 		facts contract.ScriptFacts
 		want  []string
 	}{
-		{"只有注释", contract.ScriptFacts{Empty: true, Bytes: 12, LimitMB: 10}, []string{"没有一条命令"}},
-		{"超上限", contract.ScriptFacts{Bytes: 11*1024*1024 + 1, LimitMB: 10}, []string{"11534337 字节", "上限 10 MB", "[script] max_mb"}},
-		{"最外层 return", contract.ScriptFacts{Bytes: 20, LimitMB: 10, TopReturn: true}, []string{"最外层写了 return", "-c"}},
+		{"只有注释", contract.ScriptFacts{Empty: true, Bytes: 12, LimitBytes: 10 << 20}, []string{"没有一条命令"}},
+		{"超上限", contract.ScriptFacts{Bytes: 11*1024*1024 + 1, LimitBytes: 10 << 20}, []string{"11534337 字节", "上限 10485760 字节（10.0 MB）", "[script] max_bytes"}},
+		{"最外层 return", contract.ScriptFacts{Bytes: 20, LimitBytes: 10 << 20, TopReturn: true}, []string{"最外层写了 return", "-c"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -46,7 +46,7 @@ func TestScriptRefusesBadBody(t *testing.T) {
 	}
 
 	// 正好等于上限不算超：判据是「大于」。
-	if r, _ := Run(scriptPaper(contract.ScriptFacts{Bytes: atLimit, LimitMB: 10}), false); r != nil {
+	if r, _ := Run(scriptPaper(contract.ScriptFacts{Bytes: atLimit, LimitBytes: 10 << 20}), false); r != nil {
 		t.Fatalf("正好等于上限不该被拦：%s", r.Say().Text())
 	}
 }
@@ -54,8 +54,8 @@ func TestScriptRefusesBadBody(t *testing.T) {
 // 函数里的 return（事实为假）与正常脚本不该被这三条拦。
 func TestScriptPassesGoodBody(t *testing.T) {
 	for _, facts := range []contract.ScriptFacts{
-		{Bytes: 30, LimitMB: 10},
-		{Bytes: 100, LimitMB: 10},
+		{Bytes: 30, LimitBytes: 10 << 20},
+		{Bytes: 100, LimitBytes: 10 << 20},
 	} {
 		if r, _ := Run(scriptPaper(facts), false); r != nil {
 			t.Fatalf("正常的脚本不该被这三条拦：%s", r.Say().Text())

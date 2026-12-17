@@ -70,17 +70,17 @@ func TestScriptEmpty(t *testing.T) {
 
 // 纸上那三格事实：一次量齐，非 shell 家族不判 return，注释只对 shell 家族算「空」。
 func TestScriptFacts(t *testing.T) {
-	f := scriptFacts("return 1", "bash", 10)
-	if !f.TopReturn || f.Empty || f.Bytes != len("return 1") || f.LimitMB != 10 {
+	f := scriptFacts("return 1", "bash", 10<<20)
+	if !f.TopReturn || f.Empty || f.Bytes != len("return 1") || f.LimitBytes != 10<<20 {
 		t.Fatalf("shell 家族这一份量错了：%+v", f)
 	}
-	if f := scriptFacts("return 1", "python3", 10); f.TopReturn {
+	if f := scriptFacts("return 1", "python3", 10<<20); f.TopReturn {
 		t.Fatalf("python 不该判最外层 return：%+v", f)
 	}
-	if f := scriptFacts("# 说明", "bash", 10); !f.Empty {
+	if f := scriptFacts("# 说明", "bash", 10<<20); !f.Empty {
 		t.Fatalf("只有注释的 shell 脚本应当是空的：%+v", f)
 	}
-	if f := scriptFacts("# 说明", "python3", 10); f.Empty {
+	if f := scriptFacts("# 说明", "python3", 10<<20); f.Empty {
 		t.Fatalf("python 的 # 是注释，工具不替它认：%+v", f)
 	}
 }
@@ -103,8 +103,8 @@ func TestScriptFactsOnPaper(t *testing.T) {
 	if !facts.Empty {
 		t.Fatalf("只有注释的脚本应当是空的：%+v", facts)
 	}
-	if facts.LimitMB != 10 {
-		t.Fatalf("上限该取自配置 [script] max_mb（10），实际 %d", facts.LimitMB)
+	if facts.LimitBytes != 10<<20 {
+		t.Fatalf("上限该取自配置 [script] max_bytes（10485760），实际 %d", facts.LimitBytes)
 	}
 	if facts.Bytes != len(p.Task.Script.Body) {
 		t.Fatalf("字节数该是正文那一份的：facts %d，正文 %d", facts.Bytes, len(p.Task.Script.Body))
@@ -119,7 +119,7 @@ func TestScriptLimitIsRequired(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读临时配置失败：%v", err)
 	}
-	trimmed := strings.Replace(string(data), "[script]\nmax_mb = 10\n", "", 1)
+	trimmed := strings.Replace(string(data), "[script]\nmax_bytes = 10485760\n", "", 1)
 	if trimmed == string(data) {
 		t.Fatal("临时配置里没找到 [script] 段，这一条测不到缺项")
 	}
@@ -129,9 +129,9 @@ func TestScriptLimitIsRequired(t *testing.T) {
 
 	_, err = load()
 	if err == nil {
-		t.Fatal("少了 script.max_mb 应当起不来")
+		t.Fatal("少了 script.max_bytes 应当起不来")
 	}
-	if !strings.Contains(err.Error(), "script.max_mb") {
+	if !strings.Contains(err.Error(), "script.max_bytes") {
 		t.Fatalf("报的该是缺这一项：%v", err)
 	}
 }

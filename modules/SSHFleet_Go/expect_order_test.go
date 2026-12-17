@@ -298,7 +298,7 @@ timeout_execute = 5
 timeout_transfer = 5
 
 [script]
-max_mb = 10
+max_bytes = 10485760
 
 [enable]
 output_to_xlsx = false

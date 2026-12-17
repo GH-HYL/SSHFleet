@@ -98,8 +98,8 @@ func scriptRefusal(p *contract.Plan) Refusal {
 	switch {
 	case s.Facts.Empty:
 		return refuse(message.RefuseScriptEmpty())
-	case s.Facts.LimitMB > 0 && s.Facts.Bytes > s.Facts.LimitMB*1024*1024:
-		return refuse(message.RefuseScriptTooLarge(s.Facts.Bytes, s.Facts.LimitMB))
+	case s.Facts.LimitBytes > 0 && s.Facts.Bytes > s.Facts.LimitBytes:
+		return refuse(message.RefuseScriptTooLarge(s.Facts.Bytes, s.Facts.LimitBytes))
 	case s.Facts.TopReturn:
 		return refuse(message.RefuseScriptTopReturn())
 	}

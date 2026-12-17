@@ -58,8 +58,8 @@ type ScriptFacts struct {
 	// Bytes 是正文的字节数，报「多大」用。
 	Bytes int
 
-	// LimitMB 是配置 `[script] max_mb` 的原值，报「上限多少」用。
-	LimitMB int
+	// LimitBytes 是配置 `[script] max_bytes` 的原值，报「上限多少」用。
+	LimitBytes int
 
 	// TopReturn 是 shell 家族里、花括号深度为 0 的地方出现了 return——那个位置在脚本体
 	// 里不合法：bash 报错后继续跑，dash 静默停下、退出码还是 0。
