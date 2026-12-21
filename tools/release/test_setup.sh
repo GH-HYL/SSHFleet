@@ -85,8 +85,8 @@ sys.path.insert(0, str(root / "tools" / "release"))
 import release
 release.stage_linux_install(pathlib.Path(sys.argv[2]))
 PY
-GEN="$sandbox/pkg/setup-安装更新.sh"
-assert_file "包里产出 setup-安装更新.sh" "$GEN"
+GEN="$sandbox/pkg/setup-自动化安装脚本.sh"
+assert_file "包里产出 setup-自动化安装脚本.sh" "$GEN"
 if [ -f "$sandbox/pkg/install.sh" ]; then fail "包里不再有 install.sh" "仍有 install.sh"; else pass "包里不再有 install.sh"; fi
 ph=""
 for x in "@OPTIONS@" "@MODES@" "@BATCH@" "@KEYTOOLS@" "@ALIAS_MAP@"; do
@@ -140,7 +140,7 @@ run_setup() { # <场景目录> <stdin 内容> [参数...]
     RUN_RC=0
     RUN_SEQ=$((RUN_SEQ + 1))
     (cd "$sc/run" && printf '%s' "$answers" | env TMPDIR="$sandbox/tmp" HOME="$sc/home" SHELL=/bin/bash \
-        SSHFLEET_SETUP_SYSROOT="$sc/root" PATH="$PATHBIN" /bin/bash "$PKG/setup-安装更新.sh" "$@") > "$sc/out.$RUN_SEQ.txt" 2>&1 || RUN_RC=$?
+        SSHFLEET_SETUP_SYSROOT="$sc/root" PATH="$PATHBIN" /bin/bash "$PKG/setup-自动化安装脚本.sh" "$@") > "$sc/out.$RUN_SEQ.txt" 2>&1 || RUN_RC=$?
     cp "$sc/out.$RUN_SEQ.txt" "$sc/out.txt"
     RUN_OUT=$(cat "$sc/out.txt")
 }
@@ -154,7 +154,7 @@ run_setup_nr() { # 以非 root 跑：<场景目录> <stdin 内容> [参数...]
         prefix=(runuser -u sshfleet --)
     fi
     (cd "$sc/run" && printf '%s' "$answers" | "${prefix[@]}" env TMPDIR="$sandbox/tmp" HOME="$sc/home" SHELL=/bin/bash \
-        SSHFLEET_SETUP_SYSROOT="$sc/root" PATH="$PATHBIN" /bin/bash "$PKG/setup-安装更新.sh" "$@") > "$sc/out.txt" 2>&1 || RUN_RC=$?
+        SSHFLEET_SETUP_SYSROOT="$sc/root" PATH="$PATHBIN" /bin/bash "$PKG/setup-自动化安装脚本.sh" "$@") > "$sc/out.txt" 2>&1 || RUN_RC=$?
     RUN_OUT=$(cat "$sc/out.txt")
 }
 
@@ -239,7 +239,7 @@ assert_file "首次安装：写了记录文件" "$REC"
 assert_grep "首次安装：记录动作是 install" "$REC" "^ACTION=install$"
 assert_grep "首次安装：记录自检通过" "$REC" "^SELFCHECK=passed$"
 assert_contains "首次安装：汇总有记录路径" "$RUN_OUT" "记录：$REC"
-assert_contains "首次安装：汇总有可照敲的回滚命令" "$RUN_OUT" "要回滚本次改动，执行：$PKG/setup-安装更新.sh --rollback $REC"
+assert_contains "首次安装：汇总有可照敲的回滚命令" "$RUN_OUT" "要回滚本次改动，执行：$PKG/setup-自动化安装脚本.sh --rollback $REC"
 
 run_setup "$SC" $'y\n' --rollback "$REC"
 assert_eq "首次安装回滚：退出 0" "0" "$RUN_RC"
@@ -531,7 +531,7 @@ run_setup "$SC" "" "$PKG"
 if [ "$RUN_RC" -ne 0 ]; then pass "目标等于包目录：退出非零"; else fail "目标等于包目录：退出非零" "rc=0"; fi
 assert_contains "目标等于包目录：说明原因" "$RUN_OUT" "目标目录是安装包解压出来的目录本身"
 assert_eq "目标等于包目录：没写记录文件" "" "$(latest_record "$SC")"
-assert_file "目标等于包目录：包里的脚本还在原处" "$PKG/setup-安装更新.sh"
+assert_file "目标等于包目录：包里的脚本还在原处" "$PKG/setup-自动化安装脚本.sh"
 
 new_scene refuse2
 run_setup "$SC" "" "relative/dir"

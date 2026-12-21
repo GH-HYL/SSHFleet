@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # 装 SSHFleet：全新安装与节点升级共用这一个脚本。
-# 解压后：./setup-安装更新.sh [工作目录]      不给工作目录就停下来问
-# 回滚：  ./setup-安装更新.sh --rollback <记录文件>
+# 解压后：./setup-自动化安装脚本.sh [工作目录]      不给工作目录就停下来问
+# 回滚：  ./setup-自动化安装脚本.sh --rollback <记录文件>
 #
 # 发布包里这份脚本由 tools/release/release.py 按选项表填好占位符再放进包。
 
 if [ -z "${BASH_VERSION:-}" ]; then
-    printf '%s\n' "请用 bash 执行：bash setup-安装更新.sh" >&2
+    printf '%s\n' "请用 bash 执行：bash setup-自动化安装脚本.sh" >&2
     exit 1
 fi
 
@@ -50,8 +50,8 @@ die() { printf '%s\n' "$*" >&2; exit 1; }
 
 usage() {
     say "用法："
-    say "  ./setup-安装更新.sh [工作目录]               全新安装或升级；不给工作目录时会提问"
-    say "  ./setup-安装更新.sh --rollback <记录文件>    按记录回滚一次安装或更新"
+    say "  ./setup-自动化安装脚本.sh [工作目录]               全新安装或升级；不给工作目录时会提问"
+    say "  ./setup-自动化安装脚本.sh --rollback <记录文件>    按记录回滚一次安装或更新"
 }
 
 trim() {

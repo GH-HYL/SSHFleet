@@ -78,8 +78,10 @@ OUT = ROOT / "build"
 REL = ROOT / "release"
 CHANGELOG = ROOT / "CHANGELOG.md"
 MAIN_GO = MOD / "main.go"
-SETUP_SH = ROOT / "tools" / "release" / "setup-安装更新.sh"
-SETUP_PKG_NAME = "setup-安装更新.sh"
+SETUP_SH = ROOT / "tools" / "release" / "setup-自动化安装脚本.sh"
+SETUP_PKG_NAME = "setup-自动化安装脚本.sh"
+SETUP_PS = ROOT / "tools" / "release" / "setup-自动化安装脚本.ps1"
+SETUP_PS_PKG_NAME = "setup-自动化安装脚本.ps1"
 OPTIONS_GO = MOD / "internal" / "parse" / "options.go"
 
 APP_NAME = "SSHFleet"
@@ -340,6 +342,44 @@ def option_alias_map(rows: list[dict]) -> str:
     return " ".join(parts)
 
 
+def option_ps_alias_map(rows: list[dict]) -> str:
+    """短名到长名的映射，写成 PowerShell 的扁平字符串数组（-t 与 -T 大小写不同，不能用哈希字面量）。"""
+    parts: list[str] = []
+    for r in rows:
+        if r["short"]:
+            parts.append(f"'{r['short']}'")
+            parts.append(f"'{r['long']}'")
+    if not parts:
+        die(f"选项表里没有短名：{OPTIONS_GO}")
+    return ", ".join(parts)
+
+
+def stage_windows_install(pkg: Path) -> None:
+    """按 options.go 生成 Windows 用的安装脚本，放进 Windows 包。"""
+    tpl = read_text(SETUP_PS).replace("\r\n", "\n")
+    if tpl.startswith("\ufeff"):
+        tpl = tpl[1:]
+    rows = read_options()
+    fills = {
+        "@OPTIONS@": option_words(rows),
+        "@MODES@": option_modes(rows),
+        "@BATCH@": option_batch(rows),
+        "@KEYTOOLS@": option_keytools(rows),
+        "@ALIAS_MAP@": option_ps_alias_map(rows),
+    }
+    for key in fills:
+        if key not in tpl:
+            die(f"安装脚本里没有 {key} 占位：{SETUP_PS}")
+    body = tpl
+    for key, val in fills.items():
+        body = body.replace(key, val)
+    for key in fills:
+        if key in body:
+            die(f"安装脚本里还有没替换的 {key}：{SETUP_PS}")
+    with open(pkg / SETUP_PS_PKG_NAME, "w", encoding="utf-8-sig", newline="\n") as f:
+        f.write(body)
+
+
 def stage_linux_install(pkg: Path) -> None:
     """按 options.go 生成这一份安装脚本，放进 Linux 包。"""
     tpl = read_text(SETUP_SH).replace("\r\n", "\n")
@@ -377,9 +417,11 @@ def stage_pkg(pkg: Path, platform: str) -> None:
     # 出厂配置按平台取模板；工作区里那份 config/SSHFleet.conf 是作者本机在用的，不随包发布
     copy_or_die(CFG / PKG_PROFILE.format(platform=platform), pkg / "config" / "SSHFleet.conf")
 
-    # 安装脚本只进 Linux 包：Windows 包照老样子解压即用
+    # Linux 包带 sh 安装脚本；Windows 包带 PowerShell 安装脚本
     if platform == "linux":
         stage_linux_install(pkg)
+    elif platform == "windows":
+        stage_windows_install(pkg)
 
 
 def make_zip(src: Path, dst: Path) -> None:

@@ -10,9 +10,9 @@ Status: done
 
 ## Solution
 
-把 `install.sh` 换成同时管「全新安装」与「升级已有节点」的脚本 `setup-安装更新.sh`，随 Linux 包一起发布：
+把 `install.sh` 换成同时管「全新安装」与「升级已有节点」的脚本 `setup-自动化安装脚本.sh`，随 Linux 包一起发布：
 
-- `./setup-安装更新.sh [工作目录]`——给了工作目录就直接向那里安装或升级；没给就停下来问，只接受目录。脚本先把所有选择收齐、权限验过，再开始动文件。
+- `./setup-自动化安装脚本.sh [工作目录]`——给了工作目录就直接向那里安装或升级；没给就停下来问，只接受目录。脚本先把所有选择收齐、权限验过，再开始动文件。
 - 升级前把旧配置、旧程序、要替换的旧文档与旧补全放进 `<工作目录>/backup/<日期_时间>/`；`history/` 与 `latest_history` 一概不碰。
 - `config/SSHFleet.conf` 自动三方合并（旧配置、上次出厂模板、本次出厂模板）：新版新增的键补默认值，新版删掉的键剔除并列出，没改过的键跟新默认，改过的键保留旧值，`[env]` 与 `[interpreter.script]` 里自加的行留着、你删掉的出厂行不补回。结果以清单打印，疑似改名的成对列出提醒人看。
 - 程序装到哪、补全装到全局还是当前账号、文档要不要更新，现场问清；旧程序先备份再覆盖；权限不够直接退出并提示用 sudo 重跑或换目录，不擅自提权。
@@ -49,16 +49,16 @@ Status: done
 
 ### 脚本形态与打包
 
-- 新文件 `tools/release/setup-安装更新.sh`，取代 `tools/release/install.sh`（旧文件删除）。`tools/release/release.py` 里指向源文件的常量（现名 `INSTALL_SH`，可顺带改名 `SETUP_SH`）改指新文件；`stage_linux_install` 写进包里的文件名固定为 `pkg / "setup-安装更新.sh"`，包里不再出现 `install.sh`。仍只进 Linux 包，Windows 包不变。
+- 新文件 `tools/release/setup-自动化安装脚本.sh`，取代 `tools/release/install.sh`（旧文件删除）。`tools/release/release.py` 里指向源文件的常量（现名 `INSTALL_SH`，可顺带改名 `SETUP_SH`）改指新文件；`stage_linux_install` 写进包里的文件名固定为 `pkg / "setup-自动化安装脚本.sh"`，包里不再出现 `install.sh`。仍只进 Linux 包，Windows 包不变。
 - 占位符 `@OPTIONS@`、`@MODES@`、`@BATCH@`、`@KEYTOOLS@`、`@ALIAS_MAP@` 与内嵌的 bash 补全外壳照旧，由 `release.py` 从 `modules/SSHFleet_Go/internal/parse/options.go` 的选项表生成并替换；补全函数本体（`_sshfleet`、`_sshfleet_clash`）原样搬迁，不改补全逻辑。
-- 解释器为 bash（`#!/usr/bin/env bash`），需要数组与 `[[ ]]`；配置解析与合并用 awk 与 POSIX 工具，不依赖 python。文件最顶端（shebang 之后、一切 bash 专属语法之前）用 POSIX 写法检查 `BASH_VERSION`，被 `sh` 调起来时打印「请用 bash 执行：./setup-安装更新.sh」并退出 1。
+- 解释器为 bash（`#!/usr/bin/env bash`），需要数组与 `[[ ]]`；配置解析与合并用 awk 与 POSIX 工具，不依赖 python。文件最顶端（shebang 之后、一切 bash 专属语法之前）用 POSIX 写法检查 `BASH_VERSION`，被 `sh` 调起来时打印「请用 bash 执行：./setup-自动化安装脚本.sh」并退出 1。
 - 素材一律从脚本自己所在目录（解压包）取：`SSHFleet`、`config/SSHFleet.conf`、`config/keywords_dangerous.conf`、`config/keywords_error.conf`、`config/keywords_passwd.conf`、`docs/` 里的手册、`README.md`、`CHANGELOG.md`。缺任何一个都列出缺的是哪个文件并退出非零。
 - 系统落点集中为脚本开头的路径变量：`/bin`、`/usr/share/bash-completion/completions`、`/usr/share/bash-completion/bash_completion`、`/etc/profile.d`。环境变量 `SSHFLEET_SETUP_SYSROOT` 非空时给这几处统一加此前缀，空则用真实路径；这个变量只给测试隔离用，不进帮助、不影响正常运行。
 
 ### 调用方式与路径校验
 
-- `./setup-安装更新.sh [工作目录]`：有参数用参数；无参数时阻塞提问「请输入 SSHFleet 工作目录的绝对路径：」，循环重问直至得到可用目录。
-- `./setup-安装更新.sh --rollback <记录文件>`：进入回滚流程。`--rollback` 后必须恰好跟一个记录文件；缺参、多参或其他未知参数都打印用法并退出非零。
+- `./setup-自动化安装脚本.sh [工作目录]`：有参数用参数；无参数时阻塞提问「请输入 SSHFleet 工作目录的绝对路径：」，循环重问直至得到可用目录。
+- `./setup-自动化安装脚本.sh --rollback <记录文件>`：进入回滚流程。`--rollback` 后必须恰好跟一个记录文件；缺参、多参或其他未知参数都打印用法并退出非零。
 - 路径规则：
   - 只收绝对路径（以 `/` 开头）；相对路径提示「<输入> 不是绝对路径，请写以 / 开头的完整路径。」后重问，来自参数则退出非零。
   - 路径存在但不是目录 → 提示「<路径> 不是目录。」；来自提问的重问，来自参数的退出非零。
@@ -211,7 +211,7 @@ Status: done
 
 - 验收入口：新增 `tools/release/test_setup.sh`，一条命令跑全部场景：在 WSL 里 `bash tools/release/test_setup.sh`；Windows 侧在 Git Bash 里 `bash tools/release/test_setup.sh`（照 `tools/test.sh` 的做法自动转进 WSL）。它先用 `release.py` 的 `stage_linux_install` 在临时目录生成待测脚本（带占位符的源文件不能直接跑），再逐个场景断言。
 - 接缝只在脚本进程边界：`bash -n` 查语法；场景在临时目录里造「待测工作目录 + 旧配置 + 假 HOME」，stdin 喂答案，断言目录树与文件内容；系统落点用 `SSHFLEET_SETUP_SYSROOT` 指到临时根，不碰宿主机的 `/bin`、`/usr/share/bash-completion`、`/etc/profile.d`；不可写场景以非 root 账号跑（root 下跳过并明说「未验证」，不算通过）。不测脚本内部函数。
-- 生成链路断言：包内产出文件名为 `setup-安装更新.sh` 且没有 `install.sh`；占位符都已替换；把生成脚本里的补全段 source 进 bash，`complete -p SSHFleet` 已登记，模拟 `SSHFleet -` 的补全有选项候选；用 `sh`（WSL 的 dash）跑生成脚本，输出提示并以 1 退出。
+- 生成链路断言：包内产出文件名为 `setup-自动化安装脚本.sh` 且没有 `install.sh`；占位符都已替换；把生成脚本里的补全段 source 进 bash，`complete -p SSHFleet` 已登记，模拟 `SSHFleet -` 的补全有选项候选；用 `sh`（WSL 的 dash）跑生成脚本，输出提示并以 1 退出。
 - 场景：
   1. 首次安装：路径不存在答 n 退出 0 且不建目录；答 y 走确认，确认答 n 时目录也没被建、一处文件都没动；确认答 y 后目录建出并按问装入配置、程序、补全，记录文件写出。
   2. 升级合并：旧配置带个人值（端口、用户、凭据路径、超时）且与旧模板不同 → 合并后个人值保留；删掉旧配置里一个新必填键 → 合并后补上默认值；往旧配置放一个旧版本才有的键（如 `[script] max_mb = 10`）→ 合并后消失并出现在「删除」清单；`[env]` 自加 `MY_VAR = "x"` → 合并后还在、进「保留你自加的行」；删掉模板里的 `[env]` `TERM` 整行 → 合并后不补回、进「按你的删除保留」；某键旧值被改过且与新版默认不同 → 进「新版默认也变了」并写出两个值；未改过的键与新版默认一致 → 不出现在任何清单；同一轮删一个键又加一个键 → 出现「疑似改名」小节；`[interpreter.script]` 键写成不带引号的 `.py` → 仍与模板 `".py"` 匹配、输出里不出现双份。
