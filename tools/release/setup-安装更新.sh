@@ -140,6 +140,11 @@ put_file() {
         fi
     fi
     if ! mv -f -- "$tmp" "$dst"; then
+        # 有些挂载盘（如 WSL 的 /mnt/c）偶发不让覆盖式改名，退回原地覆写
+        if cp -- "$tmp" "$dst" && { [ -z "$mode" ] || chmod "$mode" -- "$dst"; }; then
+            rm -f -- "$tmp"
+            return 0
+        fi
         rm -f -- "$tmp"
         return 1
     fi
@@ -184,7 +189,12 @@ record_set() {
         rm -f -- "$tmp"
         return 1
     fi
-    mv -f -- "$tmp" "$RECORD_FILE" || return 1
+    # 原地覆写而不改名：文件很小，且有些挂载盘（如 WSL 的 /mnt/c）偶发不让覆盖式改名
+    if ! cat -- "$tmp" > "$RECORD_FILE" 2>/dev/null; then
+        rm -f -- "$tmp"
+        return 1
+    fi
+    rm -f -- "$tmp"
     return 0
 }
 
