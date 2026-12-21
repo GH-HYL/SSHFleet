@@ -57,12 +57,22 @@ func InitExec(path string) (*Logger, error) {
 	return openAppend(path)
 }
 
+// screenRunGap 是两次运行之间留的空行：同一份文件追加写，空几行才分得清哪段是哪次。
+const screenRunGap = "\n\n\n"
+
 // InitScreen 开终端屏幕记录文件：与工具日志同住历史根，追加写、到点轮转。
 //
 // 内容由 console 的终端出口原样写进来（不带时间戳与级别前缀），本包只负责建目录、
-// 打开与轮转。两格落点由归档包发（`archive.ScreenLog`）。
+// 打开与轮转。文件里已有内容时先空几行再写本次记录，免得两次运行首尾挨在一起。
 func InitScreen(historyDir, screenFile string) (*Logger, error) {
-	return initRotating(historyDir, screenFile)
+	lg, err := initRotating(historyDir, screenFile)
+	if err != nil {
+		return nil, err
+	}
+	if fi, serr := os.Stat(filepath.Join(historyDir, screenFile)); serr == nil && fi.Size() > 0 {
+		lg.Raw(screenRunGap)
+	}
+	return lg, nil
 }
 
 // Write 让 Logger 直接当 io.Writer 用：终端屏幕记录把原样的字交进来，不加前缀。

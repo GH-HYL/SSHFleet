@@ -145,8 +145,8 @@ func TestInitScreenAppendsRawAndRotates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读不到屏幕记录：%v", err)
 	}
-	if string(body) != "第一段\n第二段\n" {
-		t.Fatalf("屏幕记录应原样追加：%q", body)
+	if string(body) != "第一段\n\n\n\n第二段\n" {
+		t.Fatalf("屏幕记录应原样追加、两次之间空三行：%q", body)
 	}
 
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o644)
