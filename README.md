@@ -95,6 +95,7 @@ Ansible 管**状态**：描述机器应该长什么样，反复执行直到收�
    SSHFleet                      # 可执行文件（Windows 下是 SSHFleet.exe）
    README.md                     # 本文件：快速开始
    CHANGELOG.md                  # 版本记录
+   setup-安装更新.sh             # 安装与更新脚本（仅 Linux 包）
    config/
    ├── SSHFleet.conf             # 配置文件——用之前按你的环境改这里
    ├── keywords_dangerous.conf   # 危险命令规则
@@ -103,7 +104,16 @@ Ansible 管**状态**：描述机器应该长什么样，反复执行直到收�
    docs/                         # 六册手册
    ```
 
-   Linux 包解压后，在解压出来的目录里执行 `./install.sh`：root 装到 `/bin/SSHFleet`、普通用户装到 `~/.local/bin/SSHFleet`，并顺带装好命令补全。Windows 包不需要这一步。
+   Linux 包解压后，在解压出来的目录里执行 `bash setup-安装更新.sh` 完成安装或升级（首次安装与升级是同一套流程）。脚本会先把要覆盖的旧程序、旧配置、旧判据文件与旧文档备份到工作目录下的 `backup/<日期_时间>/`，不碰 `history/` 与 `latest_history`；`config/SSHFleet.conf` 与你上次安装时的模板逐键合并（保留你改过的值、补上新增的必填键、去掉新版不再认的键、自加的行留着）并打印改动清单；`keywords_*.conf` 有差异时提示增删行数与备份位置后直接换用新版；装完用新程序自检，不通过自动回滚。
+
+   运行中会依次询问：
+
+   - 工作目录——也可以直接作为参数传入，如 `bash setup-安装更新.sh /opt/SSHFleet`（必须是绝对路径）；不传就在运行时输入并确认。
+   - 程序装到哪里：`/bin`、`~/.local/bin` 或自己填一个已存在的目录。
+   - 是否更新手册文档（`docs/`、`README.md`、`CHANGELOG.md`）。
+   - 命令补全是否安装或更新到全局还是当前账号。
+
+   动手前会检查目标目录与补全落点是否可写，不够就退出并提示用 sudo 重跑。每次运行都会在当前目录写一份 `SSHFleet-安装更新记录-<日期_时间>.txt`，末尾打印可照敲的回滚命令；要退回本次改动，执行 `bash setup-安装更新.sh --rollback <记录文件路径>`（已回滚过的步骤不会重复）。Windows 包不需要这一步。
 
 3. 修改 `config/SSHFleet.conf` 里的登录用户、SSH 端口、密码三项（都在基础配置），详见 [2 基础配置手册](docs/2-基础配置手册.md) 的「1 基础配置」。
 4. **在这个目录里**运行它。最小用法就是连一台机器、跑一条命令：

@@ -78,7 +78,8 @@ OUT = ROOT / "build"
 REL = ROOT / "release"
 CHANGELOG = ROOT / "CHANGELOG.md"
 MAIN_GO = MOD / "main.go"
-INSTALL_SH = ROOT / "tools" / "release" / "install.sh"
+SETUP_SH = ROOT / "tools" / "release" / "setup-安装更新.sh"
+SETUP_PKG_NAME = "setup-安装更新.sh"
 OPTIONS_GO = MOD / "internal" / "parse" / "options.go"
 
 APP_NAME = "SSHFleet"
@@ -341,7 +342,7 @@ def option_alias_map(rows: list[dict]) -> str:
 
 def stage_linux_install(pkg: Path) -> None:
     """按 options.go 生成这一份安装脚本，放进 Linux 包。"""
-    tpl = read_text(INSTALL_SH).replace("\r\n", "\n")
+    tpl = read_text(SETUP_SH).replace("\r\n", "\n")
     rows = read_options()
     fills = {
         "@OPTIONS@": option_words(rows),
@@ -352,11 +353,11 @@ def stage_linux_install(pkg: Path) -> None:
     }
     for key in fills:
         if key not in tpl:
-            die(f"安装脚本里没有 {key} 占位：{INSTALL_SH}")
+            die(f"安装脚本里没有 {key} 占位：{SETUP_SH}")
     body = tpl
     for key, val in fills.items():
         body = body.replace(key, val)
-    with open(pkg / "install.sh", "w", encoding="utf-8", newline="\n") as f:
+    with open(pkg / SETUP_PKG_NAME, "w", encoding="utf-8", newline="\n") as f:
         f.write(body)
 
 
