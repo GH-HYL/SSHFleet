@@ -102,6 +102,18 @@ func TestConfirmScreenCapsConcurrencyAtNodeCount(t *testing.T) {
 	}
 }
 
+// 使用者写的值以 ESC 开头也照常套表格那层橙色：是否上色由格子决定，不看内容。
+func TestConfirmScreenUserValueStartingEscStillOrange(t *testing.T) {
+	p := confirmTestPlan()
+	p.Task.Command.Text = "\x1b[31mecho hi"
+
+	got := ConfirmScreen(p, "ok.csv", false).Text()
+	want := "\x1b[38;5;214m\x1b[31mecho hi\x1b[0m"
+	if !strings.Contains(got, want) {
+		t.Fatalf("命令内容开头带转义时仍须套橙色：\n%q", got)
+	}
+}
+
 // 没有备注就没有那一行（自动生成之后一般都有，但空着的时候不能摆个空标签）。
 func TestConfirmScreenOmitsEmptyRemark(t *testing.T) {
 	p := confirmTestPlan()

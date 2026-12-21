@@ -197,8 +197,18 @@ func TestUnusedColumnNotices(t *testing.T) {
 					t.Fatalf("第 %d 列提示事实不对：%+v", w.col, n)
 				}
 			}
-			if _, ok := noticeByColumn(plan.Notices, 5); ok && len(c.want) > 0 && c.want[0].col != 5 && c.name == "改密第6、7列" {
-				t.Fatalf("改密第 5 列是新密码，不该报未用提示：%+v", plan.Notices)
+			var gotCols []int
+			for _, n := range plan.Notices {
+				if n.Kind == contract.NoticeUnusedColumn {
+					gotCols = append(gotCols, n.Column)
+				}
+			}
+			wantCols := make([]int, len(c.want))
+			for i, w := range c.want {
+				wantCols[i] = w.col
+			}
+			if !slices.Equal(gotCols, wantCols) {
+				t.Fatalf("未用列提示的集合或条数不对：got %v，want %v", gotCols, wantCols)
 			}
 		})
 	}

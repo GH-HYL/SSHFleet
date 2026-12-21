@@ -36,7 +36,7 @@ type account struct {
 	User     string
 	Password string
 
-	// SecretDir 是凭据目录：只给清单第 4、6、7 列写相对名时拼路径用，别处不读它。
+	// SecretDir 是凭据目录：只给清单第 4、6、7 列与改密第 5 列写相对名时拼路径用，别处不读它。
 	SecretDir string
 }
 

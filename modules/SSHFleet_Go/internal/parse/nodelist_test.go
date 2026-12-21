@@ -319,6 +319,37 @@ func TestRunFillsNodesAndNotices(t *testing.T) {
 	}
 }
 
+// 清单报错与未用列提示的行号是文件里的物理行号：跳过注释、空行与表头后仍与打开文件看到的一致。
+func TestManifestLineNumbersUseFileLines(t *testing.T) {
+	dir := writeTempConfig(t)
+	writeFile(t, dir, "nodes.csv", "# 节点表\nip,port,user,password\n10.0.0.1,0,root,pw\n\n10.0.0.2,22,root,pw,,,kpass\n")
+	cfg, err := load()
+	if err != nil {
+		t.Fatalf("临时配置读不通：%v", err)
+	}
+	s := scan([]string{"sshfleet", "-f", "nodes.csv", "-c", "uptime"})
+	_, _, fail := buildPlan(cfg, s)
+	if fail == nil {
+		t.Fatal("第二行端口 0 应当起不来")
+	}
+	if say := message.CannotStartBody(*fail).Text(); !strings.Contains(say, "行 3 (IP: 10.0.0.1)") {
+		t.Fatalf("报错行号该是文件第 3 行：%s", say)
+	}
+
+	writeFile(t, dir, "nodes.csv", "# 节点表\nip,port,user,password\n10.0.0.1,22,root,pw\n\n10.0.0.2,22,root,pw,,,kpass\n")
+	p, _, fail := buildPlan(cfg, s)
+	if fail != nil {
+		t.Fatalf("不该起不来：%s", message.CannotStartBody(*fail).Text())
+	}
+	notice, ok := noticeByColumn(p.Notices, 7)
+	if !ok {
+		t.Fatalf("没生成第 7 列未用提示：%+v", p.Notices)
+	}
+	if len(notice.Rows) != 1 || notice.Rows[0] != 5 {
+		t.Fatalf("提示行号该是文件第 5 行：%v", notice.Rows)
+	}
+}
+
 // —— 前导零（2026-11-10，审计 06-H1）——
 
 // 带前导零的那串不能被当内联记录收下：收下就送进凭据预检、拿去连机器了。

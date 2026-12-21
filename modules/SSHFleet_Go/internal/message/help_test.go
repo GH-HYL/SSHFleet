@@ -18,7 +18,9 @@ func TestRuneWidthLiterals(t *testing.T) {
 		{"a\uFE0F", 1}, // 变体选择符算 0 列
 		{"a\u0301", 1}, // 组合记号算 0 列
 		{"", 0},
-		{"a​​b", 2}, // 零宽空格（Cf）不算列
+		{"a​​b", 2},               // 零宽空格（Cf）不算列
+		{"\x1b[32m已填写\x1b[0m", 6}, // ANSI 上色序列不占列
+		{"\x1b[1mab\x1b[0m", 2},
 	}
 	for _, c := range cases {
 		if got := displayWidth(c.in); got != c.want {
@@ -30,6 +32,9 @@ func TestRuneWidthLiterals(t *testing.T) {
 func TestTrimToWidth(t *testing.T) {
 	if got := trimToWidth("中文abc", 5); got != "中文a" {
 		t.Errorf("trimToWidth 保守取前缀：got %q", got)
+	}
+	if got := trimToWidth("\x1b[32m中文abc\x1b[0m", 5); got != "\x1b[32m中文a" {
+		t.Errorf("trimToWidth 不把转义序列算进宽度、也不从中间截断转义序列：got %q", got)
 	}
 	if got := trimToWidth("abc", 10); got != "abc" {
 		t.Errorf("放得下就全留：got %q", got)

@@ -117,7 +117,6 @@ func (s scanned) withExtraOwner(argv []string) scanned {
 }
 
 // buildPlan 把扫出来的事实认成一张纸。认不了的照样记在纸上的 Problems 里。
-// buildPlan 把扫出来的事实认成一张纸。认不了的照样记在纸上的 Problems 里。
 //
 // 第三个返回值是「延后的起不来」：判据表不齐、材料读不到，这两类都要等到闸门判完前面
 // 几层才说得出口（ADR-0052 决定五）。它不进纸，与纸一起交给塔尖。
@@ -288,7 +287,7 @@ func buildPlan(cfg *settings, s scanned) (*contract.Plan, *contract.KeyRun, *con
 	tables, tableFail := loadTables(mode)
 	p.Tables = tables
 
-	// 第五、六层：脚本、上传源、下载目录、清单、节点、改密值、代填表。
+	// 第五、六层：脚本、上传源、下载目录、清单、节点、代填表。
 	//
 	// 只在「这次干什么」已经定死、且纸上一个问题都没有时才读。有问题的纸一律先交给闸门：
 	// 「-p 不能搭配 -c」不该被「清单读不到」顶掉。失败同样不当场报，另交一条延后项。
@@ -319,7 +318,7 @@ func buildPlan(cfg *settings, s scanned) (*contract.Plan, *contract.KeyRun, *con
 // materials 按第五、六层的次序读这一趟的材料，交回第一个失败。
 //
 // 次序照 ADR-0052 决定二那张表：脚本 → 上传源 → 下载目录 → 清单（这一层证「拿得到」），
-// 再是清单的语法与逐行、改密值、代填表（下一层证「内容对」）。层内这个先后不按使用者
+// 再是清单的语法与逐行、代填表（下一层证「内容对」）。层内这个先后不按使用者
 // 敲写的次序，也不按老版的实现顺序。
 //
 // 交回失败只交一条：再往后读也没有意义，而且塔尖一次只报一句。
@@ -350,14 +349,14 @@ func materials(p *contract.Plan, cfg *settings, given map[string]bool, vals map[
 		if m.headerDropped {
 			p.Notices = append(p.Notices, contract.Notice{Kind: contract.NoticeManifestHeader})
 		}
-		nodes, fail := buildNodes(m.rows, cfg, p.Mode, given["--key"], given["--su"])
+		nodes, fail := buildNodesAt(m.rows, m.lines, cfg, p.Mode, given["--key"], given["--su"])
 		if fail != nil {
 			return fail
 		}
 		p.Nodes = nodes
 		facts := manifestFactsOf(m.rows, p.Mode, given["--key"], given["--su"])
 		p.Resources.ManifestFacts = facts
-		p.Notices = append(p.Notices, unusedColumnNotices(m.rows, facts, p.Mode)...)
+		p.Notices = append(p.Notices, unusedColumnNoticesAt(m.rows, m.lines, facts, p.Mode)...)
 	}
 
 	// 上传源清点（第六层）：逐项可读、特殊文件、过滤后一个不剩——排在清单之后。

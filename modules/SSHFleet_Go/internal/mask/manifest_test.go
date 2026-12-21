@@ -129,6 +129,34 @@ func TestWriteManifestCopySkipsNonFiles(t *testing.T) {
 	}
 }
 
+// 改密模式：第 5 列是新密码，归档副本里同样按凭据遮，不留明文。
+func TestWriteManifestCopyMasksPasswdColumnFive(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "nodes.csv")
+	body := "10.0.0.1,22,root,rootpass,newpass,/k/id_rsa,keypass\n"
+	if err := os.WriteFile(src, []byte(body), 0o644); err != nil {
+		t.Fatalf("造清单失败：%v", err)
+	}
+	assets := filepath.Join(dir, "assets")
+	if err := os.MkdirAll(assets, 0o755); err != nil {
+		t.Fatalf("建 assets 失败：%v", err)
+	}
+	if err := WriteManifestCopy(src, assets, []int{3, 4, 5, 6}, false); err != nil {
+		t.Fatalf("写副本失败：%v", err)
+	}
+	data, err := os.ReadFile(filepath.Join(assets, "nodes.csv"))
+	if err != nil {
+		t.Fatalf("副本没落下：%v", err)
+	}
+	want := "10.0.0.1,22,root,ro****ss,ne****ss,/k****sa,ke****ss\n\n"
+	if string(data) != want {
+		t.Fatalf("改密模式副本第 5 列没遮对\n got=%q\nwant=%q", data, want)
+	}
+	if strings.Contains(string(data), "newpass") {
+		t.Fatalf("新密码明文留在副本里了：%q", data)
+	}
+}
+
 // TestWriteManifestCopyMasksSeventhColumn 七列的清单：副本里第 6、7 列都得遮掉。
 func TestWriteManifestCopyMasksSeventhColumn(t *testing.T) {
 	dir := t.TempDir()

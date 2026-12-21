@@ -74,12 +74,8 @@ func TestConfirmScreenColumnRows(t *testing.T) {
 		}
 		legend, ok1 := lineValue(t, raw, "清单列义")
 		status, ok2 := lineValue(t, raw, "填写状态")
-		if !ok1 || !ok2 || legend == "" || status == "" {
-			t.Fatalf("%s：两行的值为空：%q / %q", mode, legend, status)
-		}
-		// 两个标签都是四个汉字，字面前缀等长即显示宽度相同，不调被测的宽度函数。
-		if len("▶ 清单列义-→   ") != len("▶ 填写状态-→   ") {
-			t.Fatalf("%s：两个标签前缀长度不同", mode)
+		if !ok1 || !ok2 || legend != "IP     端口   用户名 登录密码" || status != "已填写 已填写 已填写 已填写" {
+			t.Fatalf("%s：两行的整行字面量不对：%q / %q", mode, legend, status)
 		}
 		for _, line := range strings.Split(got, "\n") {
 			if strings.HasPrefix(line, "▶ 清单列义") && !strings.HasPrefix(line, "▶ 清单列义-→   ") {

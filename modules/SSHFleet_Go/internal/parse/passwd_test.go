@@ -164,6 +164,27 @@ func TestPasswdManifestColumnPlainAndEncrypted(t *testing.T) {
 	}
 }
 
+// 改密第 5 列预检的报错行号是文件物理行号（注释与表头之后仍对得上文件）。
+func TestPasswdPrecheckUsesFileLineNumbers(t *testing.T) {
+	dir := writeTempConfig(t)
+	manifest := writeFile(t, dir, "nodes.csv", "# 改密清单\nip,port,user,password,newpassword\n10.0.0.1,22,root,pw,\n")
+	cfg, err := load()
+	if err != nil {
+		t.Fatalf("临时配置读不通：%v", err)
+	}
+	m, fail := readManifest(manifest)
+	if fail != nil {
+		t.Fatalf("读清单失败：%s", message.CannotStartBody(*fail).Text())
+	}
+	_, fail = buildNodesAt(m.rows, m.lines, cfg, contract.ModePasswd, false, false)
+	if fail == nil {
+		t.Fatal("第 5 列缺值应当起不来")
+	}
+	if say := message.CannotStartBody(*fail).Text(); !strings.Contains(say, "行 3 (IP: 10.0.0.1)") {
+		t.Fatalf("预检行号该是文件第 3 行：%s", say)
+	}
+}
+
 // 缺值、文件不存在、密文解不开、形态两条各自按行报出；两行同时坏时两行都在同一屏。
 func TestPasswdManifestColumnPrecheck(t *testing.T) {
 	cfg := &settings{account: account{Port: 22, User: "root", Password: "pw"}}

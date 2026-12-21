@@ -81,7 +81,7 @@ _sshfleet_clash() {
 
     case "$g" in
         --change-password)
-            case "$c" in --answer|--path|--key|--no-shell|--sudo|--no-sudo) return 0 ;; esac ;;
+            case "$c" in --answer|--path|--key|--no-shell|--sudo|--no-sudo|--su) return 0 ;; esac ;;
         --no-shell)
             case "$c" in --script|--upload|--download|--change-password) return 0 ;; esac ;;
         --script)
@@ -100,6 +100,8 @@ _sshfleet_clash() {
             case "$c" in --no-sudo|--change-password) return 0 ;; esac ;;
         --no-sudo)
             case "$c" in --sudo|--change-password) return 0 ;; esac ;;
+        --su)
+            [ "$c" = --change-password ] && return 0 ;;
     esac
     return 1
 }

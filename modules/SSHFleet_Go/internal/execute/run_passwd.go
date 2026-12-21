@@ -42,8 +42,8 @@ func (c *client) passwd(ctx context.Context, p *contract.Plan, res *contract.Nod
 	// 采集全文与「最后一次喂入之后」那一段都要脱敏：远端关回显的时机不由我们定，
 	// 密码回显可能落在任意一处。
 	secrets := c.secrets()
-	res.Output = mask.Scrub(trimOuterBlankLines(out.String()), secrets...)
-	note := mask.Scrub(hook.replyTail(), secrets...)
+	res.Output = c.scrubSecrets(trimOuterBlankLines(out.String()), secrets)
+	note := c.scrubSecrets(hook.replyTail(), secrets)
 
 	f := endFactsOf(outcome.err, outcome.timedOut, outcome.canceled)
 	res.TimedOut = f.timedOut
@@ -191,6 +191,11 @@ func passwdReason(note string) string {
 // 两处调用（整段输出、回显尾巴）读同一份清单——各列一次，将来多一样就得记着改两处。
 func (c *client) secrets() []string {
 	return []string{c.node.Password, c.node.NewPassword}
+}
+
+// scrubSecrets 按本台的脱敏清单擦采集文本；整段输出与回显尾巴两处共走这一个口。
+func (c *client) scrubSecrets(s string, secrets []string) string {
+	return mask.Scrub(s, secrets...)
 }
 
 // passwdHook 改密的写侧钩子：采集整备交给 outputTap，匹配交给 passwdMatcher。

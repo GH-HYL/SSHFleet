@@ -1,6 +1,7 @@
 package execute
 
 import (
+	"strings"
 	"testing"
 
 	"sshfleet/internal/contract"
@@ -50,10 +51,6 @@ func TestPasswdUsesEachNodesNewPassword(t *testing.T) {
 	if vB[0] != "oldB#2" || vB[1] != "newB#2" {
 		t.Fatalf("B 台喂入值不对：%v", vB)
 	}
-	if vA[1] == vB[1] {
-		t.Fatalf("两台串用了同一个新密码：%q", vA[1])
-	}
-
 	cA := &client{node: nodeA}
 	cB := &client{node: nodeB}
 	secretsA := cA.secrets()
@@ -63,5 +60,17 @@ func TestPasswdUsesEachNodesNewPassword(t *testing.T) {
 	}
 	if len(secretsB) != 2 || secretsB[0] != "oldB#2" || secretsB[1] != "newB#2" {
 		t.Fatalf("B 台脱敏清单不对：%v", secretsB)
+	}
+
+	// 采集输出里回显出的当前密码与新密码都要擦掉（与 run_passwd 同一个出口）。
+	echoed := "Current password: oldA#1\nNew password: newA#1\n"
+	got := cA.scrubSecrets(echoed, secretsA)
+	for _, secret := range []string{"oldA#1", "newA#1"} {
+		if strings.Contains(got, secret) {
+			t.Fatalf("采集输出里还留着 %q：%q", secret, got)
+		}
+	}
+	if !strings.Contains(got, "ol****#1") || !strings.Contains(got, "ne****#1") {
+		t.Fatalf("采集输出没按遮罩形态擦掉两枚密码：%q", got)
 	}
 }

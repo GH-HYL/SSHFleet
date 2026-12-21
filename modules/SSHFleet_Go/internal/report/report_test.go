@@ -25,7 +25,15 @@ func runPaths(t *testing.T) archive.Paths {
 	if err := os.MkdirAll(contract.HistoryDir, 0o755); err != nil {
 		t.Fatalf("建历史根失败：%v", err)
 	}
-	return archive.Paths{Report: filepath.Join(dir, "report.txt")}
+	assets := filepath.Join(dir, "assets")
+	if err := os.MkdirAll(assets, 0o755); err != nil {
+		t.Fatalf("建归档原料目录失败：%v", err)
+	}
+	return archive.Paths{
+		Root:   contract.HistoryDir,
+		Assets: assets,
+		Report: filepath.Join(dir, "report.txt"),
+	}
 }
 
 // ledgerForRun 造一张与 runMetaVector 那段密文配套的第三张纸：那份密文里装的是
@@ -83,8 +91,8 @@ func TestRunWritesReport(t *testing.T) {
 // 新密码不进运行上下文（逐台在清单第 5 列）。
 const runMetaPasswdVector = "Adul550sKE//8tYFkC7mFVV8qNjjawElNlQMIzgL0J4Rvqq4aSQ4rpspSzExn75nKGOYl32MEZs+NNTMmnepAeMJzE/qDNp7AlY7oLAi49mdrToMJkxXoltHLbdDZjF/eescT6onN6mHObgMluFVLuj9pSV5eauWQk0/r8UCoaU521mvn2C9tmjaebdUmOvRbePpGluKhQ=="
 
-// TestReportPasswdManifestMasked 改密模式：报告的新密码行只写固定来源说明；清单第 5 列
-// 在内联记录与归档副本里都按凭据遮。
+// TestReportPasswdManifestMasked 改密模式（内联清单）：报告的新密码行只写固定来源说明；
+// 内联清单第 5 列按凭据遮。归档副本的遮罩另由 TestReportPasswdArchiveCopyMasked 判。
 func TestReportPasswdManifestMasked(t *testing.T) {
 	sealed, err := base64.StdEncoding.DecodeString(runMetaPasswdVector)
 	if err != nil {
@@ -121,6 +129,46 @@ func TestReportPasswdManifestMasked(t *testing.T) {
 	}
 	if !strings.Contains(text, "  节点清单： 10.0.0.1,22,root,ro****pw,ne****ss,****,ke****pw\n") {
 		t.Fatalf("改密模式第 5 列没按凭据遮：%s", text)
+	}
+}
+
+// TestReportPasswdArchiveCopyMasked 改密模式（清单文件）：归档的清单副本里第 5 列新密码
+// 同样按凭据遮，不留明文。
+func TestReportPasswdArchiveCopyMasked(t *testing.T) {
+	sealed, err := base64.StdEncoding.DecodeString(runMetaPasswdVector)
+	if err != nil {
+		t.Fatalf("样本本身解不开：%v", err)
+	}
+	paths := runPaths(t)
+	src := filepath.Join(filepath.Dir(paths.Report), "nodes.csv")
+	if err := os.WriteFile(src, []byte("10.0.0.1,22,root,rootpw,newpass,supw,keypw\n"), 0o600); err != nil {
+		t.Fatalf("写清单失败：%v", err)
+	}
+	l := contract.Ledger{
+		Total: 1, Done: 1, Verify: "通过",
+		SuccessCounts: 1, SuccessCategory: "改密成功",
+		CategoryIPs: []contract.CategoryIPs{{Category: "改密成功", IPs: []string{"10.0.0.1"}}},
+		Resources: contract.Resources{
+			Manifest: src,
+			ManifestFacts: contract.ManifestFacts{
+				MaskColumns: []int{3, 4, 5, 6},
+			},
+		},
+		RunMeta: contract.RunMeta(sealed),
+	}
+	if _, cannot := Run(l, paths); cannot != nil {
+		t.Fatalf("写报告失败：%v", cannot)
+	}
+	copyData, err := os.ReadFile(filepath.Join(paths.Assets, filepath.Base(src)))
+	if err != nil {
+		t.Fatalf("归档副本没落下：%v", err)
+	}
+	want := "10.0.0.1,22,root,ro****pw,ne****ss,****,ke****pw\n\n"
+	if string(copyData) != want {
+		t.Fatalf("归档副本第 5 列没遮对\n got=%q\nwant=%q", copyData, want)
+	}
+	if strings.Contains(string(copyData), "newpass") || strings.Contains(string(copyData), "rootpw") {
+		t.Fatalf("归档副本里留了明文凭据：%q", copyData)
 	}
 }
 

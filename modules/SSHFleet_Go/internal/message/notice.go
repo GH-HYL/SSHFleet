@@ -37,9 +37,9 @@ func NoticeLine(n contract.Notice, encrypted bool) Line {
 
 // unusedColumnNotice 是「本次用不到的列写了值」那一句。
 //
-// 第 7 列（私钥口令）没加 -k 沿用原句；其余列写清列号、列名与原因。
+// 第 7 列没加 -k（UnusedNoKey）沿用原句；其余列按原因写清列号、列名与去路。
 func unusedColumnNotice(n contract.Notice, encrypted bool) Line {
-	if n.Role == contract.ColumnRoleKeyPassword {
+	if n.Cause == contract.UnusedNoKey {
 		return unusedkeynotice(n.Rows)
 	}
 	what := "第 " + strconv.Itoa(n.Column) + " 列写了 " + columnRoleLabel(n.Role, encrypted)

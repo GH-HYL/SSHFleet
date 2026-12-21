@@ -258,12 +258,28 @@ func TestConfirmScreenTimeoutRowPerMode(t *testing.T) {
 func TestConfirmScreenConcurrencyAdopted(t *testing.T) {
 	p := plainPlan(contract.ModeUpload)
 	p.Task.Upload = &contract.UploadTask{Source: "./dist"}
+	p.Task.Path = "/opt/app/"
 	p.Nodes = []contract.Node{{IP: "10.0.0.1"}, {IP: "10.0.0.2"}}
 	p.Run.Concurrency = 2
+	p.Resources.ManifestFacts = factsOf(
+		contract.ManifestColumn{Role: contract.ColumnRoleIP, Fill: contract.ColumnFillFull},
+		contract.ManifestColumn{Role: contract.ColumnRolePort, Fill: contract.ColumnFillFull},
+		contract.ManifestColumn{Role: contract.ColumnRoleUser, Fill: contract.ColumnFillFull},
+		contract.ManifestColumn{Role: contract.ColumnRoleLoginPassword, Fill: contract.ColumnFillFull},
+	)
 
 	adopted := ConfirmScreen(p, "ok.csv", true).Text()
 	if want := "\x1b[1m\x1b[38;5;214m2（已按建议修改）\x1b[0m"; !strings.Contains(adopted, want) {
 		t.Fatalf("采纳之后并发数那行该是 %q\n整屏（带转义）：%q", want, adopted)
+	}
+	// 重显的那一屏仍带清单列义与填写状态两行，字面量与重显前一致。
+	for _, want := range []string{
+		"▶ 清单列义-→   IP     端口   用户名 登录密码",
+		"▶ 填写状态-→   已填写 已填写 已填写 已填写",
+	} {
+		if !strings.Contains(stripANSI(adopted), want) {
+			t.Fatalf("重显后少了两行中的 %q：\n%s", want, stripANSI(adopted))
+		}
 	}
 
 	plain := ConfirmScreen(p, "ok.csv", false).Text()

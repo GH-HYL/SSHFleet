@@ -44,21 +44,30 @@ func ConfirmScreen(p *contract.Plan, manifest string, concurrencyAdopted bool) L
 	return Line{s: b.String()}
 }
 
+// confirmRow 是确认屏表格里的一行。styled 表示 value 已自带颜色（例如填写状态行），
+// 排版时原样输出；普通参数值一律由表格套橙色，不看内容长什么样。
+type confirmRow struct {
+	label  string
+	value  string
+	styled bool
+}
+
 // confirmRows 是那张表的行，次序照老版：模式与内容 → 清单与台数 → 执行参数。
 //
 // 空的一行（两列都空）在排版里落成一个换行，用来把表分块。
-func confirmRows(p *contract.Plan, manifest string, concurrencyAdopted bool) [][2]string {
-	var t [][2]string
+func confirmRows(p *contract.Plan, manifest string, concurrencyAdopted bool) []confirmRow {
+	var t []confirmRow
+	add := func(label, value string) { t = append(t, confirmRow{label: label, value: value}) }
 
 	// 执行身份行只在上传／下载／改密出现，外加命令与脚本加了 `--su` 的那一趟：
 	// 那三种模式的身份恒与登录用户或 root 有关，摆一行没有信息量（老版 2026-10-28 定）；
 	// `--su` 不一样——切到哪个账号是这次要确认的事，不写出来按下回车才知道跑错了。
 	switch p.Mode {
 	case contract.ModeUpload, contract.ModeDownload, contract.ModePasswd:
-		t = append(t, [2]string{"执行身份", IdentityLabel(p)})
+		add("执行身份", IdentityLabel(p))
 	case contract.ModeCommand, contract.ModeScript:
 		if p.Run.Su {
-			t = append(t, [2]string{"执行身份", IdentityLabel(p)})
+			add("执行身份", IdentityLabel(p))
 		}
 	}
 
@@ -73,7 +82,7 @@ func confirmRows(p *contract.Plan, manifest string, concurrencyAdopted bool) [][
 			if off := DeliveryOf(p).InterpreterOff; off != "" {
 				value = off
 			}
-			t = append(t, [2]string{"解释器", value})
+			add("解释器", value)
 		}
 	}
 
@@ -81,43 +90,48 @@ func confirmRows(p *contract.Plan, manifest string, concurrencyAdopted bool) [][
 	case contract.ModeCommand:
 		// 标签用「命令内容」不用「执行命令」：-c 收的是一段命令文本，后者两种读法都通，
 		// 把文件名误敲给 -c 时扫一眼就过去了（老版 2026-10 定的措辞）。
-		t = append(t, [2]string{modeRowLabel, modeTitle(p.Mode)}, [2]string{"命令内容", p.Task.Command.Text}, [2]string{"", ""})
+		add(modeRowLabel, modeTitle(p.Mode))
+		add("命令内容", p.Task.Command.Text)
+		add("", "")
 	case contract.ModeScript:
-		t = append(t, [2]string{modeRowLabel, modeTitle(p.Mode)}, [2]string{"脚本路径", p.Task.Script.Path}, [2]string{"", ""})
+		add(modeRowLabel, modeTitle(p.Mode))
+		add("脚本路径", p.Task.Script.Path)
+		add("", "")
 	case contract.ModeUpload:
-		t = append(t, [2]string{modeRowLabel, modeTitle(p.Mode)},
-			[2]string{"本地路径", p.Task.Upload.Source},
-			[2]string{"远程路径", p.Task.Path},
-			[2]string{"", ""})
+		add(modeRowLabel, modeTitle(p.Mode))
+		add("本地路径", p.Task.Upload.Source)
+		add("远程路径", p.Task.Path)
+		add("", "")
 	case contract.ModeDownload:
-		t = append(t, [2]string{modeRowLabel, modeTitle(p.Mode)},
-			[2]string{"远程路径", p.Task.Download.RemotePath},
-			[2]string{"本地路径", p.Task.Path},
-			[2]string{"", ""})
+		add(modeRowLabel, modeTitle(p.Mode))
+		add("远程路径", p.Task.Download.RemotePath)
+		add("本地路径", p.Task.Path)
+		add("", "")
 	case contract.ModePasswd:
 		// 新密码逐台在清单第 5 列，不再有单值行；由下方 `清单列义` 行的「新密码」列体现。
-		t = append(t, [2]string{modeRowLabel, modeTitle(p.Mode)})
+		add(modeRowLabel, modeTitle(p.Mode))
 	}
 
-	t = append(t, answerRows(p)...)
+	for _, r := range answerRows(p) {
+		add(r[0], r[1])
+	}
 	legend, status := manifestColumnRows(p)
-	t = append(t,
-		[2]string{"节点清单", manifest},
-		[2]string{"清单列义", legend},
-		[2]string{"填写状态", status},
-		[2]string{"节点数量", strconv.Itoa(len(p.Nodes))},
-		[2]string{"并发数", concurrencyText(p, concurrencyAdopted)},
-		[2]string{"", ""},
-	)
+	add("节点清单", manifest)
+	add("清单列义", legend)
+	t = append(t, confirmRow{label: "填写状态", value: status, styled: status != ""})
+	add("节点数量", strconv.Itoa(len(p.Nodes)))
+	concurrency, styled := concurrencyText(p, concurrencyAdopted)
+	t = append(t, confirmRow{label: "并发数", value: concurrency, styled: styled})
+	add("", "")
 	if p.Run.TimeoutConnect != 0 {
-		t = append(t, [2]string{"连接超时", strconv.Itoa(p.Run.TimeoutConnect) + "s"})
+		add("连接超时", strconv.Itoa(p.Run.TimeoutConnect)+"s")
 	}
 	// 值按模式取：上传下载印的是传输超时那一格，命令/脚本/改密印执行超时那一格。
 	if secs := TimeoutSeconds(p.Mode, p.Run.TimeoutExecute, p.Run.TimeoutTransfer); secs != 0 {
-		t = append(t, [2]string{timeoutLabel(p.Mode), strconv.Itoa(secs) + "s"})
+		add(timeoutLabel(p.Mode), strconv.Itoa(secs)+"s")
 	}
 	if p.Run.Remark != "" {
-		t = append(t, [2]string{"备注", strings.TrimSpace(p.Run.Remark)})
+		add("备注", strings.TrimSpace(p.Run.Remark))
 	}
 	return t
 }
@@ -242,13 +256,13 @@ func DeliveryOf(p *contract.Plan) Delivery {
 // concurrencyText 是并发数那一格：没指定 -n 时补一句「全部并行」，让人知道这个数从哪来。
 //
 // 老版在出屏之前就把 args.Number 填成节点数，所以屏上写的是个数、外加一句解释。
-func concurrencyText(p *contract.Plan, adopted bool) string {
+func concurrencyText(p *contract.Plan, adopted bool) (string, bool) {
 	v := concurrencyValue(p.Run.Concurrency, len(p.Nodes))
 	// 采纳了并发建议：这一行加粗并注明，别让人以为原值本来就是这个数（ADR-0040 决定三）。
 	if adopted {
-		return ansiBold + ansiBrightOrange + strconv.Itoa(v) + "（已按建议修改）" + ansiReset
+		return ansiBold + ansiBrightOrange + strconv.Itoa(v) + "（已按建议修改）" + ansiReset, true
 	}
-	return strconv.Itoa(v) + suffixForUnset(p.Run.Concurrency)
+	return strconv.Itoa(v) + suffixForUnset(p.Run.Concurrency), false
 }
 
 // concurrencyValue 是**实际生效**的并发数：没指定 -n（0）就是全部并行＝节点数；
@@ -274,26 +288,26 @@ func suffixForUnset(n int) string {
 // infoTable 把两列表排成对齐的文本：标签按显示宽度补齐，值一律亮橙。
 //
 // 对齐用显示宽度而不是字符数——「并发数」三个汉字占六列，按 rune 数补会错位。
-func infoTable(rows [][2]string) string {
+func infoTable(rows []confirmRow) string {
 	maxLabel := 0
 	for _, r := range rows {
-		if w := DisplayWidth(r[0]); w > maxLabel {
+		if w := DisplayWidth(r.label); w > maxLabel {
 			maxLabel = w
 		}
 	}
 
 	var b strings.Builder
 	for _, r := range rows {
-		if r[0] == "" && r[1] == "" {
+		if r.label == "" && r.value == "" {
 			b.WriteString("\n")
 			continue
 		}
-		label := r[0] + strings.Repeat(" ", maxLabel-DisplayWidth(r[0]))
-		// 值默认套橙色；自带样式的（以 ANSI 转义开头，如「已按建议修改」与填写状态行）原样输出，
-		// 免得外面再套一层——两层叠起来转义序列就与老版对不上。
-		value := ansiBrightOrange + r[1] + ansiReset
-		if strings.HasPrefix(r[1], "\x1b[") {
-			value = r[1]
+		label := r.label + strings.Repeat(" ", maxLabel-DisplayWidth(r.label))
+		// 值默认套橙色；只有明确标记已自带样式的格子（并发建议与填写状态行）原样输出，
+		// 不由值的内容猜——使用者写的命令或路径以转义字符开头时也必须照常套橙色。
+		value := ansiBrightOrange + r.value + ansiReset
+		if r.styled {
+			value = r.value
 		}
 		b.WriteString(ansiBrightCyan + "▶ " + label + "-→" + ansiReset + "   " + value + "\n")
 	}

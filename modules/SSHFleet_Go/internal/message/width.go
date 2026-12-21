@@ -3,6 +3,7 @@ package message
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // 终端显示宽度与折行：全工具单一实现（ADR-0032 第四条——量、截、折并进拼句包，字只在一处成形）。
@@ -166,24 +167,64 @@ func runeWidth(r rune) int {
 	return 1
 }
 
-// displayWidth 字符串的终端显示宽度。
+// ansiSeqLen 返回 s 开头一段 ANSI 转义序列的字节数；不是转义序列时返回 0。
+// 覆盖 CSI（ESC [ … 终止字节 0x40–0x7E）与 OSC（ESC ] … BEL 或 ESC \）。
+func ansiSeqLen(s string) int {
+	if len(s) < 2 || s[0] != '\x1b' {
+		return 0
+	}
+	switch s[1] {
+	case '[':
+		for i := 2; i < len(s); i++ {
+			if s[i] >= 0x40 && s[i] <= 0x7E {
+				return i + 1
+			}
+		}
+		return len(s)
+	case ']':
+		for i := 2; i < len(s); i++ {
+			if s[i] == '\a' {
+				return i + 1
+			}
+			if s[i] == '\x1b' && i+1 < len(s) && s[i+1] == '\\' {
+				return i + 2
+			}
+		}
+		return len(s)
+	}
+	return 0
+}
+
+// displayWidth 字符串的终端显示宽度；ANSI 转义序列不占列。
 func displayWidth(s string) int {
 	n := 0
-	for _, r := range s {
+	for i := 0; i < len(s); {
+		if seq := ansiSeqLen(s[i:]); seq > 0 {
+			i += seq
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
 		n += runeWidth(r)
+		i += size
 	}
 	return n
 }
 
-// trimToWidth 按显示宽度截断到 limit 列，返回能放下的最长前缀。
+// trimToWidth 按显示宽度截断到 limit 列，返回能放下的最长前缀（ANSI 转义序列不占列、不截断）。
 func trimToWidth(s string, limit int) string {
 	w := 0
-	for i, r := range s {
+	for i := 0; i < len(s); {
+		if seq := ansiSeqLen(s[i:]); seq > 0 {
+			i += seq
+			continue
+		}
+		r, size := utf8.DecodeRuneInString(s[i:])
 		rw := runeWidth(r)
 		if w+rw > limit {
 			return s[:i]
 		}
 		w += rw
+		i += size
 	}
 	return s
 }

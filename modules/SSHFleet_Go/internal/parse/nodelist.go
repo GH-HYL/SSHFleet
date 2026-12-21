@@ -19,6 +19,7 @@ import (
 // manifest 是读出来的清单：一行一台的原始字段，外加要打给使用者的那几句提示。
 type manifest struct {
 	rows          [][]string
+	lines         []int // 每条数据行在文件中的起始物理行号（与 rows 等长）
 	inline        bool
 	headerDropped bool // 首行被当表头移除过（「第一行不是 IP，已当表头移除」那句提示）
 }
@@ -30,7 +31,7 @@ func readManifest(raw string) (manifest, *contract.CannotStart) {
 		return manifest{}, fail
 	}
 
-	rows, _, err := criterion.ReadCSVRows(text)
+	rows, lines, err := criterion.ReadCSVRows(text)
 	if err != nil {
 		return manifest{}, cannotStartReason("nodelist", manifestSyntaxError(raw, inline, err))
 	}
@@ -38,13 +39,14 @@ func readManifest(raw string) (manifest, *contract.CannotStart) {
 		return manifest{}, cannotStartReason("nodelist", contract.CannotStartReason{Kind: contract.CannotStartNoNodeParsed})
 	}
 
-	m := manifest{rows: rows, inline: inline}
+	m := manifest{rows: rows, lines: lines, inline: inline}
 
 	// 表头识别：首行首列不是 IPv4、且这一行里有逗号，就当表头移除（老版 D13 的落法）。
 	// 报了那一行提示，使用者才知道「为什么少了一台」。
 	if len(rows) > 0 && !criterion.IsIPv4(rows[0][0]) {
 		if len(rows[0]) > 1 {
 			m.rows = rows[1:]
+			m.lines = lines[1:]
 			m.headerDropped = true
 			if len(m.rows) == 0 {
 				return manifest{}, cannotStartReason("nodelist", contract.CannotStartReason{Kind: contract.CannotStartNoNodeParsed})

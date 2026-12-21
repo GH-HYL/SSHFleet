@@ -69,10 +69,10 @@ func TestConfirmIdentityRowOnlyWithSu(t *testing.T) {
 }
 
 // rowValue 在确认屏那张表里取一行的值。
-func rowValue(rows [][2]string, label string) (string, bool) {
+func rowValue(rows []confirmRow, label string) (string, bool) {
 	for _, r := range rows {
-		if r[0] == label {
-			return r[1], true
+		if r.label == label {
+			return r.value, true
 		}
 	}
 	return "", false
