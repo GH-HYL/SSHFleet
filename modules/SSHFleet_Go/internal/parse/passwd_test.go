@@ -97,6 +97,22 @@ func TestChangePasswordBareSwitch(t *testing.T) {
 	if !found {
 		t.Fatalf("旧写法没被记成多余参数：%+v", p.Problems)
 	}
+
+	// 等号写法同样不合法，不能静默丢掉后面的值。
+	s = scan([]string{"sshfleet", "-f", manifest, "--change-password=NewPass#1"})
+	p, _, fail = buildPlan(cfg, s)
+	if fail != nil {
+		t.Fatalf("等号旧写法应交给闸门拒，不该在这里起不来：%s", message.CannotStartBody(*fail).Text())
+	}
+	found = false
+	for _, pr := range p.Problems {
+		if pr.Kind == contract.ProblemExtraArgs {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("等号旧写法没被拒：%+v", p.Problems)
+	}
 }
 
 // 第 5 列明文与密文路径（绝对/相对凭据目录）都解成各台新密码。

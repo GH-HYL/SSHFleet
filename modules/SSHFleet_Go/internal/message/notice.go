@@ -25,12 +25,12 @@ import (
 // 新加一条提示时先答这一问再动手；样例现收表头与私钥两条。
 
 // NoticeLine 把纸上那条提示变成一句话。塔尖照 Kind 要，它自己不认识任何一种提示。
-func NoticeLine(n contract.Notice) Line {
+func NoticeLine(n contract.Notice, encrypted bool) Line {
 	switch n.Kind {
 	case contract.NoticeManifestHeader:
 		return manifestheaderdropped()
 	case contract.NoticeUnusedColumn:
-		return unusedColumnNotice(n)
+		return unusedColumnNotice(n, encrypted)
 	}
 	return Line{}
 }
@@ -38,11 +38,11 @@ func NoticeLine(n contract.Notice) Line {
 // unusedColumnNotice 是「本次用不到的列写了值」那一句。
 //
 // 第 7 列（私钥口令）没加 -k 沿用原句；其余列写清列号、列名与原因。
-func unusedColumnNotice(n contract.Notice) Line {
+func unusedColumnNotice(n contract.Notice, encrypted bool) Line {
 	if n.Role == contract.ColumnRoleKeyPassword {
 		return unusedkeynotice(n.Rows)
 	}
-	what := "第 " + strconv.Itoa(n.Column) + " 列写了 " + columnRoleLabel(n.Role, false)
+	what := "第 " + strconv.Itoa(n.Column) + " 列写了 " + columnRoleLabel(n.Role, encrypted)
 	one, many := "这个模式用不到，这一台忽略", "这个模式用不到，这几台忽略"
 	if n.Cause == contract.UnusedNoSu {
 		one, many = "本次没加 --su，这一台用不到", "本次没加 --su，这几台用不到"

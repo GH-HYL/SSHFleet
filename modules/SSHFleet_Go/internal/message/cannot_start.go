@@ -335,11 +335,11 @@ func rowItemText(r contract.CannotStartReason) string {
 	case contract.CannotStartRowSuPasswordNewline:
 		return "su 目标口令里有换行：口令按行送下去，换行之后那一截会被当成命令正文"
 	case contract.CannotStartRowNewPasswordMissing:
-		return "新密码为空：清单第 5 列没写（这一列每行必填，没有配置默认）"
+		return "新密码为空：清单第 5 列没写（每行必填，没有配置默认）——在第 5 列补上这一台的新密码后重跑"
 	case contract.CannotStartRowNewPasswordNewline:
-		return "清单第 5 列的新密码里有换行符或回车：逐行喂进远端终端，换行等于回车，提交上去是半截密码"
+		return "清单第 5 列的新密码里有换行符或回车：逐行喂进远端终端，换行等于回车，提交上去是半截密码——把新密码写成一行后重跑"
 	case contract.CannotStartRowNewPasswordOuterSpace:
-		return "清单第 5 列的新密码开头或结尾有空白：远端看不见这些字符，设上去以后自己也敲不出来"
+		return "清单第 5 列的新密码开头或结尾有空白：远端看不见这些字符，设上去以后自己也敲不出来——去掉首尾空白后重跑"
 
 	// 凭据预检那几条：`<哪一格>文件<怎么不对> → <回显>`，系统原话括在末尾。
 	case contract.CannotStartRowCredMissing:

@@ -24,7 +24,7 @@ import (
 // `--yes` 与带延后项两种情形下都照说（决定九：只关「问」，不关「说」）。
 func showNotices(p *contract.Plan) {
 	for _, n := range p.Notices {
-		ask.Show(message.NoticeLine(n))
+		ask.Show(message.NoticeLine(n, p.Run.Encrypted))
 	}
 }
 

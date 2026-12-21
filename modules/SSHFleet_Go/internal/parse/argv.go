@@ -67,6 +67,10 @@ func scan(argv []string) scanned {
 			return s
 		}
 		if !o.takesValue {
+			// 无值开关不接受 `=值`：把等号后面那段按多余参数交上去，由闸门拒掉。
+			if hasInline {
+				s.extras = append(s.extras, inline)
+			}
 			s.given[o.long] = true
 			continue
 		}

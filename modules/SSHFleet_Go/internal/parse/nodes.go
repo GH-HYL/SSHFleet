@@ -304,30 +304,24 @@ func precheckCredentials(rows [][]string, cfg *settings, mode contract.Mode, use
 		creds[idx].configKeyPass = configKeyPass
 		creds[idx].configSuPass = configSuPass
 
+		var items []contract.CannotStartReason
 		if passwd {
 			rawNew := row[4]
-			if strings.TrimSpace(rawNew) == "" {
-				bad = append(bad, contract.CannotStartRow{
-					Line:  lineNo,
-					IP:    row[0],
-					Items: []contract.CannotStartReason{{Kind: contract.CannotStartRowNewPasswordMissing}},
-				})
-				continue
+			switch {
+			case strings.TrimSpace(rawNew) == "":
+				items = append(items, contract.CannotStartReason{Kind: contract.CannotStartRowNewPasswordMissing})
+			default:
+				plain, err := resolveSecret(rawNew, cfg)
+				if err != nil {
+					items = append(items, credItem("第 5 列新密码", rawNew, err))
+					break
+				}
+				if kind := passwdShapeProblem(plain); kind != "" {
+					items = append(items, contract.CannotStartReason{Kind: kind})
+					break
+				}
+				creds[idx].newPassword = plain
 			}
-			plain, err := resolveSecret(rawNew, cfg)
-			if err != nil {
-				bad = append(bad, credRow(lineNo, row[0], "第 5 列新密码", rawNew, err))
-				continue
-			}
-			if kind := passwdShapeProblem(plain); kind != "" {
-				bad = append(bad, contract.CannotStartRow{
-					Line:  lineNo,
-					IP:    row[0],
-					Items: []contract.CannotStartReason{{Kind: kind}},
-				})
-				continue
-			}
-			creds[idx].newPassword = plain
 		}
 
 		if !useKey {
@@ -335,31 +329,34 @@ func precheckCredentials(rows [][]string, cfg *settings, mode contract.Mode, use
 			if rawPass := row[3]; strings.TrimSpace(rawPass) != "" {
 				plain, err := resolveSecret(rawPass, cfg)
 				if err != nil {
-					bad = append(bad, credRow(lineNo, row[0], "密码", rawPass, err))
-					continue
+					items = append(items, credItem("密码", rawPass, err))
+				} else {
+					creds[idx].password = plain
 				}
-				creds[idx].password = plain
 			}
 		}
 		if useKey {
 			if rawPass := row[6]; strings.TrimSpace(rawPass) != "" {
 				plain, err := resolveSecret(rawPass, cfg)
 				if err != nil {
-					bad = append(bad, credRow(lineNo, row[0], "私钥口令", rawPass, err))
-					continue
+					items = append(items, credItem("私钥口令", rawPass, err))
+				} else {
+					creds[idx].keyPass = plain
 				}
-				creds[idx].keyPass = plain
 			}
 		}
 		if su {
 			if rawPass := row[5]; strings.TrimSpace(rawPass) != "" {
 				plain, err := resolveSecret(rawPass, cfg)
 				if err != nil {
-					bad = append(bad, credRow(lineNo, row[0], "su 口令", rawPass, err))
-					continue
+					items = append(items, credItem("su 口令", rawPass, err))
+				} else {
+					creds[idx].suPass = plain
 				}
-				creds[idx].suPass = plain
 			}
+		}
+		if len(items) > 0 {
+			bad = append(bad, contract.CannotStartRow{Line: lineNo, IP: row[0], Items: items})
 		}
 	}
 
@@ -426,12 +423,12 @@ func needsConfigSuPass(rows [][]string, su bool) bool {
 	return false
 }
 
-// credRow 凭据预检的一行：`行 N (IP: x): 密码文件<哪一处不对> → <回显> (<系统原文>)`。
+// credItem 凭据预检里的一条：`<哪一格>文件<哪一处不对> → <回显> (<系统原文>)`。
 //
 // 三种不对分开说——它们的下一步不是一件事：文件不在、解不开、读不了。回显像路径就原样给
 // （排查要看的就是它），不像路径的遮起来：加密刚打开时清单常还是明文密码，而这段字要进
 // 终端与工具日志。
-func credRow(lineNo int, ip, field, raw string, err error) contract.CannotStartRow {
+func credItem(field, raw string, err error) contract.CannotStartReason {
 	shown := raw
 	if !strings.ContainsAny(raw, `/\`) {
 		shown = mask.Secret(raw)
@@ -446,7 +443,7 @@ func credRow(lineNo int, ip, field, raw string, err error) contract.CannotStartR
 	if errors.As(err, &pe) {
 		item.Origin = pe.Err.Error()
 	}
-	return contract.CannotStartRow{Line: lineNo, IP: ip, Items: []contract.CannotStartReason{item}}
+	return item
 }
 
 // configRow 是配置级的那两条：不挂在清单某一行上，所以在屏上没有行号前缀。

@@ -77,10 +77,17 @@ func TestConfirmScreenColumnRows(t *testing.T) {
 		if !ok1 || !ok2 || legend == "" || status == "" {
 			t.Fatalf("%s：两行的值为空：%q / %q", mode, legend, status)
 		}
-		wLegend := DisplayWidth("▶ 清单列义-→   ")
-		wStatus := DisplayWidth("▶ 填写状态-→   ")
-		if wLegend != wStatus {
-			t.Fatalf("%s：两个标签显示宽度不同：%d vs %d", mode, wLegend, wStatus)
+		// 两个标签都是四个汉字，字面前缀等长即显示宽度相同，不调被测的宽度函数。
+		if len("▶ 清单列义-→   ") != len("▶ 填写状态-→   ") {
+			t.Fatalf("%s：两个标签前缀长度不同", mode)
+		}
+		for _, line := range strings.Split(got, "\n") {
+			if strings.HasPrefix(line, "▶ 清单列义") && !strings.HasPrefix(line, "▶ 清单列义-→   ") {
+				t.Fatalf("%s：清单列义值起点不对：%q", mode, line)
+			}
+			if strings.HasPrefix(line, "▶ 填写状态") && !strings.HasPrefix(line, "▶ 填写状态-→   ") {
+				t.Fatalf("%s：填写状态值起点不对：%q", mode, line)
+			}
 		}
 	}
 }
@@ -191,18 +198,18 @@ func TestConfirmScreenColumnFillStates(t *testing.T) {
 	)
 	raw := ConfirmScreen(columnPlan(contract.ModeCommand, false, facts), "ok.csv", false).Text()
 	for _, want := range []string{
-		ansiGreen + "已填写" + ansiReset,
-		ansiYellow + "部分填写" + ansiReset,
-		ansiCyan + "默认值" + ansiReset,
-		ansiDim + "未使用" + ansiReset,
-		ansiBold + ansiRed + "已填不用" + ansiReset,
+		"\x1b[32m已填写\x1b[0m",
+		"\x1b[33m部分填写\x1b[0m",
+		"\x1b[36m默认值\x1b[0m",
+		"\x1b[90m未使用\x1b[0m",
+		"\x1b[1m\x1b[31m已填不用\x1b[0m",
 	} {
 		if !strings.Contains(raw, want) {
 			t.Fatalf("状态行缺了带色的 %q：\n%q", stripANSI(want), raw)
 		}
 	}
 	// 补位空格不染色：状态文字自己后面紧接 reset，空格在 reset 之后；不许把空格包进颜色里。
-	if strings.Contains(raw, ansiYellow+"部分填写 ") || strings.Contains(raw, ansiDim+"未使用 ") {
+	if strings.Contains(raw, "\x1b[33m部分填写 ") || strings.Contains(raw, "\x1b[90m未使用 ") {
 		t.Fatalf("补位空格被染了色：\n%q", raw)
 	}
 }
