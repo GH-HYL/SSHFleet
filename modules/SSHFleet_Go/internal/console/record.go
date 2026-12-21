@@ -11,6 +11,8 @@ import (
 	"io"
 	"strings"
 	"sync"
+
+	"sshfleet/internal/message"
 )
 
 var (
@@ -32,18 +34,18 @@ func StopRecord() {
 }
 
 // RecordNote 只往记录里写一段字、不上屏，用于关键节点的时间行与说明行。
-// 没有记录目标时是空动作。
-func RecordNote(text string) {
-	recMu.Lock()
-	defer recMu.Unlock()
-	if recW == nil {
-		return
-	}
-	_, _ = io.WriteString(recW, cleanForRecord(text))
+// 与 Print 一样只收 message 造得出来的那一型；没有记录目标时是空动作。
+func RecordNote(l message.Line) {
+	writeRecord(l.Text())
 }
 
 // record 把 Print 出去的一段字剥掉控制符后写进记录。
 func record(s string) {
+	writeRecord(s)
+}
+
+// writeRecord 是记录文件唯一的写入口：加锁、判空、剥控制符后写进去。
+func writeRecord(s string) {
 	recMu.Lock()
 	defer recMu.Unlock()
 	if recW == nil {

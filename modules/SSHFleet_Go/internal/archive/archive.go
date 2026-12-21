@@ -106,6 +106,12 @@ func ScreenLog(root string) (dir, file string) {
 	return root, nameScreenLog
 }
 
+// ScreenLogPath 报终端屏幕记录的完整路径（绝对路径），给「建不起来」那一屏的 Place 用。
+func ScreenLogPath(root string) string {
+	dir, file := ScreenLog(root)
+	return absolute(filepath.Join(dir, file))
+}
+
 // ToolLogPath 报同一份日志的完整路径（绝对路径）。
 //
 // 起不来那一屏末尾的「日志：…」向它要——那一行是给人照着去找文件的，相对路径在别的

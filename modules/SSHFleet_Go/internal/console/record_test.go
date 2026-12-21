@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"testing"
+	"time"
 
 	"sshfleet/internal/message"
 )
@@ -67,15 +68,17 @@ func TestRecordNoteWritesOnlyToRecord(t *testing.T) {
 	RecordTo(&rec)
 	defer StopRecord()
 
+	at := time.Date(2026, 12, 21, 10, 30, 0, 0, time.Local)
 	screen := captureStdout(t, func() {
-		RecordNote("──── 2026-12-21 10:30:00 开始 ────\n")
-		RecordNote("\x1b[31m提示\x1b[0m\r\n")
+		RecordNote(message.ScreenRecordStart(at))
+		RecordNote(message.ScreenRecordOutputNote("history/x/terminal-output.txt", "terminal-output.xlsx"))
 	})
 
 	if screen != "" {
 		t.Fatalf("RecordNote 不该上屏：%q", screen)
 	}
-	want := "──── 2026-12-21 10:30:00 开始 ────\n提示\n"
+	want := "──── 2026-12-21 10:30:00 开始 ────\n" +
+		"（执行站的逐台结果、命令输出与进度面板不记在本文件：见 history/x/terminal-output.txt 与 terminal-output.xlsx）\n"
 	if rec.String() != want {
 		t.Fatalf("记录内容不对：want %q, got %q", want, rec.String())
 	}

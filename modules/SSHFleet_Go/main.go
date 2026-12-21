@@ -33,12 +33,6 @@ import (
 // 不自行编号。
 const appVersion = "2.0.0"
 
-// timeMarker 是屏幕记录里关键节点的时间行：屏幕原文不带逐行时间戳，只在开始、
-// 确认执行、汇总完成各留一行。
-func timeMarker(event string) string {
-	return "──── " + time.Now().Format("2006-01-02 15:04:05") + " " + event + " ────\n"
-}
-
 func main() {
 	// 起跑准备 1：摆正控制台。Windows 出厂是 936 码页，我们写出去的是 UTF-8；
 	// 退出前由 finish 还回去。
@@ -76,10 +70,11 @@ func main() {
 	// 建工具日志：只在解析读到了配置（这一趟站在运行根里）时建；配置都没读到的那条路
 	// 不该因为跑过一次就在工作目录里长出 history。两格落点由归档包发，本包只递给日志包；
 	// 不建时句柄留 nil，下面所有调用都无害。
+	configRead := !(fail != nil && !fail.ConfigRead)
 	toolDir, toolFile := archive.ToolLog(contract.HistoryDir)
 	toolPath := archive.ToolLogPath(contract.HistoryDir)
 	var err error
-	if fail != nil && !fail.ConfigRead {
+	if !configRead {
 		toolPath = ""
 	} else {
 		lg, err = log.Init(toolDir, toolFile)
@@ -102,20 +97,20 @@ func main() {
 
 	// 终端屏幕记录：与工具日志同一道门（读到配置才建），放在历史根、启动即打开——
 	// 危险匹配、确认屏这些归档目录建好之前的屏也记得到。打不开按「起不来」处理。
-	if toolPath != "" {
+	if configRead {
 		screenDir, screenFile := archive.ScreenLog(contract.HistoryDir)
 		screenLog, err = log.InitScreen(screenDir, screenFile)
 		if err != nil {
 			fatal(contract.WhereOutput, message.CannotStartBody(contract.CannotStart{
 				Reason: contract.CannotStartReason{
 					Kind:   contract.CannotStartOutputScreen,
-					Place:  filepath.Join(screenDir, screenFile),
+					Place:  archive.ScreenLogPath(contract.HistoryDir),
 					Origin: err.Error(),
 				},
 			}), toolPath)
 		}
 		console.RecordTo(screenLog)
-		console.RecordNote(timeMarker("开始"))
+		console.RecordNote(message.ScreenRecordStart(time.Now()))
 	}
 
 	// 分叉：按解析站交回的结局决定走哪条路。
@@ -170,7 +165,7 @@ func main() {
 
 		// 确认屏已过：中断从这里交给执行段，此后按 Ctrl+C 只取消、不直接收场（ADR-0042）。
 		intr.Handoff()
-		console.RecordNote(timeMarker("确认执行"))
+		console.RecordNote(message.ScreenRecordConfirmed(time.Now()))
 
 		// 建本次归档目录：本次执行的产物全在它下面，落点字符串由归档包发。
 		paths, aerr := archive.Create(contract.HistoryDir, string(plan.Mode), plan.Run.Remark, time.Now())
@@ -189,8 +184,7 @@ func main() {
 		lg.Info(message.TraceExecLogRotated(paths.ExecLog).Plain())
 
 		// 执行站的逐台结果、命令输出与进度面板不进屏幕记录，这里说明它们去哪了。
-		console.RecordNote("（执行站的逐台结果、命令输出与进度面板不记在本文件：见 " +
-			paths.Terminal + " 与 " + paths.OutputXlsx + "）\n")
+		console.RecordNote(message.ScreenRecordOutputNote(paths.Terminal, archive.NameOutputXlsx))
 
 		// 闸门交上来的留痕也写进归档执行日志（--yes 跳过确认、危险命令放行、脚本后缀回退等）。
 		// 执行日志是追加打开，这一句先写、落在最前面，标出这一轮怎么开跑的。
@@ -249,7 +243,7 @@ func main() {
 		for _, w := range warns {
 			lg.Warn(w.Plain())
 		}
-		console.RecordNote(timeMarker("汇总完成"))
+		console.RecordNote(message.ScreenRecordSummary(time.Now()))
 		// 收尾：只在真正跑完执行链之后写退出留痕，再补一条与开头同形的分隔线。
 		lg.Info(message.TraceExit(filepath.Join(toolDir, toolFile)).Plain())
 		lg.Closing()

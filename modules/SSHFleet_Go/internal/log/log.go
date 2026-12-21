@@ -33,10 +33,15 @@ type Logger struct {
 // 两格落点由归档包发（`archive.ToolLog`）、塔尖转手：本包只把它们合起来打开，不自己算
 // 「日志在哪」——ADR-0032 第四条「路径只能从 archive 拿」。
 func Init(historyDir, toolFile string) (*Logger, error) {
+	return initRotating(historyDir, toolFile)
+}
+
+// initRotating 是两份历史根日志共用的一段：建目录、到点轮转、追加打开。
+func initRotating(historyDir, file string) (*Logger, error) {
 	if err := os.MkdirAll(historyDir, 0o755); err != nil {
 		return nil, err
 	}
-	return openRotating(filepath.Join(historyDir, toolFile))
+	return openRotating(filepath.Join(historyDir, file))
 }
 
 // InitExec 开执行期日志：本次运行里节点级的明细，落在归档目录里。
@@ -57,10 +62,7 @@ func InitExec(path string) (*Logger, error) {
 // 内容由 console 的终端出口原样写进来（不带时间戳与级别前缀），本包只负责建目录、
 // 打开与轮转。两格落点由归档包发（`archive.ScreenLog`）。
 func InitScreen(historyDir, screenFile string) (*Logger, error) {
-	if err := os.MkdirAll(historyDir, 0o755); err != nil {
-		return nil, err
-	}
-	return openRotating(filepath.Join(historyDir, screenFile))
+	return initRotating(historyDir, screenFile)
 }
 
 // Write 让 Logger 直接当 io.Writer 用：终端屏幕记录把原样的字交进来，不加前缀。

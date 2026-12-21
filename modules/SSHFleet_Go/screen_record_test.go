@@ -94,6 +94,12 @@ func TestScreenRecordCapturesToolOutputOnly(t *testing.T) {
 	if strings.Contains(out, "──── ") {
 		t.Fatalf("时间行只进文件、不该上屏：\n%s", out)
 	}
+	if strings.Contains(out, "不记在本文件") {
+		t.Fatalf("说明行只进文件、不该上屏：\n%s", out)
+	}
+	if !strings.Contains(out, "【192.0.2.10】") {
+		t.Fatalf("执行站的逐台结果应照旧上屏：\n%s", out)
+	}
 	if len(lines) < 3 || !startMarkerRe.MatchString(lines[0]) {
 		t.Fatalf("第一行应为开始时间行：%v", lines)
 	}
