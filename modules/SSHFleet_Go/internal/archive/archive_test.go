@@ -93,3 +93,15 @@ func TestCreateTwiceMakesTwoDirs(t *testing.T) {
 		t.Fatalf("两次建到了同一个目录：%s", a.Dir)
 	}
 }
+
+// 终端屏幕记录与工具日志同住历史根，不放进任何一次执行的归档目录。
+func TestScreenLogStaysAtHistoryRoot(t *testing.T) {
+	dir, file := ScreenLog("history")
+
+	if dir != "history" {
+		t.Fatalf("目录应为历史根：got %q", dir)
+	}
+	if file != "SSHFleetScreen.log" {
+		t.Fatalf("文件名不对：got %q", file)
+	}
+}

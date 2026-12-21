@@ -241,6 +241,8 @@ const (
 	CannotStartOutputTerminal CannotStartKind = "output_terminal_open"
 	// CannotStartOutputLog 是执行期日志开不出来：Place 是路径，Origin 是系统原话。
 	CannotStartOutputLog CannotStartKind = "output_log_open"
+	// CannotStartOutputScreen 是终端屏幕记录文件开不出来：Place 是路径，Origin 是系统原话。
+	CannotStartOutputScreen CannotStartKind = "output_screen_open"
 )
 
 // 条目层（改密提示词表、错误分类表、危险规则表各条里对不上的那一格）。

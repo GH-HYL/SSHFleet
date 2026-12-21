@@ -52,6 +52,23 @@ func InitExec(path string) (*Logger, error) {
 	return openAppend(path)
 }
 
+// InitScreen 开终端屏幕记录文件：与工具日志同住历史根，追加写、到点轮转。
+//
+// 内容由 console 的终端出口原样写进来（不带时间戳与级别前缀），本包只负责建目录、
+// 打开与轮转。两格落点由归档包发（`archive.ScreenLog`）。
+func InitScreen(historyDir, screenFile string) (*Logger, error) {
+	if err := os.MkdirAll(historyDir, 0o755); err != nil {
+		return nil, err
+	}
+	return openRotating(filepath.Join(historyDir, screenFile))
+}
+
+// Write 让 Logger 直接当 io.Writer 用：终端屏幕记录把原样的字交进来，不加前缀。
+func (lg *Logger) Write(p []byte) (int, error) {
+	lg.Raw(string(p))
+	return len(p), nil
+}
+
 // Init 的工具日志那一条：到点轮转，再追加打开。
 func openRotating(path string) (*Logger, error) {
 	rotateIfBig(path)

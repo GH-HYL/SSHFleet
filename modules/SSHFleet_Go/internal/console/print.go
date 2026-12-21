@@ -27,6 +27,7 @@ func Print(l message.Line) {
 		s = stripANSI(s)
 	}
 	_, _ = w.WriteString(s)
+	record(s)
 }
 
 // stripANSI 去掉 ANSI 转义序列（CSI 形态：ESC [ … 终止字节）。

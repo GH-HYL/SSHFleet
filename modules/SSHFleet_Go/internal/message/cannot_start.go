@@ -242,6 +242,8 @@ func reasonText(r contract.CannotStartReason) string {
 		return "建终端输出文件失败（" + r.Place + "）：" + r.Origin
 	case contract.CannotStartOutputLog:
 		return "建执行期日志失败（" + r.Place + "）：" + r.Origin
+	case contract.CannotStartOutputScreen:
+		return "建终端屏幕记录文件失败（" + r.Place + "）：" + r.Origin
 
 	// 运行上下文解不开（报告站那一侧，ADR-0057）：句子与封侧那几句同形。
 	case contract.CannotStartRunMetaLength:

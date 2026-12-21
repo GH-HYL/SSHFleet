@@ -122,3 +122,78 @@ func TestInitExecDoesNotRotate(t *testing.T) {
 		t.Fatalf("执行日志被改名或拆分了：%v", names)
 	}
 }
+
+// 终端屏幕记录：追加写、原样写（不带时间戳前缀），到阈值轮转改名。
+func TestInitScreenAppendsRawAndRotates(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "history")
+	file := "SSHFleetScreen.log"
+	path := filepath.Join(root, file)
+
+	for _, text := range []string{"第一段\n", "第二段\n"} {
+		lg, err := InitScreen(root, file)
+		if err != nil {
+			t.Fatalf("开屏幕记录失败：%v", err)
+		}
+		if _, err := lg.Write([]byte(text)); err != nil {
+			t.Fatalf("写屏幕记录失败：%v", err)
+		}
+		if err := lg.Close(); err != nil {
+			t.Fatalf("关不上：%v", err)
+		}
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("读不到屏幕记录：%v", err)
+	}
+	if string(body) != "第一段\n第二段\n" {
+		t.Fatalf("屏幕记录应原样追加：%q", body)
+	}
+
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		t.Fatalf("打开大文件失败：%v", err)
+	}
+	if err := f.Truncate(rotateBytes + 1); err != nil {
+		_ = f.Close()
+		t.Fatalf("撑大文件失败：%v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatalf("关不上：%v", err)
+	}
+
+	lg, err := InitScreen(root, file)
+	if err != nil {
+		t.Fatalf("轮转后开屏幕记录失败：%v", err)
+	}
+	if _, err := lg.Write([]byte("第三段\n")); err != nil {
+		t.Fatalf("写屏幕记录失败：%v", err)
+	}
+	if err := lg.Close(); err != nil {
+		t.Fatalf("关不上：%v", err)
+	}
+
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatalf("读目录失败：%v", err)
+	}
+	rotated := regexp.MustCompile(`^SSHFleetScreen-\d{8}T\d{6}\.log$`)
+	foundNew, foundOld := false, false
+	for _, e := range entries {
+		switch {
+		case e.Name() == file:
+			foundNew = true
+		case rotated.MatchString(e.Name()):
+			foundOld = true
+		}
+	}
+	if !foundNew || !foundOld {
+		t.Fatalf("到阈值应改名留档并新建同名文件：%v", entries)
+	}
+	body, err = os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("读不到新屏幕记录：%v", err)
+	}
+	if string(body) != "第三段\n" {
+		t.Fatalf("轮转后的新文件应只含新内容：%q", body)
+	}
+}

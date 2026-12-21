@@ -27,9 +27,11 @@ const (
 	NameOutputXlsx  = "terminal-output.xlsx"
 	NameResultsXlsx = "results.xlsx"
 
-	// 工具日志是**整个历史根共用的一份**滚动文件，不进本次目录——老版横跨所有运行、
-	// 到 50MB 才换名留档，所以它与上面四个不同族：那四个在本次目录里，这一个在根上。
-	nameToolLog = "SSHFleetTools.log"
+	// 工具日志与终端屏幕记录是**整个历史根共用的一份**滚动文件，不进本次目录——老版横跨
+	// 所有运行、到 50MB 才换名留档，所以它们与上面四个不同族：那四个在本次目录里，
+	// 这两个在根上。
+	nameToolLog   = "SSHFleetTools.log"
+	nameScreenLog = "SSHFleetScreen.log"
 )
 
 // Paths 是本次运行的落点。**只有字符串**：目录还是文件、建没建，由要写的人自己管。
@@ -95,6 +97,13 @@ func Create(root, mode, remark string, now time.Time) (Paths, error) {
 // 换成绝对路径就改了那一行的样子。要绝对路径的是屏幕上那一行，见 `ToolLogPath`。
 func ToolLog(root string) (dir, file string) {
 	return root, nameToolLog
+}
+
+// ScreenLog 报终端屏幕记录的两格落点：目录（历史根，调用方给）与文件名。
+//
+// 与 ToolLog 同形：跨运行共用一份、放历史根；路径只能从本包拿，日志包只负责打开。
+func ScreenLog(root string) (dir, file string) {
+	return root, nameScreenLog
 }
 
 // ToolLogPath 报同一份日志的完整路径（绝对路径）。

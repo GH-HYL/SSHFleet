@@ -400,6 +400,7 @@ sh -c 'export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 ├── latest_history                        # 指向最新一次的历史目录
 └── history/
     ├── SSHFleetTools.log                 # 工具运行日志（滚动文件，保留全部历史）
+    ├── SSHFleetScreen.log                # 终端屏幕记录（滚动文件，记终端上除执行站逐台输出外的全部内容）
     └── 2026-09-22_14-30-00_command_看磁盘/    # 每次执行一个目录：时间+模式+备注
         ├── SSHFleetExec.log              # 本次执行的明细日志（每台服务器的连接/执行/分类）
         ├── terminal-output.txt           # 终端输出（txt）
@@ -412,6 +413,8 @@ sh -c 'export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 目录名里的模式为 `command` / `script` / `upload` / `download` / `passwd`；`-r 备注` 可让目录名更好认（如 `-r 发布v2`）。
 
 回看历史有两个入口：进 `history/` 找对应时间目录，或直接看工作目录下的 **`latest_history`**（它总是指向最新一次的历史目录，Windows 与 Linux 都支持）。
+
+`SSHFleetScreen.log` 是终端屏幕记录：从启动到退出，终端上出现过的危险提示、确认屏、问句、提示与警告、中断提示、结束统计块、报错等都记在里面；每台机器的逐台结果与命令输出不在这份文件里（它们在本次归档目录的 `terminal-output.txt` 与 `terminal-output.xlsx`），执行开始处会写一行说明指向它们。文件不带逐行时间戳，只在开始、确认执行、汇总完成各有一行时间；颜色控制符已剥掉，可直接用文本编辑器打开。配置没读到的路径不会建 `history`。
 
 终端会实时显示进度（总进度、每台服务器进度、成功/失败台数、传输字节与速度），执行结束输出统计块：总耗时、节点数校验、成功/失败台数、失败分类统计；`执行失败(退出码N)` 附常见退出码的含义（如 `127 = 命令未找到`）。连上了却没跑成的行会多给一段「错误详情」：报错原文之外，还有「未送出的代填」与「中间步骤」（工具为完成操作在远端额外跑的伴随命令及其退出码），排查时不用再猜工具背后做了什么。
 
