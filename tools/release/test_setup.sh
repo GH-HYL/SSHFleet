@@ -431,6 +431,33 @@ run_setup "$SC" $'y\n' --rollback "$CREC"
 assert_eq "回滚自填目录：退出 0" "0" "$RUN_RC"
 assert_eq "回滚自填目录：旧程序内容回来" "custom old program" "$(head -1 "$SC/custom-bin/SSHFleet")"
 
+# ── 场景 6b：多处旧程序与移走别处的旧程序 ──────────────────
+
+echo "== 场景 6b：多处旧程序 =="
+
+new_scene multiold
+mkdir -p "$SCWORK/config" "$SC/home/.local/bin"
+cp "$PKG/config/"*.conf "$SCWORK/config/"
+cp "$PKG/config/SSHFleet.conf" "$SCWORK/.sshfleet-baseline.conf"
+printf 'sys old\n' > "$SC/root/bin/SSHFleet"
+chmod 755 "$SC/root/bin/SSHFleet"
+printf 'user old\n' > "$SC/home/.local/bin/SSHFleet"
+chmod 755 "$SC/home/.local/bin/SSHFleet"
+run_setup "$SC" $'1\ny\nn\nn\n' "$SCWORK"
+assert_eq "多处旧程序：退出 0" "0" "$RUN_RC"
+assert_contains "多处旧程序：列成编号菜单" "$RUN_OUT" "都不沿用，另选位置"
+assert_contains "多处旧程序：询问别处的要不要移进备份" "$RUN_OUT" "以下位置还有旧版程序"
+assert_same "多处旧程序：选中的位置换新版" "$SC/root/bin/SSHFleet" "$PKG/SSHFleet"
+assert_no_file "多处旧程序：别处的旧程序已移走" "$SC/home/.local/bin/SSHFleet"
+MBK=$(ls -d "$SCWORK"/backup/*/ | head -1)
+MBK="${MBK%/}"
+assert_eq "多处旧程序：别处的旧程序在备份 bin/other 里" "user old" "$(head -1 "$MBK/bin/other/old-1-SSHFleet")"
+MREC=$(latest_record "$SC")
+run_setup "$SC" $'y\n' --rollback "$MREC"
+assert_eq "多处旧程序回滚：退出 0" "0" "$RUN_RC"
+assert_eq "多处旧程序回滚：选中的位置恢复旧程序" "sys old" "$(head -1 "$SC/root/bin/SSHFleet")"
+assert_eq "多处旧程序回滚：别处的旧程序放回原位" "user old" "$(head -1 "$SC/home/.local/bin/SSHFleet")"
+
 # ── 场景 7：配置解析失败不动任何文件 ───────────────────────
 
 echo "== 场景 7：配置解析失败 =="
@@ -539,6 +566,9 @@ if [ "$RUN_RC" -ne 0 ]; then pass "--rollback 多参：退出非零"; else fail 
 run_setup "$SC" "" --rollback "$SC/no-such.txt"
 if [ "$RUN_RC" -ne 0 ]; then pass "回滚记录不存在：退出非零"; else fail "回滚记录不存在：退出非零" "rc=0"; fi
 assert_contains "回滚记录不存在：提示找不到" "$RUN_OUT" "找不到记录文件"
+run_setup "$SC" "" --frobnicate
+if [ "$RUN_RC" -ne 0 ]; then pass "未知参数：退出非零"; else fail "未知参数：退出非零" "rc=0"; fi
+assert_contains "未知参数：打用法" "$RUN_OUT" "用法："
 
 # ── 场景 11：不可写目录（非 root 才算验过） ─────────────────
 
