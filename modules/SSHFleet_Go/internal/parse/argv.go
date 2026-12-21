@@ -11,7 +11,7 @@ import (
 	"sshfleet/internal/contract"
 )
 
-// 认命令行：20 条选项、取值、默认值、认出五种模式。
+// 认命令行：21 条选项、取值、默认值、认出五种模式。
 //
 // 语法错（不认识的选项、缺值、值认不出）**只记事实、不下结论**——判「这条不过」是闸门的活
 // （上一张图 01 号工单：停只一处）。
@@ -239,7 +239,7 @@ func buildPlan(cfg *settings, s scanned) (*contract.Plan, *contract.KeyRun, *con
 
 	// 认出五种模式：给的这些原样装进任务格，零个／多个都只记事实，由闸门下结论。
 	// -p 单独一格——命令与脚本模式下它不属于任何一种任务，却仍要判「不能搭配」。
-	mode, modes := modeOf(vals)
+	mode, modes := modeOf(vals, given)
 	p.Mode = mode
 	// -p 与 -d 是远端路径：两端空白在这里就去掉（老版也在 Parse 里先 filter 过一次）。
 	// 纸上不留第二个形态——闸门拿到的就是要去判的那个值。
@@ -258,7 +258,7 @@ func buildPlan(cfg *settings, s scanned) (*contract.Plan, *contract.KeyRun, *con
 	case contract.ModeDownload:
 		p.Task.Download = &contract.DownloadTask{RemotePath: strings.TrimSpace(vals["--download"])}
 	case contract.ModePasswd:
-		p.Task.Passwd = &contract.PasswdTask{Raw: vals["--change-password"]}
+		p.Task.Passwd = &contract.PasswdTask{}
 	}
 
 	// 解释器（建站 05 的 04 号单）：命令模式取配置里的 command；脚本模式按后缀查表，
@@ -346,19 +346,14 @@ func materials(p *contract.Plan, cfg *settings, given map[string]bool, vals map[
 		if m.headerDropped {
 			p.Notices = append(p.Notices, contract.Notice{Kind: contract.NoticeManifestHeader})
 		}
-		nodes, notices, fail := buildNodes(m.rows, cfg, given["--key"], given["--su"])
+		nodes, fail := buildNodes(m.rows, cfg, p.Mode, given["--key"], given["--su"])
 		if fail != nil {
 			return fail
 		}
 		p.Nodes = nodes
-		p.Notices = append(p.Notices, notices...)
-	}
-
-	// 改密值（建站 05 的 07 号单）：按加密开关解释成明文，形态不对当场拦下。
-	if p.Task.Passwd != nil {
-		if fail := passwdValue(p, cfg.credentialCfg.Encrypt); fail != nil {
-			return fail
-		}
+		facts := manifestFactsOf(m.rows, p.Mode, given["--key"], given["--su"])
+		p.Resources.ManifestFacts = facts
+		p.Notices = append(p.Notices, unusedColumnNotices(m.rows, facts, p.Mode)...)
 	}
 
 	// 上传源清点（第六层）：逐项可读、特殊文件、过滤后一个不剩——排在清单之后。
@@ -402,9 +397,10 @@ func copyEnv(env map[string]string) map[string]string {
 
 // modeOf 认出给了哪一种模式，以及一共给了几种。
 //
-// **按值认，不按「出现过没有」认**：`-c ""` 在老版里等于没给（Args.Command 是空串），
-// 结局是「模式零个」。零个与多个都不在这里报错——那两句原话由闸门说（停只一处）。
-func modeOf(vals map[string]string) (contract.Mode, []string) {
+// 前四种按值认，不按「出现过没有」认：`-c ""` 在老版里等于没给（Args.Command 是空串），
+// 结局是「模式零个」。改密按**给没给**认——它是无值开关，新密码逐台在清单第 5 列。
+// 零个与多个都不在这里报错——那两句原话由闸门说（停只一处）。
+func modeOf(vals map[string]string, given map[string]bool) (contract.Mode, []string) {
 	var modes []string
 	if vals["--command"] != "" {
 		modes = append(modes, "--command")
@@ -418,7 +414,7 @@ func modeOf(vals map[string]string) (contract.Mode, []string) {
 	if vals["--download"] != "" {
 		modes = append(modes, "--download")
 	}
-	if vals["--change-password"] != "" {
+	if given["--change-password"] {
 		modes = append(modes, "--change-password")
 	}
 	if len(modes) != 1 {

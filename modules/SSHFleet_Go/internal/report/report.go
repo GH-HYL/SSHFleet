@@ -36,14 +36,14 @@ func Run(l contract.Ledger, paths archive.Paths) (warnings []message.Line, canno
 	}
 
 	// 遮在报告站这一侧做，两处产出共用同一份已遮的值：贴出去的命令行与清单只有一个版。
-	maskedArgv := mask.CommandLine(body.Argv, body.Encrypted)
-	maskedManifest := mask.InlineRecordIf(l.Resources.Manifest, body.Encrypted)
-	// 新密码印之前自己遮：密文里装的是明文（遮秘密不产生字段，谁要谁现算）。
-	maskedPassword := mask.Secret(body.NewPassword)
+	// 本次要遮哪些列由解析站汇总在资源里（改密模式含第 5 列新密码）。
+	maskColumns := l.Resources.ManifestFacts.MaskColumns
+	maskedArgv := mask.CommandLine(body.Argv, maskColumns, body.Encrypted)
+	maskedManifest := mask.InlineRecordIf(l.Resources.Manifest, maskColumns, body.Encrypted)
 
 	console.Print(message.StatisticsLine(l, body.ShowCategoryTips, body.ErrorKeywordsPath))
 
-	if err := os.WriteFile(paths.Report, []byte(message.ReportText(l, body, maskedArgv, maskedManifest, maskedPassword)), 0o644); err != nil {
+	if err := os.WriteFile(paths.Report, []byte(message.ReportText(l, body, maskedArgv, maskedManifest)), 0o644); err != nil {
 		return nil, &contract.CannotStart{Where: contract.WhereOutput, Reason: contract.CannotStartReason{
 			Kind:   contract.CannotStartReportWrite,
 			Place:  paths.Report,
@@ -60,7 +60,7 @@ func Run(l contract.Ledger, paths archive.Paths) (warnings []message.Line, canno
 			Origin: err.Error(),
 		}}
 	}
-	if err := mask.WriteManifestCopy(l.Resources.Manifest, paths.Assets, body.Encrypted); err != nil {
+	if err := mask.WriteManifestCopy(l.Resources.Manifest, paths.Assets, maskColumns, body.Encrypted); err != nil {
 		return warnings, &contract.CannotStart{Where: contract.WhereOutput, Reason: contract.CannotStartReason{
 			Kind:   contract.CannotStartReportManifest,
 			Origin: err.Error(),

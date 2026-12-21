@@ -125,7 +125,7 @@ func TestNodeColumns(t *testing.T) {
 	}
 
 	cfg := &settings{account: account{Port: 22, User: "root", Password: "pw"}}
-	nodes, _, fail := buildNodes([][]string{{"10.0.0.1", "22", "root", "pw", "", "", "", "多余"}}, cfg, false, false)
+	nodes, fail := buildNodes([][]string{{"10.0.0.1", "22", "root", "pw", "", "", "", "多余"}}, cfg, contract.ModeCommand, false, false)
 	if fail != nil {
 		t.Fatalf("第 8 列不该让这一行起不来：%s", message.CannotStartBody(*fail).Text())
 	}
@@ -139,7 +139,7 @@ func TestNodeColumns(t *testing.T) {
 func TestBuildNodesFallsBackToConfig(t *testing.T) {
 	cfg := &settings{account: account{Port: 10022, User: "jx", Password: "cfg-pw"}}
 
-	nodes, _, fail := buildNodes([][]string{{"10.0.0.1"}}, cfg, false, false)
+	nodes, fail := buildNodes([][]string{{"10.0.0.1"}}, cfg, contract.ModeCommand, false, false)
 	if fail != nil {
 		t.Fatalf("不该起不来：%s", message.CannotStartBody(*fail).Text())
 	}
@@ -155,7 +155,7 @@ func TestBuildNodesFallsBackToConfig(t *testing.T) {
 func TestBuildNodesPrefersListColumns(t *testing.T) {
 	cfg := &settings{account: account{Port: 22, User: "cfg", Password: "cfg-pw"}}
 
-	nodes, _, fail := buildNodes([][]string{{"10.0.0.2", "2222", "root", "list-pw"}}, cfg, false, false)
+	nodes, fail := buildNodes([][]string{{"10.0.0.2", "2222", "root", "list-pw"}}, cfg, contract.ModeCommand, false, false)
 	if fail != nil {
 		t.Fatalf("不该起不来：%s", message.CannotStartBody(*fail).Text())
 	}
@@ -169,11 +169,11 @@ func TestBuildNodesPrefersListColumns(t *testing.T) {
 func TestBuildNodesCollectsAllErrors(t *testing.T) {
 	cfg := &settings{account: account{Port: 22, User: "root", Password: "pw"}}
 
-	_, _, fail := buildNodes([][]string{
+	_, fail := buildNodes([][]string{
 		{"10.0.0.1", "0", "root", "pw"},
 		{"10.0.0.300", "22", "root", "pw"},
 		{"", "22", "root", "pw"},
-	}, cfg, false, false)
+	}, cfg, contract.ModeCommand, false, false)
 	if fail == nil {
 		t.Fatal("三行都坏，应当起不来")
 	}
@@ -194,7 +194,7 @@ func TestBuildNodesCollectsAllErrors(t *testing.T) {
 func TestBuildNodesNeedsKeyWhenKeyMode(t *testing.T) {
 	cfg := &settings{account: account{Port: 22, User: "root", Password: "pw"}}
 
-	_, _, fail := buildNodes([][]string{{"10.0.0.1", "22", "root"}}, cfg, true, false)
+	_, fail := buildNodes([][]string{{"10.0.0.1", "22", "root"}}, cfg, contract.ModeCommand, true, false)
 	if fail == nil {
 		t.Fatal("用了 -k 没私钥应当起不来")
 	}
@@ -203,16 +203,22 @@ func TestBuildNodesNeedsKeyWhenKeyMode(t *testing.T) {
 	}
 }
 
-// 清单第 7 列写了私钥口令却没加 -k：不报错，但留一句提示。
+// 清单第 7 列写了私钥口令却没加 -k：节点照常补出，列事实记「用不到却有值」并出一句提示。
 func TestBuildNodesWarnsUnusedKey(t *testing.T) {
 	cfg := &settings{account: account{Port: 22, User: "root", Password: "pw"}}
+	rows := [][]string{{"10.0.0.1", "22", "root", "pw", "", "", "kpass"}}
 
-	_, notices, fail := buildNodes([][]string{{"10.0.0.1", "22", "root", "pw", "", "", "kpass"}}, cfg, false, false)
+	_, fail := buildNodes(rows, cfg, contract.ModeCommand, false, false)
 	if fail != nil {
-		t.Fatalf("加 -k 之外不该起不来：%s", message.CannotStartBody(*fail).Text())
+		t.Fatalf("没加 -k 之外不该起不来：%s", message.CannotStartBody(*fail).Text())
 	}
-	// 纸上只装种类与事实：句子由 message 照 Kind 成形（`TestUnusedKeyNotice` 管那句话）。
-	if len(notices) != 1 || notices[0].Kind != contract.NoticeUnusedKey {
+	facts := manifestFactsOf(rows, contract.ModeCommand, false, false)
+	if facts.Columns[6].Fill != contract.ColumnFillUnusedFilled {
+		t.Fatalf("第 7 列该记「用不到却有值」：%+v", facts.Columns[6])
+	}
+	notices := unusedColumnNotices(rows, facts, contract.ModeCommand)
+	if len(notices) != 1 || notices[0].Kind != contract.NoticeUnusedColumn ||
+		notices[0].Column != 7 || notices[0].Role != contract.ColumnRoleKeyPassword {
 		t.Fatalf("没提醒「配了私钥口令没用上」：%v", notices)
 	}
 	if len(notices[0].Rows) != 1 || notices[0].Rows[0] != 1 {
@@ -224,12 +230,9 @@ func TestBuildNodesWarnsUnusedKey(t *testing.T) {
 func TestBuildNodesKeyColumns(t *testing.T) {
 	cfg := &settings{account: account{Port: 22, User: "root"}}
 
-	nodes, notices, fail := buildNodes([][]string{{"10.0.0.1", "22", "root", "/k/id_rsa", "", "", "kpass"}}, cfg, true, false)
+	nodes, fail := buildNodes([][]string{{"10.0.0.1", "22", "root", "/k/id_rsa", "", "", "kpass"}}, cfg, contract.ModeCommand, true, false)
 	if fail != nil {
 		t.Fatalf("不该起不来：%s", message.CannotStartBody(*fail).Text())
-	}
-	if len(notices) != 0 {
-		t.Fatalf("这一行没有用得上的列：%v", notices)
 	}
 	if nodes[0].Key != "/k/id_rsa" || nodes[0].KeyPassword != "kpass" {
 		t.Fatalf("私钥与口令没取对：%+v", nodes[0])
@@ -243,10 +246,10 @@ func TestBuildNodesKeyColumns(t *testing.T) {
 func TestBuildNodesSuColumns(t *testing.T) {
 	cfg := &settings{account: account{Port: 22, User: "root", Password: "pw"}, credentialCfg: credentialCfg{SuPassword: "cfg-su-pw"}}
 
-	nodes, _, fail := buildNodes([][]string{
+	nodes, fail := buildNodes([][]string{
 		{"10.0.0.1", "22", "root", "pw", "ops", "ops-pw"},
 		{"10.0.0.2", "22", "root", "pw", "dba", ""},
-	}, cfg, false, true)
+	}, cfg, contract.ModeCommand, false, true)
 	if fail != nil {
 		t.Fatalf("不该起不来：%s", message.CannotStartBody(*fail).Text())
 	}
@@ -274,7 +277,7 @@ func TestBuildNodesSuCannotStart(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			_, _, fail := buildNodes([][]string{c.row}, cfg, false, true)
+			_, fail := buildNodes([][]string{c.row}, cfg, contract.ModeCommand, false, true)
 			if fail == nil {
 				t.Fatal("应当起不来")
 			}

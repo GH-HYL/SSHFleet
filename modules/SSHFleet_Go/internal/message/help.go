@@ -49,7 +49,7 @@ var helpExamples = [][2]string{
 	{"执行命令:", "%s -f nodes.csv -c \"ls -l\""},
 	{"执行脚本:", "%s -f nodes.csv -s deploy.sh"},
 	{"代填执行:", "%s -f nodes.csv -s deploy.sh -a \"y,是否继续\""},
-	{"批量改密:", "%s -f nodes.csv --change-password \"新密码\""},
+	{"批量改密:", "%s -f nodes.csv --change-password"},
 	{"上传文件:", "%s -f nodes.csv -u ./dist/app -p /opt/app/"},
 	{"下载文件:", "%s -f nodes.csv -d /var/log/app -p ./logs/"},
 	{"用密钥登录:", "%s -f nodes.csv -c \"uptime\" -k"},

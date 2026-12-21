@@ -14,4 +14,8 @@ type Resources struct {
 	//
 	// 报告站印「节点清单：」时用它，**印之前要遮**（内联记录里带密码）。
 	Manifest string
+
+	// ManifestFacts 是解析站读清单时一次汇总的列事实：每列本次的角色与填写状态，
+	// 以及本次要遮哪些列。随资源一起传到结算与报告站，闸门与报告站读同一份。
+	ManifestFacts ManifestFacts
 }

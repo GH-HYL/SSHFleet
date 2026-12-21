@@ -72,7 +72,7 @@ func TestSuWithOtherMode(t *testing.T) {
 			name: "改密",
 			edit: func(p *contract.Plan) {
 				p.Mode = contract.ModePasswd
-				p.Task.Passwd = &contract.PasswdTask{Raw: "New#Pass1"}
+				p.Task.Passwd = &contract.PasswdTask{}
 			},
 			want: "--su 不能和 --change-password 一起用",
 		},

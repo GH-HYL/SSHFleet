@@ -7,7 +7,7 @@ import (
 	"sshfleet/internal/message"
 )
 
-// 选项表：二十一条、五组、十三条带值；标记列跟着配置走。期望串是从老工程
+// 选项表：二十一条、五组、十二条带值；标记列跟着配置走。期望串是从老工程
 // cli/args.go 的 helpEntries 与 pflag 登记处抄的字面量——期望值独立于被测代码。
 
 func TestOptionTableShape(t *testing.T) {
@@ -20,8 +20,8 @@ func TestOptionTableShape(t *testing.T) {
 			takes++
 		}
 	}
-	if takes != 13 {
-		t.Errorf("带值的选项 want 13 条，got %d", takes)
+	if takes != 12 {
+		t.Errorf("带值的选项 want 12 条，got %d", takes)
 	}
 }
 
@@ -98,7 +98,7 @@ func TestHelpEntriesVerbatim(t *testing.T) {
 	entries := helpEntries(execution{})
 	want := map[string]string{
 		"--command":         "在多台服务器上执行一条命令",
-		"--change-password": "批量改密：把清单里密码过期的账号改成同一个新密码",
+		"--change-password": "批量改密：把清单里密码过期的账号改成清单第 5 列写的各自新密码",
 		"--csv-file":        "节点清单：CSV 文件路径，或直接写一行节点信息（必填）",
 		"--number":          "并发数：同时操作几台，不填=全部并行",
 		"--answer":          "代填：看到触发词就自动填内容（一条写成「代填内容,触发词,触发词」），多条写进 CSV 文件再指向它",
@@ -141,7 +141,7 @@ func TestOptionNamesMatchLegacy(t *testing.T) {
 		{"-r", "--remark", true},
 		{"", "--no-shell", false},
 		{"", "--yes", false},
-		{"", "--change-password", true},
+		{"", "--change-password", false},
 		{"-a", "--answer", true},
 		{"-k", "--key", false},
 		{"", "--gen-key", false},

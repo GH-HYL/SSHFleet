@@ -40,8 +40,11 @@ func ledgerForRun(t *testing.T) contract.Ledger {
 		Total: 1, Done: 1, Verify: "通过",
 		SuccessCounts: 1, SuccessCategory: "执行成功",
 		CategoryIPs: []contract.CategoryIPs{{Category: "执行成功", IPs: []string{"10.0.0.1"}}},
-		Resources:   contract.Resources{Manifest: "10.0.0.1,22,root,pw"},
-		RunMeta:     contract.RunMeta(sealed),
+		Resources: contract.Resources{
+			Manifest:      "10.0.0.1,22,root,pw",
+			ManifestFacts: contract.ManifestFacts{MaskColumns: []int{3, 5, 6}},
+		},
+		RunMeta: contract.RunMeta(sealed),
 	}
 }
 
@@ -76,16 +79,13 @@ func TestRunWritesReport(t *testing.T) {
 	}
 }
 
-// runMetaPasswdVector 由 internal/parse 封出来的一段改密运行上下文：argv 里写着新密码明文、
-// 纸上「新密码」那一格也装的是明文（`Fleet#New2026`）。
-const runMetaPasswdVector = "ARJMOSlA116ow4kWGkIc/qyuKWyVcI5CgXXQzw+SIzhxQEkby27/JSUibqGBvjqUX8uWxP39RlF4prbyvhxNNWRC9QSrSVNzFDKCYZyuoGMLh7WdEAA41X2dQli9VRbDp4qCwW+/pW6n894EC6jVZeWJxMtNGb+TibxLdpQTn/t372p9SLiN+wUTUZpMi/zmZW1UtjNgSgHx7ceilSZa0CuxcYPF+OfniE/+NnVbVg9nUUpoL/SRR+cez1dPnynUzhk35BGu"
+// runMetaPasswdVector 由 internal/parse 封出来的一段改密运行上下文：命令行是裸开关，
+// 新密码不进运行上下文（逐台在清单第 5 列）。
+const runMetaPasswdVector = "Adul550sKE//8tYFkC7mFVV8qNjjawElNlQMIzgL0J4Rvqq4aSQ4rpspSzExn75nKGOYl32MEZs+NNTMmnepAeMJzE/qDNp7AlY7oLAi49mdrToMJkxXoltHLbdDZjF/eescT6onN6mHObgMluFVLuj9pSV5eauWQk0/r8UCoaU521mvn2C9tmjaebdUmOvRbePpGluKhQ=="
 
-// TestRunMasksNewPassword 改密模式：密文里装的是**明文**新密码，报告站印之前自己调
-// `mask` 现算一次。遮不是一格字段——纸上不带遮好的形态，谁要印谁算。
-//
-// 那一串同样由 internal/parse 封出来（改密模式、新密码 `Fleet#New2026`），本用例不自己封：
-// 自己封等于把被封的东西也验一遍，验不到报告站这一侧。
-func TestRunMasksNewPassword(t *testing.T) {
+// TestReportPasswdManifestMasked 改密模式：报告的新密码行只写固定来源说明；清单第 5 列
+// 在内联记录与归档副本里都按凭据遮。
+func TestReportPasswdManifestMasked(t *testing.T) {
 	sealed, err := base64.StdEncoding.DecodeString(runMetaPasswdVector)
 	if err != nil {
 		t.Fatalf("样本本身解不开：%v", err)
@@ -94,8 +94,13 @@ func TestRunMasksNewPassword(t *testing.T) {
 		Total: 1, Done: 1, Verify: "通过",
 		SuccessCounts: 1, SuccessCategory: "改密成功",
 		CategoryIPs: []contract.CategoryIPs{{Category: "改密成功", IPs: []string{"127.0.0.1"}}},
-		Resources:   contract.Resources{Manifest: "t1.csv"},
-		RunMeta:     contract.RunMeta(sealed),
+		Resources: contract.Resources{
+			Manifest: "10.0.0.1,22,root,rootpw,newpass,supw,keypw",
+			ManifestFacts: contract.ManifestFacts{
+				MaskColumns: []int{3, 4, 5, 6},
+			},
+		},
+		RunMeta: contract.RunMeta(sealed),
 	}
 
 	paths := runPaths(t)
@@ -108,11 +113,31 @@ func TestRunMasksNewPassword(t *testing.T) {
 	}
 	text := string(data)
 
-	if !strings.Contains(text, "  新密码： Fl****26\n") {
-		t.Fatalf("新密码那一行没遮：%s", text)
+	if !strings.Contains(text, "  新密码： 清单第 5 列（每台各自）\n") {
+		t.Fatalf("新密码行不是固定来源说明：%s", text)
 	}
-	if strings.Contains(text, "Fleet#New2026") {
-		t.Fatalf("报告里出现了新密码明文：%s", text)
+	if strings.Contains(text, "newpass") || strings.Contains(text, "new****ss") {
+		t.Fatalf("报告里印出了具体新密码：%s", text)
+	}
+	if !strings.Contains(text, "  节点清单： 10.0.0.1,22,root,ro****pw,ne****ss,****,ke****pw\n") {
+		t.Fatalf("改密模式第 5 列没按凭据遮：%s", text)
+	}
+}
+
+// TestReportManifestColumn5NotMaskedInCommand 命令模式的第 5 列是 su账号，不该遮。
+func TestReportManifestColumn5NotMaskedInCommand(t *testing.T) {
+	l := ledgerForRun(t)
+	l.Resources.Manifest = "10.0.0.1,22,root,pw,ops,supw,keypw"
+	paths := runPaths(t)
+	if _, cannot := Run(l, paths); cannot != nil {
+		t.Fatalf("写报告失败：%v", cannot)
+	}
+	data, err := os.ReadFile(paths.Report)
+	if err != nil {
+		t.Fatalf("报告没落下：%v", err)
+	}
+	if !strings.Contains(string(data), "  节点清单： 10.0.0.1,22,root,****,ops,****,ke****pw\n") {
+		t.Fatalf("命令模式第 5 列不该遮：%s", data)
 	}
 }
 
@@ -153,5 +178,22 @@ func TestRunFailsWhenPathIsNotWritable(t *testing.T) {
 	}
 	if cannot.Reason.Place != paths.Report {
 		t.Fatalf("报错里没带上落点：%+v", cannot.Reason)
+	}
+}
+
+// 确认屏两行（清单列义 / 填写状态）不进 report.txt。
+func TestColumnRowsNotInReport(t *testing.T) {
+	paths := runPaths(t)
+	if _, cannot := Run(ledgerForRun(t), paths); cannot != nil {
+		t.Fatalf("写报告失败：%v", cannot)
+	}
+	data, err := os.ReadFile(paths.Report)
+	if err != nil {
+		t.Fatalf("报告没落下：%v", err)
+	}
+	for _, label := range []string{"清单列义", "填写状态"} {
+		if strings.Contains(string(data), label) {
+			t.Fatalf("report.txt 不该出现 %q：%s", label, data)
+		}
 	}
 }

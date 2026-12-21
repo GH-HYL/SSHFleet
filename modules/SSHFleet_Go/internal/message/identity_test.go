@@ -55,13 +55,13 @@ func TestConfirmIdentityRowOnlyWithSu(t *testing.T) {
 		Nodes: []contract.Node{{SuUser: "ops"}},
 	}
 
-	rows := confirmRows(base, "nodes.csv", "", false)
+	rows := confirmRows(base, "nodes.csv", false)
 	if _, ok := rowValue(rows, "执行身份"); ok {
 		t.Fatalf("没加 --su 不该出这一行：%v", rows)
 	}
 
 	base.Run.Su = true
-	rows = confirmRows(base, "nodes.csv", "", false)
+	rows = confirmRows(base, "nodes.csv", false)
 	got, ok := rowValue(rows, "执行身份")
 	if !ok || got != "su:ops" {
 		t.Fatalf("加了 --su 要出「执行身份 / su:ops」：%v", rows)

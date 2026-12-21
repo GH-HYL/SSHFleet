@@ -13,6 +13,10 @@ type Node struct {
 	// Password 是这一台的登录密码；加密开着时它是密文文件相对名的原值。
 	Password string
 
+	// NewPassword 是改密模式下这一台的新密码明文（来自清单第 5 列；加密开着时由解析站
+	// 解出来）。只在改密模式有值，别的模式为空。
+	NewPassword string
+
 	// Key 是私钥文件路径；KeyPassword 是它的口令。
 	// 两者**同源**取用：清单第 4 列配的私钥配第 7 列的口令，配置里的私钥配配置里的口令。
 	Key         string

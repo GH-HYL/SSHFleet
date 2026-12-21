@@ -1,9 +1,6 @@
 package parse
 
-// 改密值（建站 05 的 07 号单）：两种加密开关、四种坏值、形态两条。
-//
-// 密文那一支用凭据包 testdata 里那份**老工程生成的**密文与写死的主密钥：
-// 期望值是固定的字面量，不由被测代码现算。
+// 改密逐台读清单第 5 列：裸开关、逐行预检（明文/密文、缺失、解不开、形态）、列事实与提示。
 
 import (
 	"os"
@@ -53,111 +50,158 @@ func boolLit(b bool) string {
 	return "false"
 }
 
-// passwdRaw 只跑改密那一段：造纸、调 passwdValue。
-func passwdRaw(t *testing.T, encrypt bool, raw string) (*contract.Plan, *contract.CannotStart) {
+// passwdBuild 只跑改密那一段：造配置、调 buildNodes。
+func passwdBuild(t *testing.T, encrypt bool, rows [][]string) ([]contract.Node, *contract.CannotStart) {
 	t.Helper()
 	cryptoConfig(t, encrypt)
 	cfg, err := load()
 	if err != nil {
 		t.Fatalf("临时配置读不通：%v", err)
 	}
-	p := &contract.Plan{
-		Mode: contract.ModePasswd,
-		Task: contract.Task{Passwd: &contract.PasswdTask{Raw: raw}},
-	}
-	return p, passwdValue(p, cfg.credentialCfg.Encrypt)
+	return buildNodes(rows, cfg, contract.ModePasswd, false, false)
 }
 
-// 关加密：原值就是明文，原样进纸。
-func TestPasswdPlainValue(t *testing.T) {
-	p, fail := passwdRaw(t, false, "NewPass#1")
+// 裸开关认成改密模式；带值的旧写法按多余参数拒。
+func TestChangePasswordBareSwitch(t *testing.T) {
+	dir := writeTempConfig(t)
+	manifest := writeFile(t, dir, "nodes.csv", "10.0.0.1,22,root,pw,NewPass#1\n")
+
+	cfg, err := load()
+	if err != nil {
+		t.Fatalf("临时配置读不通：%v", err)
+	}
+	s := scan([]string{"sshfleet", "-f", manifest, "--change-password"})
+	p, _, fail := buildPlan(cfg, s)
 	if fail != nil {
-		t.Fatalf("不该报错：%v", message.CannotStartBody(*fail).Text())
+		t.Fatalf("裸开关不该起不来：%s", message.CannotStartBody(*fail).Text())
 	}
-	if p.Task.Passwd.NewPassword != "NewPass#1" {
-		t.Fatalf("明文没进纸：%q", p.Task.Passwd.NewPassword)
+	if p.Mode != contract.ModePasswd || p.Task.Passwd == nil {
+		t.Fatalf("没认成改密模式：mode=%q task=%v", p.Mode, p.Task)
 	}
-}
+	if len(p.Nodes) != 1 || p.Nodes[0].NewPassword != "NewPass#1" {
+		t.Fatalf("第 5 列没进节点新密码：%+v", p.Nodes)
+	}
 
-// 形态两条：换行、首尾空白。只报不改值。
-func TestPasswdShapeRejected(t *testing.T) {
-	cases := []struct{ name, raw, want string }{
-		{"带换行", "abc\ndef", "换行符或回车"},
-		{"首尾空白", " abc", "开头或结尾有空白"},
-		{"全是空白", "   ", "开头或结尾有空白"},
+	// 旧写法 `--change-password "新密码"` 不再合法：新密码那一段被当成多余参数。
+	s = scan([]string{"sshfleet", "-f", manifest, "--change-password", "NewPass#1"})
+	p, _, fail = buildPlan(cfg, s)
+	if fail != nil {
+		t.Fatalf("多余参数应交给闸门拒，不该在这里起不来：%s", message.CannotStartBody(*fail).Text())
 	}
-	for _, c := range cases {
-		_, fail := passwdRaw(t, false, c.raw)
-		if fail == nil {
-			t.Errorf("%s：应当报错", c.name)
-			continue
-		}
-		if !strings.Contains(message.CannotStartBody(*fail).Text(), c.want) {
-			t.Errorf("%s：话里没有 %q：%s", c.name, c.want, message.CannotStartBody(*fail).Text())
+	found := false
+	for _, pr := range p.Problems {
+		if pr.Kind == contract.ProblemExtraArgs {
+			found = true
 		}
 	}
-}
-
-// 密文贴进这一格：两种开关各一句，说的是两条不同的去路。
-func TestPasswdCipherTextInValue(t *testing.T) {
-	const token = "AtKvT37VuLHwfIb8LkmbXSmfFepr17YYvRI1txT+WFdV/kVFvEuG4FUP"
-
-	_, fail := passwdRaw(t, false, token)
-	if fail == nil || !strings.Contains(message.CannotStartBody(*fail).Text(), "不是新密码") {
-		t.Fatalf("没开加密时要说「不是新密码」：%v", fail)
-	}
-	_, fail = passwdRaw(t, true, token)
-	if fail == nil || !strings.Contains(message.CannotStartBody(*fail).Text(), "不是文件路径") {
-		t.Fatalf("开了加密时要说「不是文件路径」：%v", fail)
+	if !found {
+		t.Fatalf("旧写法没被记成多余参数：%+v", p.Problems)
 	}
 }
 
-// 开加密：值是密文文件的路径，解出明文进纸。
-func TestPasswdEncryptedValue(t *testing.T) {
+// 第 5 列明文与密文路径（绝对/相对凭据目录）都解成各台新密码。
+func TestPasswdManifestColumnPlainAndEncrypted(t *testing.T) {
 	abs, err := filepath.Abs(testCipher)
 	if err != nil {
 		t.Fatalf("算绝对路径失败：%v", err)
+	}
+	// 明文：不裁剪、每台各自。
+	nodes, fail := passwdBuild(t, false, [][]string{
+		{"10.0.0.1", "22", "root", "pw", "NewPass#1"},
+		{"10.0.0.2", "22", "root", "pw", "NewPass#2"},
+	})
+	if fail != nil {
+		t.Fatalf("不该报错：%s", message.CannotStartBody(*fail).Text())
+	}
+	if nodes[0].NewPassword != "NewPass#1" || nodes[1].NewPassword != "NewPass#2" {
+		t.Fatalf("逐台新密码不对：%q / %q", nodes[0].NewPassword, nodes[1].NewPassword)
+	}
+
+	// 加密：绝对路径与相对路径都解出同一份明文（样本的明文是 Sshfleet#2026）。
+	dir := cryptoConfig(t, true)
+	if err := os.Link(abs, filepath.Join(dir, "pw.enc")); err != nil {
+		// 跨盘不能硬链时退回复制。
+		data, rerr := os.ReadFile(abs)
+		if rerr != nil {
+			t.Fatalf("读密文样本失败：%v", rerr)
+		}
+		if werr := os.WriteFile(filepath.Join(dir, "pw.enc"), data, 0o600); werr != nil {
+			t.Fatalf("复制密文样本失败：%v", werr)
+		}
 	}
 	t.Setenv("SSHFLEET_KEY", testMasterKey)
-
-	p, fail := passwdRaw(t, true, abs)
+	cfg, err := load()
+	if err != nil {
+		t.Fatalf("临时配置读不通：%v", err)
+	}
+	nodes, fail = buildNodes([][]string{
+		{"10.0.0.1", "22", "root", abs, abs},
+		{"10.0.0.2", "22", "root", abs, "pw.enc"},
+	}, cfg, contract.ModePasswd, false, false)
 	if fail != nil {
-		t.Fatalf("不该报错：%v", message.CannotStartBody(*fail).Text())
+		t.Fatalf("密文路径不该报错：%s", message.CannotStartBody(*fail).Text())
 	}
-	if p.Task.Passwd.NewPassword != testPlain {
-		t.Fatalf("解出来的明文不对：%q", p.Task.Passwd.NewPassword)
-	}
-}
-
-// 开加密但文件不在：三行套（问题 / 原因 / 提示）。
-func TestPasswdEncryptedMissingFile(t *testing.T) {
-	_, fail := passwdRaw(t, true, "/tmp/没有这个凭据文件.enc")
-	if fail == nil {
-		t.Fatal("应当报错")
-	}
-	for _, want := range []string{"的值读不到", "原因：", "提示："} {
-		if !strings.Contains(message.CannotStartBody(*fail).Text(), want) {
-			t.Fatalf("三行套里少了 %q：%s", want, message.CannotStartBody(*fail).Text())
+	for i, n := range nodes {
+		if n.NewPassword != testPlain {
+			t.Fatalf("第 %d 台解出来不对：%q", i+1, n.NewPassword)
 		}
 	}
 }
 
-// 主密钥不在：与「值有问题」分开报——这一条要人去看主密钥。
-func TestPasswdBadMasterKeySeparate(t *testing.T) {
+// 缺值、文件不存在、密文解不开、形态两条各自按行报出；两行同时坏时两行都在同一屏。
+func TestPasswdManifestColumnPrecheck(t *testing.T) {
+	cfg := &settings{account: account{Port: 22, User: "root", Password: "pw"}}
+
+	// 明文下：缺新密码、换行、首尾空白、全空白一次收全。
+	_, fail := buildNodes([][]string{
+		{"10.0.0.1", "22", "root", "pw", ""},
+		{"10.0.0.2", "22", "root", "pw", "abc\ndef"},
+		{"10.0.0.3", "22", "root", "pw", " abc"},
+		{"10.0.0.4", "22", "root", "pw", "   "},
+	}, cfg, contract.ModePasswd, false, false)
+	if fail == nil {
+		t.Fatal("四行坏新密码应当起不来")
+	}
+	say := message.CannotStartBody(*fail).Text()
+	for _, want := range []string{
+		"行 1 (IP: 10.0.0.1): 新密码为空：清单第 5 列没写",
+		"行 2 (IP: 10.0.0.2): 清单第 5 列的新密码里有换行符或回车",
+		"行 3 (IP: 10.0.0.3): 清单第 5 列的新密码开头或结尾有空白",
+		"行 4 (IP: 10.0.0.4): 新密码为空：清单第 5 列没写",
+	} {
+		if !strings.Contains(say, want) {
+			t.Fatalf("少了这一段：%q\n实际：%s", want, say)
+		}
+	}
+	if strings.Contains(say, "--change-password 的值") {
+		t.Fatalf("文案不该再写「--change-password 的值」：%s", say)
+	}
+
+	// 加密下：文件不存在与解不开按行带出；缺主密钥归解不开一类。
 	abs, err := filepath.Abs(testCipher)
 	if err != nil {
 		t.Fatalf("算绝对路径失败：%v", err)
 	}
+	cryptoConfig(t, true)
+	cfg, err = load()
+	if err != nil {
+		t.Fatalf("临时配置读不通：%v", err)
+	}
 	t.Setenv("SSHFLEET_KEY", "")
-
-	_, fail := passwdRaw(t, true, abs)
+	_, fail = buildNodes([][]string{
+		{"10.0.0.1", "22", "root", abs, filepath.Join(t.TempDir(), "no-such-newpw.enc")},
+		{"10.0.0.2", "22", "root", abs, abs},
+	}, cfg, contract.ModePasswd, false, false)
 	if fail == nil {
-		t.Fatal("没有主密钥时应当报错")
+		t.Fatal("密文路径坏应当起不来")
 	}
-	if !strings.Contains(message.CannotStartBody(*fail).Text(), "读不出新密码") {
-		t.Fatalf("这一条要说「读不出新密码」：%s", message.CannotStartBody(*fail).Text())
-	}
-	if strings.Contains(message.CannotStartBody(*fail).Text(), "值有问题") {
-		t.Fatalf("主密钥那一类不该混成「值有问题」：%s", message.CannotStartBody(*fail).Text())
+	say = message.CannotStartBody(*fail).Text()
+	for _, want := range []string{
+		"行 1 (IP: 10.0.0.1): 第 5 列新密码文件不存在",
+		"行 2 (IP: 10.0.0.2): 第 5 列新密码文件不是有效的密文",
+	} {
+		if !strings.Contains(say, want) {
+			t.Fatalf("少了这一段：%q\n实际：%s", want, say)
+		}
 	}
 }

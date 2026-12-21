@@ -220,7 +220,7 @@ func TestReportTextFail(t *testing.T) {
 127.0.0.1
 `
 
-	got := ReportText(l, reportBody(), reportBody().Argv, "u1.csv", "")
+	got := ReportText(l, reportBody(), reportBody().Argv, "u1.csv")
 	if got != want {
 		t.Fatalf("report.txt 与老版那一次对不上\n got=%q\nwant=%q", got, want)
 	}
@@ -268,7 +268,7 @@ func TestReportTextSuccess(t *testing.T) {
 127.0.0.1
 `
 
-	got := ReportText(l, body, body.Argv, "u1.csv", "")
+	got := ReportText(l, body, body.Argv, "u1.csv")
 	if got != want {
 		t.Fatalf("成功那一次的 report.txt 对不上\n got=%q\nwant=%q", got, want)
 	}
@@ -279,7 +279,7 @@ func TestReportTextTipsOff(t *testing.T) {
 	l := ledgerFail()
 	body := reportBody()
 	body.ShowCategoryTips = false
-	got := ReportText(l, body, body.Argv, "u1.csv", "")
+	got := ReportText(l, body, body.Argv, "u1.csv")
 	if strings.Contains(got, "提示：") {
 		t.Fatalf("开关关着，报告里不该有「提示：」那一段：%q", got)
 	}
@@ -363,7 +363,7 @@ func TestReportTextScript(t *testing.T) {
 127.0.0.1
 `
 
-	if got := ReportText(l, body, body.Argv, "u1.csv", ""); got != want {
+	if got := ReportText(l, body, body.Argv, "u1.csv"); got != want {
 		t.Fatalf("脚本模式那份报告与老版对不上\n got=%q\nwant=%q", got, want)
 	}
 }
@@ -418,7 +418,7 @@ func TestReportTextUpload(t *testing.T) {
 127.0.0.1
 `
 
-	if got := ReportText(l, body, body.Argv, "u1.csv", ""); got != want {
+	if got := ReportText(l, body, body.Argv, "u1.csv"); got != want {
 		t.Fatalf("上传模式那份报告与老版对不上\n got=%q\nwant=%q", got, want)
 	}
 }
@@ -473,14 +473,14 @@ func TestReportTextDownload(t *testing.T) {
 127.0.0.1
 `
 
-	if got := ReportText(l, body, body.Argv, "u1.csv", ""); got != want {
+	if got := ReportText(l, body, body.Argv, "u1.csv"); got != want {
 		t.Fatalf("下载模式那份报告与老版对不上\n got=%q\nwant=%q", got, want)
 	}
 }
 
-// TestReportTextPasswd 对上老版 `--change-password 'Fleet#New2026'` 那一次：
-// 命令行与新密码两处都是遮过的形态（`Fl****26`），报告里不许出现明文。
-func TestReportTextPasswd(t *testing.T) {
+// TestReportTextPasswd 改密模式：新密码逐台在清单第 5 列，报告只写固定来源说明，
+// 不印任何具体密码值；命令行是裸 `--change-password`。
+func TestReportTextPasswdSourceLine(t *testing.T) {
 	l := contract.Ledger{
 		Total: 1, Done: 1, Verify: VerifyPassed,
 		SuccessCounts: 1, FailCounts: 0,
@@ -492,9 +492,8 @@ func TestReportTextPasswd(t *testing.T) {
 		Concurrency:     1,
 	}
 	body := contract.RunMetaBody{
-		Argv:             []string{"./sshfleet", "-f", "t1.csv", "--change-password", "Fl****26", "--yes"},
+		Argv:             []string{"./sshfleet", "-f", "t1.csv", "--change-password", "--yes"},
 		Mode:             contract.ModePasswd,
-		NewPassword:      "Fleet#New2026",
 		TimeoutConnect:   10,
 		TimeoutExecute:   60,
 		ShowCategoryTips: false,
@@ -505,11 +504,11 @@ func TestReportTextPasswd(t *testing.T) {
 执行结束时间： 2026-11-03 14:28:39.842087
 
 【执行命令】 
-  ./sshfleet -f t1.csv --change-password 'Fl****26' --yes
+  ./sshfleet -f t1.csv --change-password --yes
 
 【执行参数】
   执行模式： 改密模式
-  新密码： Fl****26
+  新密码： 清单第 5 列（每台各自）
   节点清单： t1.csv
   节点数量： 1
   并发数： 1
@@ -527,12 +526,9 @@ func TestReportTextPasswd(t *testing.T) {
 127.0.0.1
 `
 
-	got := ReportText(l, body, body.Argv, "t1.csv", "Fl****26")
+	got := ReportText(l, body, body.Argv, "t1.csv")
 	if got != want {
 		t.Fatalf("改密模式那份报告与老版对不上\n got=%q\nwant=%q", got, want)
-	}
-	if strings.Contains(got, body.NewPassword) {
-		t.Fatalf("报告里露出了新密码明文：%q", got)
 	}
 }
 
@@ -595,7 +591,7 @@ func TestReportTextAnswers(t *testing.T) {
 			TimeoutConnect: 10, TimeoutExecute: 60,
 		}
 
-		if got := ReportText(l, body, body.Argv, "u1.csv", ""); !strings.Contains(got, c.want) {
+		if got := ReportText(l, body, body.Argv, "u1.csv"); !strings.Contains(got, c.want) {
 			t.Fatalf("%s：代填那几行不对\n want 含=%q\n got=%q", c.name, c.want, got)
 		}
 	}
@@ -622,7 +618,7 @@ func TestReportTextConcurrencyFromLedger(t *testing.T) {
 		body.TimeoutConnect = 0
 		body.TimeoutExecute = 0
 
-		if got := ReportText(l, body, body.Argv, "u1.csv", ""); !strings.Contains(got, c.want) {
+		if got := ReportText(l, body, body.Argv, "u1.csv"); !strings.Contains(got, c.want) {
 			t.Fatalf("%s：报告里该有 %q\n全文：%q", c.name, c.want, got)
 		}
 	}

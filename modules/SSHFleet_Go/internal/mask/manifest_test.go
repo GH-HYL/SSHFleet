@@ -23,7 +23,7 @@ func TestWriteManifestCopyMasksCredentialColumns(t *testing.T) {
 	if err := os.MkdirAll(assets, 0o755); err != nil {
 		t.Fatalf("建 assets 失败：%v", err)
 	}
-	if err := WriteManifestCopy(src, assets, false); err != nil {
+	if err := WriteManifestCopy(src, assets, testColumns, false); err != nil {
 		t.Fatalf("写副本失败：%v", err)
 	}
 
@@ -59,7 +59,7 @@ func TestWriteManifestCopyKeepsEveryOtherByte(t *testing.T) {
 	if err := os.MkdirAll(assets, 0o755); err != nil {
 		t.Fatalf("建 assets 失败：%v", err)
 	}
-	if err := WriteManifestCopy(src, assets, false); err != nil {
+	if err := WriteManifestCopy(src, assets, testColumns, false); err != nil {
 		t.Fatalf("写副本失败：%v", err)
 	}
 
@@ -89,7 +89,7 @@ func TestWriteManifestCopyIsVerbatimWhenEncrypted(t *testing.T) {
 	if err := os.MkdirAll(assets, 0o755); err != nil {
 		t.Fatalf("建 assets 失败：%v", err)
 	}
-	if err := WriteManifestCopy(src, assets, true); err != nil {
+	if err := WriteManifestCopy(src, assets, testColumns, true); err != nil {
 		t.Fatalf("写副本失败：%v", err)
 	}
 
@@ -116,7 +116,7 @@ func TestWriteManifestCopySkipsNonFiles(t *testing.T) {
 		{"不存在", filepath.Join(dir, "nope.csv")},
 	}
 	for _, c := range cases {
-		if err := WriteManifestCopy(c.src, assets, false); err != nil {
+		if err := WriteManifestCopy(c.src, assets, testColumns, false); err != nil {
 			t.Fatalf("%s 不该报错：%v", c.name, err)
 		}
 	}
@@ -141,7 +141,7 @@ func TestWriteManifestCopyMasksSeventhColumn(t *testing.T) {
 	if err := os.MkdirAll(assets, 0o755); err != nil {
 		t.Fatalf("建 assets 失败：%v", err)
 	}
-	if err := WriteManifestCopy(src, assets, false); err != nil {
+	if err := WriteManifestCopy(src, assets, testColumns, false); err != nil {
 		t.Fatalf("写副本失败：%v", err)
 	}
 	data, err := os.ReadFile(filepath.Join(assets, "nodes.csv"))

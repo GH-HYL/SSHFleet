@@ -121,8 +121,8 @@ _sshfleet() {
             compopt -o filenames
             mapfile -t COMPREPLY < <(compgen -f -- "$cur")
             return 0 ;;
-        # 自由填写的位置（命令、远端路径、秒数、节点号、备注、新密码）：一条都不出
-        -c|--command|-d|--download|-p|--path|-r|--remark|-t|--timeout|-T|--connect-timeout|-n|--number|--change-password)
+        # 自由填写的位置（命令、远端路径、秒数、节点号、备注）：一条都不出
+        -c|--command|-d|--download|-p|--path|-r|--remark|-t|--timeout|-T|--connect-timeout|-n|--number)
             COMPREPLY=()
             return 0 ;;
     esac

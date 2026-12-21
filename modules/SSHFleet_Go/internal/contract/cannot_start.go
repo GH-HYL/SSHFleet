@@ -161,6 +161,11 @@ const (
 	CannotStartRowSuPasswordMissing CannotStartKind = "row_su_password_missing"
 	CannotStartRowSuPasswordNewline CannotStartKind = "row_su_password_newline"
 
+	// 改密模式第 5 列新密码的三条逐行错：缺失、带换行、首尾空白。
+	CannotStartRowNewPasswordMissing    CannotStartKind = "row_new_password_missing"
+	CannotStartRowNewPasswordNewline    CannotStartKind = "row_new_password_newline"
+	CannotStartRowNewPasswordOuterSpace CannotStartKind = "row_new_password_outer_space"
+
 	// 凭据预检的三条：Place 是那一格（密码／口令），Value 是回显（可能被遮蔽），Origin 是
 	// 系统原话（没有就留空）。
 	CannotStartRowCredMissing    CannotStartKind = "row_cred_missing"
@@ -187,14 +192,6 @@ const (
 	CannotStartAnswerEmpty          CannotStartKind = "answer_empty"
 	CannotStartAnswerMissingTrigger CannotStartKind = "answer_missing_trigger"
 	CannotStartAnswerBadRegex       CannotStartKind = "answer_bad_regex"
-
-	CannotStartPasswdCipherEncrypted CannotStartKind = "passwd_cipher_encrypted"
-	CannotStartPasswdCipherPlain     CannotStartKind = "passwd_cipher_plain"
-	CannotStartPasswdUnreadable      CannotStartKind = "passwd_unreadable"
-	CannotStartPasswdUndecodable     CannotStartKind = "passwd_undecodable"
-	CannotStartPasswdProblems        CannotStartKind = "passwd_problems"
-	CannotStartPasswdNewline         CannotStartKind = "passwd_newline"
-	CannotStartPasswdOuterSpace      CannotStartKind = "passwd_outer_space"
 
 	// CannotStartKeyToolAlone 是一次给了两条以上密钥命令：Value 是逗号连起来的命令名。
 	CannotStartKeyToolAlone CannotStartKind = "cli_keytool_alone"

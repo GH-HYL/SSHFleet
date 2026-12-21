@@ -32,23 +32,9 @@ func Secret(s string) string {
 	return string(r[:2]) + marker + string(r[len(r)-2:])
 }
 
-// credentialColumns 是凭据在一条节点记录里的段号（0 起）：第 4 段密码或私钥路径、
-// 第 6 段 su 目标口令、第 7 段私钥口令。
-//
-// 只在这里定义一次：内联清单、清单副本、「这算不算带凭据的记录」三处都读它。
-// 第 4 段密钥登录时是私钥路径，不是凭据；遮罩这一层不知道这次加没加 `-k`，所以照遮——
-// 副本是给人排查用的，遮掉一个路径只是少一截线索，反过来漏掉一个口令是事故。
-const (
-	credentialPassword   = 3
-	credentialSuPassword = 5
-	credentialPassphrase = 6
-)
-
-var credentialColumns = []int{credentialPassword, credentialSuPassword, credentialPassphrase}
-
-// isCredentialColumn 这一段是不是凭据（清单副本按段号替换时用）。
-func isCredentialColumn(idx int) bool {
-	for _, col := range credentialColumns {
+// isMaskColumn 这一段是不是本次要遮的列（下标 0 起）；列集合由解析站随纸给，这里不认识执行模式。
+func isMaskColumn(idx int, columns []int) bool {
+	for _, col := range columns {
 		if col == idx {
 			return true
 		}
@@ -56,11 +42,11 @@ func isCredentialColumn(idx int) bool {
 	return false
 }
 
-// maskCredentialFields 把一条节点记录里每个凭据段都遮掉（第 4／6／7 列）。
+// maskCredentialFields 把一条节点记录里本次要遮的列都遮掉；空段不动。
 //
-// 内联清单与清单副本共用这一处：段号与遮法都只在这里，两处各判各的空（空段不动）。
-func maskCredentialFields(fields []string) {
-	for _, idx := range credentialColumns {
+// 内联清单与清单副本共用这一处：段号集合由调用方给，遮法只在这里。
+func maskCredentialFields(fields []string, columns []int) {
+	for _, idx := range columns {
 		if idx < len(fields) && strings.TrimSpace(fields[idx]) != "" {
 			fields[idx] = Secret(fields[idx])
 		}
@@ -87,42 +73,25 @@ func Scrub(text string, secrets ...string) string {
 
 // CommandLine 把整条命令行里带凭据的那几段遮掉，其余原样留着。
 //
-// 三个位置会带秘密：`--change-password` 的取值（改密模式的新密码）、`-f` 的内联清单
-// （`-f 1.2.3.4,22,root,pw` 把密码写在命令行里）、以及 `-f=` 这种等号写法。逐段判，
-// 不按位置猜——`-c 'echo -f 1.2.3.4,...'` 里的那段是正文，不是清单。
+// 两个位置会带秘密：`-f` 的内联清单（`-f 1.2.3.4,22,root,pw` 把密码写在命令行里）、
+// 以及 `-f=` 这种等号写法。逐段判，不按位置猜——`-c 'echo -f 1.2.3.4,...'` 里的那段
+// 是正文，不是清单。要遮哪些列由解析站随纸给（`columns`），改密时含第 5 列。
 //
-// encrypted（配置 `[credential] encrypt` 的原值）开着时，这三处装的是密文文件的路径，
+// encrypted（配置 `[credential] encrypt` 的原值）开着时那几处装的是密文文件的路径，
 // 一个都不遮——理由与 `InlineRecord` 同一条。
 //
 // 报告与日志里贴命令行只能贴这一版（老版 common.MaskCommandLine 同口径）。
-func CommandLine(argv []string, encrypted bool) []string {
+func CommandLine(argv []string, columns []int, encrypted bool) []string {
 	out := make([]string, len(argv))
-	maskNext := false
 	for i, a := range argv {
 		switch {
-		case maskNext:
-			out[i] = credentialCell(a, encrypted)
-			maskNext = false
-		case a == "--change-password":
-			out[i] = a
-			maskNext = true
-		case strings.HasPrefix(a, "--change-password="):
-			out[i] = "--change-password=" + credentialCell(strings.TrimPrefix(a, "--change-password="), encrypted)
-		case looksLikeInlineList(a):
-			out[i] = InlineRecord(a, encrypted)
-		case strings.HasPrefix(a, "-f=") && looksLikeInlineList(strings.TrimPrefix(a, "-f=")):
-			out[i] = "-f=" + InlineRecord(strings.TrimPrefix(a, "-f="), encrypted)
+		case looksLikeInlineList(a, columns):
+			out[i] = InlineRecord(a, columns, encrypted)
+		case strings.HasPrefix(a, "-f=") && looksLikeInlineList(strings.TrimPrefix(a, "-f="), columns):
+			out[i] = "-f=" + InlineRecord(strings.TrimPrefix(a, "-f="), columns, encrypted)
 		default:
 			out[i] = a
 		}
 	}
 	return out
-}
-
-// credentialCell 一格凭据值：加密开着时它是密文文件的路径，原样留着。
-func credentialCell(s string, encrypted bool) string {
-	if encrypted {
-		return s
-	}
-	return Secret(s)
 }

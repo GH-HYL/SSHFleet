@@ -284,13 +284,6 @@ func RefuseScriptTopReturn() FatalBody {
 		"把最外层的 return 改成 exit；要保留 return 的话，把脚本上传到目标机再用 -c 执行"))
 }
 
-// RefusePasswdEmpty `--change-password` 给了但只有空白。
-func RefusePasswdEmpty() FatalBody {
-	return shell(HeadCompliance, problemhint(
-		"--change-password 的新密码不能为空",
-		"后面跟这次要统一改成的新密码"))
-}
-
 // —— 阶段 05 的五条互斥、两条 `-a` 判据 ——
 //
 // 文案逐字照老版 `cli/check.go` 的 CheckArguments 与 `cli/answer.go` 的 checkAnswer*：

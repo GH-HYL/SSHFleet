@@ -27,7 +27,7 @@ func TestConfirmScreenScript(t *testing.T) {
 	p.Task.Script = &contract.ScriptTask{Path: "deploy.sh"}
 	p.Run.Interpreter = "bash"
 
-	got := stripANSI(ConfirmScreen(p, "ok.csv", "", false).Text())
+	got := stripANSI(ConfirmScreen(p, "ok.csv", false).Text())
 	if !strings.Contains(got, "▶ 脚本路径-→   deploy.sh") {
 		t.Fatalf("脚本屏没有脚本路径：\n%s", got)
 	}
@@ -36,7 +36,7 @@ func TestConfirmScreenScript(t *testing.T) {
 	}
 
 	p.Run.Interpreter = "python3"
-	got = stripANSI(ConfirmScreen(p, "ok.csv", "", false).Text())
+	got = stripANSI(ConfirmScreen(p, "ok.csv", false).Text())
 	if !strings.Contains(got, "▶ 解释器  -→   python3") {
 		t.Fatalf("解释器不是 bash 时要占一行：\n%s", got)
 	}
@@ -51,7 +51,7 @@ func TestConfirmScreenInterpreterWindowsPathIsNotBash(t *testing.T) {
 	p.Task.Script = &contract.ScriptTask{Path: "deploy.sh"}
 	p.Run.Interpreter = `C:\Python\bash`
 
-	got := stripANSI(ConfirmScreen(p, "ok.csv", "", false).Text())
+	got := stripANSI(ConfirmScreen(p, "ok.csv", false).Text())
 	if !strings.Contains(got, "▶ 解释器  -→   C:\\Python\\bash") {
 		t.Fatalf("归不出 bash 时这一行要照实印出配置里的原值：\n%s", got)
 	}
@@ -65,7 +65,7 @@ func TestConfirmScreenInterpreterLineForNoShell(t *testing.T) {
 	p.Run.NoShell = true
 	p.Shape = contract.Shape{Shell: contract.ShellRaw, Payload: contract.PayloadRawInline}
 
-	got := stripANSI(ConfirmScreen(p, "ok.csv", "", false).Text())
+	got := stripANSI(ConfirmScreen(p, "ok.csv", false).Text())
 	if !strings.Contains(got, "原样下发，本次不生效") {
 		t.Fatalf("--no-shell 时解释器行要换成提示：\n%s", got)
 	}
@@ -80,7 +80,7 @@ func TestConfirmScreenInterpreterLineForNoShellScript(t *testing.T) {
 	p.Run.NoShell = true
 	p.Shape = contract.Shape{Shell: contract.ShellRaw, Payload: contract.PayloadStdinFile}
 
-	got := stripANSI(ConfirmScreen(p, "ok.csv", "", false).Text())
+	got := stripANSI(ConfirmScreen(p, "ok.csv", false).Text())
 	if !strings.Contains(got, "脚本按 shebang 执行，本次不生效") {
 		t.Fatalf("脚本加 --no-shell 时解释器行要说按 shebang 跑：\n%s", got)
 	}
@@ -96,7 +96,7 @@ func TestConfirmScreenUpload(t *testing.T) {
 	p.Task.Path = "/opt/app/"
 	p.Run.Sudo = true // 出厂配置 sudo = true
 
-	got := stripANSI(ConfirmScreen(p, "ok.csv", "", false).Text())
+	got := stripANSI(ConfirmScreen(p, "ok.csv", false).Text())
 	for _, want := range []string{
 		"▶ 执行身份-→   root", // 出厂配置 sudo = true
 		"▶ 执行模式-→   上传模式",
@@ -115,7 +115,7 @@ func TestConfirmScreenDownload(t *testing.T) {
 	p.Task.Download = &contract.DownloadTask{RemotePath: "/var/log/app"}
 	p.Task.Path = "./logs"
 
-	got := stripANSI(ConfirmScreen(p, "ok.csv", "", false).Text())
+	got := stripANSI(ConfirmScreen(p, "ok.csv", false).Text())
 	remote := strings.Index(got, "▶ 远程路径-→   /var/log/app")
 	local := strings.Index(got, "▶ 本地路径-→   ./logs")
 	if remote < 0 || local < 0 || remote > local {
@@ -123,17 +123,17 @@ func TestConfirmScreenDownload(t *testing.T) {
 	}
 }
 
-// 改密屏：新密码只印遮过的形态。
+// 改密屏：不再有单值「新密码」行，第 5 列新密码由「清单列义」一行体现。
 func TestConfirmScreenPasswd(t *testing.T) {
 	p := plainPlan(contract.ModePasswd)
-	p.Task.Passwd = &contract.PasswdTask{Raw: "NewPass#1", NewPassword: "NewPass#1"}
+	p.Task.Passwd = &contract.PasswdTask{}
 
-	got := stripANSI(ConfirmScreen(p, "ok.csv", "N********", false).Text())
-	if !strings.Contains(got, "▶ 新密码  -→   N********") {
-		t.Fatalf("改密屏没有遮过的新密码：\n%s", got)
+	got := stripANSI(ConfirmScreen(p, "ok.csv", false).Text())
+	if strings.Contains(got, "新密码  -→") {
+		t.Fatalf("改密屏不该再有单值新密码行：\n%s", got)
 	}
-	if strings.Contains(got, "NewPass#1") {
-		t.Fatalf("明文新密码上了屏：\n%s", got)
+	if !strings.Contains(got, "清单列义") || !strings.Contains(got, "填写状态") {
+		t.Fatalf("改密屏缺清单列义或填写状态行：\n%s", got)
 	}
 }
 
@@ -145,7 +145,7 @@ func TestConfirmScreenAnswerRows(t *testing.T) {
 		{Value: "y", Triggers: []string{"是否继续", "continue"}},
 		{Value: "", Triggers: []string{"按回车"}},
 	}
-	got := stripANSI(ConfirmScreen(p, "ok.csv", "", false).Text())
+	got := stripANSI(ConfirmScreen(p, "ok.csv", false).Text())
 	for _, want := range []string{
 		"代填 1", "→   y → 是否继续、continue",
 		"代填 2", "→   （回车） → 按回车",
@@ -234,7 +234,7 @@ func TestConfirmScreenTimeoutRowPerMode(t *testing.T) {
 		},
 		{
 			mode: contract.ModePasswd,
-			task: func(p *contract.Plan) { p.Task.Passwd = &contract.PasswdTask{NewPassword: "NewPass#1"} },
+			task: func(p *contract.Plan) { p.Task.Passwd = &contract.PasswdTask{} },
 			want: "▶ 改密超时-→   60s",
 		},
 	}
@@ -244,7 +244,7 @@ func TestConfirmScreenTimeoutRowPerMode(t *testing.T) {
 		p.Run.TimeoutTransfer = 300
 		c.task(p)
 
-		got := stripANSI(ConfirmScreen(p, "ok.csv", "", false).Text())
+		got := stripANSI(ConfirmScreen(p, "ok.csv", false).Text())
 		if !strings.Contains(got, c.want) {
 			t.Fatalf("%s：超时那一行该是 %q\n整屏：\n%s", modeTitle(c.mode), c.want, got)
 		}
@@ -261,12 +261,12 @@ func TestConfirmScreenConcurrencyAdopted(t *testing.T) {
 	p.Nodes = []contract.Node{{IP: "10.0.0.1"}, {IP: "10.0.0.2"}}
 	p.Run.Concurrency = 2
 
-	adopted := ConfirmScreen(p, "ok.csv", "", true).Text()
+	adopted := ConfirmScreen(p, "ok.csv", true).Text()
 	if want := "\x1b[1m\x1b[38;5;214m2（已按建议修改）\x1b[0m"; !strings.Contains(adopted, want) {
 		t.Fatalf("采纳之后并发数那行该是 %q\n整屏（带转义）：%q", want, adopted)
 	}
 
-	plain := ConfirmScreen(p, "ok.csv", "", false).Text()
+	plain := ConfirmScreen(p, "ok.csv", false).Text()
 	if strings.Contains(plain, "已按建议修改") {
 		t.Fatalf("没采纳时不该有那句注：%q", plain)
 	}

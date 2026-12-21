@@ -98,6 +98,7 @@ var paperFields = []PaperField{
 	{"Node", "Port", PaperFact},
 	{"Node", "User", PaperFact},
 	{"Node", "Password", PaperFact},
+	{"Node", "NewPassword", PaperFact},
 	{"Node", "Key", PaperFact},
 	{"Node", "KeyPassword", PaperFact},
 	// su 的两格与它那一台的下发串：账号与口令是事实，成品串与 RunParams.Downlink 同类。
@@ -140,7 +141,6 @@ var paperFields = []PaperField{
 	{"RunMetaBody", "ScriptPath", PaperFact},
 	{"RunMetaBody", "Source", PaperFact},
 	{"RunMetaBody", "Target", PaperFact},
-	{"RunMetaBody", "NewPassword", PaperFact},
 	{"RunMetaBody", "ErrorKeywordsPath", PaperConfig},
 	{"RunMetaBody", "AnswerRaw", PaperFact},
 
@@ -168,8 +168,7 @@ var paperFields = []PaperField{
 	{"UploadTask", "Source", PaperFact},
 	{"UploadTask", "Skipped", PaperFact},
 	{"DownloadTask", "RemotePath", PaperFact},
-	{"PasswdTask", "Raw", PaperFact},
-	{"PasswdTask", "NewPassword", PaperFact},
+	// PasswdTask 只剩模式标记，没有裸 string 字段。
 
 	// 上传与传输（upload.go）
 	{"UploadFile", "Path", PaperFact},

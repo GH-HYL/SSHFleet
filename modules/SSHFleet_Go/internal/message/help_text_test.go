@@ -9,7 +9,7 @@ import "testing"
 func TestHelpDescByLongName(t *testing.T) {
 	cases := map[string]string{
 		"--command":         "在多台服务器上执行一条命令",
-		"--change-password": "批量改密：把清单里密码过期的账号改成同一个新密码",
+		"--change-password": "批量改密：把清单里密码过期的账号改成清单第 5 列写的各自新密码",
 		"--csv-file":        "节点清单：CSV 文件路径，或直接写一行节点信息（必填）",
 		"--number":          "并发数：同时操作几台，不填=全部并行",
 		"--timeout":         "命令跑完、文件传完的最长等待（秒）",

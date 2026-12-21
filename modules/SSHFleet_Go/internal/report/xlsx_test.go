@@ -186,6 +186,7 @@ func TestRunBacksUpManifestCopy(t *testing.T) {
 	}
 	l := ledgerForTables(t)
 	l.Resources.Manifest = manifest
+	l.Resources.ManifestFacts = contract.ManifestFacts{MaskColumns: []int{3, 5, 6}}
 
 	if _, err := Run(l, paths); err != nil {
 		t.Fatalf("跑报告站失败：%v", err)

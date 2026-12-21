@@ -63,7 +63,8 @@ func confirmFlow(p *contract.Plan) (Refusal, message.Line) {
 	}
 
 	// 五、参数屏 → 上传内容树 → 并发建议（可能重显一次屏）→ 确认问句。
-	ask.Show(message.ConfirmScreen(p, mask.InlineRecordIf(p.Resources.Manifest, p.Run.Encrypted), maskedNewPassword(p), false))
+	manifest := mask.InlineRecordIf(p.Resources.Manifest, p.Resources.ManifestFacts.MaskColumns, p.Run.Encrypted)
+	ask.Show(message.ConfirmScreen(p, manifest, false))
 	if p.Task.Upload != nil {
 		ask.Show(message.UploadTree(p))
 	}
@@ -73,7 +74,7 @@ func confirmFlow(p *contract.Plan) (Refusal, message.Line) {
 	}
 	if adopted.Text() != "" {
 		// 采纳了建议：参数屏重显一次，并发数那一行加粗并注明（ADR-0040 决定三）。
-		ask.Show(message.ConfirmScreen(p, mask.InlineRecordIf(p.Resources.Manifest, p.Run.Encrypted), maskedNewPassword(p), true))
+		ask.Show(message.ConfirmScreen(p, manifest, true))
 	}
 
 	switch ask.AskWith(message.Line{}, message.ExecConfirmPrompt(), true) {
@@ -89,14 +90,6 @@ func confirmFlow(p *contract.Plan) (Refusal, message.Line) {
 		ask.Show(message.UploadSkippedLine(p.Task.Upload.Skipped))
 	}
 	return nil, adopted
-}
-
-// maskedNewPassword 改密屏上那个新密码的形态：由闸门遮一次递过去（`message` 只许依赖契约）。
-func maskedNewPassword(p *contract.Plan) string {
-	if p.Task.Passwd == nil {
-		return ""
-	}
-	return mask.Secret(p.Task.Passwd.NewPassword)
 }
 
 // fallbackPending 这次有没有「脚本后缀没配到解释器」这件事。

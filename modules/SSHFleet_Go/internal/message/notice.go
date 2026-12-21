@@ -29,10 +29,25 @@ func NoticeLine(n contract.Notice) Line {
 	switch n.Kind {
 	case contract.NoticeManifestHeader:
 		return manifestheaderdropped()
-	case contract.NoticeUnusedKey:
-		return unusedkeynotice(n.Rows)
+	case contract.NoticeUnusedColumn:
+		return unusedColumnNotice(n)
 	}
 	return Line{}
+}
+
+// unusedColumnNotice 是「本次用不到的列写了值」那一句。
+//
+// 第 7 列（私钥口令）没加 -k 沿用原句；其余列写清列号、列名与原因。
+func unusedColumnNotice(n contract.Notice) Line {
+	if n.Role == contract.ColumnRoleKeyPassword {
+		return unusedkeynotice(n.Rows)
+	}
+	what := "第 " + strconv.Itoa(n.Column) + " 列写了 " + columnRoleLabel(n.Role, false)
+	one, many := "这个模式用不到，这一台忽略", "这个模式用不到，这几台忽略"
+	if n.Cause == contract.UnusedNoSu {
+		one, many = "本次没加 --su，这一台用不到", "本次没加 --su，这几台用不到"
+	}
+	return rowNotice(n.Rows, what, one, many)
 }
 
 // UnusedKeyNotice 是「清单第 7 列写了私钥口令、这次没加 -k」的那句提示。

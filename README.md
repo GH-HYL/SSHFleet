@@ -51,7 +51,7 @@ SSHFleet 是一个 **SSH 批量运维工具**：一条命令，批量操作清�
 | 批量执行命令      | 一条命令跑遍清单里的所有服务器，实时看进度                 |
 | 批量执行脚本      | 把本地脚本发到每台服务器执行（默认识别 `.sh` / `.py`，解释器可在配置里扩展） |
 | 交互代填          | 脚本在远端提问（选架构、选包格式等）时按预置的触发词自动填入内容（`-a`） |
-| 批量改密          | 把清单里密码过期的账号改成同一个新密码，工具自己认提示、自己喂（`--change-password`） |
+| 批量改密          | 把清单里密码过期的账号改成清单第 5 列给各自的新密码，工具自己认提示、自己喂（`--change-password`） |
 | 批量上传文件      | 本地文件/目录分发到每台服务器的指定位置                    |
 | 批量下载文件      | 收集每台服务器的文件/目录，按 IP 分目录存到本地            |
 | 危险命令防护      | 自动识别 `rm -rf /` 等危险命令，执行前提示风险并要求确认   |
@@ -250,14 +250,14 @@ SSHFleet -f "192.168.1.10,22,root,你的密码" -c "uptime"
 | 脚本 | `-s 脚本文件`             | 上传本地脚本并执行     | `-s deploy.sh`                        |
 | 上传 | `-u 本地路径 -p 远端目录` | 分发文件/目录到服务器  | `-u ./app.tar.gz -p /opt/`            |
 | 下载 | `-d 远端路径 -p 本地目录` | 收集服务器文件/目录    | `-d /opt/logs/app.log -p ./downloads` |
-| 改密 | `--change-password 新密码` | 把密码过期的账号改成同一个新密码 | `--change-password "你的新密码"` |
+| 改密 | `--change-password` | 把密码过期的账号改成清单第 5 列给各自的新密码 | `--change-password` |
 
 ```bash
 SSHFleet -f nodes.csv -c "df -h"
 SSHFleet -f nodes.csv -s deploy.sh
 SSHFleet -f nodes.csv -u ./app.tar.gz -p /opt/
 SSHFleet -f nodes.csv -d /opt/logs/app.log -p ./downloads
-SSHFleet -f nodes.csv --change-password "你的新密码"
+SSHFleet -f nodes.csv --change-password
 ```
 
 > [!IMPORTANT]
@@ -339,20 +339,24 @@ SSHFleet -f nodes.csv -s install.sh -a answer.csv
 
 ### 6.5 批量改密 `--change-password`
 
-一批服务器的密码同时到期了——很多系统这时会强制你先改密码，批量跑命令直接卡住。这条命令把它们的密码一次改成同一个新的：
+一批服务器的密码同时到期了——很多系统这时会强制你先改密码，批量跑命令直接卡住。这条命令把它们的密码一次改掉，**每台改成自己那一行第 5 列的新密码**：
 
 ```bash
-# 不开加密时：后面直接写新密码
-SSHFleet -f nodes.csv --change-password "你的新密码"
-
-# 开了加密时：后面写密文文件的绝对路径
-SSHFleet -f nodes.csv --change-password "/home/ops/.keys/newpw.sec"
+# 清单第 5 列写每台的新密码（不开加密写明文，开了加密写密文文件路径）
+SSHFleet -f nodes.csv --change-password
 ```
+
+```csv
+# IP, 端口, 用户名, 登录密码, 新密码
+192.168.1.10,22,root,old-pass,new-pass-10
+192.168.1.11,22,root,old-pass,new-pass-11
+```
+
+第 5 列每行必填、没有配置默认；加密时写本机绝对路径或配置凭据目录下的相对名。缺值、文件读不到、解不开、带首尾空白或换行都会在开跑前按行报全。
 
 **你不用配任何触发词**：远端会依次问「当前的密码」「新的密码」「重新输入」，工具自己匹配提示词、自己填。密码没到期的机器不会被改，单独归一类「密码未过期」并计入失败数。
 
 完整的判定规则与全部失败分类 → [1 使用手册](docs/1-使用手册.md) 的「2.6 批量改密 `--change-password`」；照着跑的完整例子 → [6 示例](docs/6-示例.md)。
-
 ### 6.6 脚本解释器（可配）
 
 命令模式（`-c`）与脚本模式（`-s`）用什么解释器跑，在配置文件的 `[interpreter]` 里定，随包默认 `.sh` 用 `bash`、`.py` 用 `python3`：

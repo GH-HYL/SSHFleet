@@ -49,7 +49,7 @@ func TestRefuseExclusivePairs(t *testing.T) {
 		{
 			name: "改密与身份开关",
 			plan: planOf(contract.ModePasswd, func(p *contract.Plan) {
-				p.Task.Passwd = &contract.PasswdTask{Raw: "pw"}
+				p.Task.Passwd = &contract.PasswdTask{}
 				p.Run.SudoGiven = true
 			}),
 			want: "选项/参数合规性检查未通过：--change-password 不能和 --sudo / --no-sudo 一起用",
@@ -57,7 +57,7 @@ func TestRefuseExclusivePairs(t *testing.T) {
 		{
 			name: "改密与 --no-shell",
 			plan: planOf(contract.ModePasswd, func(p *contract.Plan) {
-				p.Task.Passwd = &contract.PasswdTask{Raw: "pw"}
+				p.Task.Passwd = &contract.PasswdTask{}
 				p.Run.NoShell = true
 			}),
 			want: "选项/参数合规性检查未通过：--no-shell 只能和 -c 或 -s 一起使用",
@@ -80,7 +80,7 @@ func TestRefuseExclusivePairs(t *testing.T) {
 // 身份开关没在命令行上给过时不报：配置默认是 root 也一样。
 func TestPasswdWithConfigRootPasses(t *testing.T) {
 	plan := planOf(contract.ModePasswd, func(p *contract.Plan) {
-		p.Task.Passwd = &contract.PasswdTask{Raw: "pw"}
+		p.Task.Passwd = &contract.PasswdTask{}
 		p.Run.Sudo = true // 配置里的值，命令行没给
 	})
 	if r, _ := Run(plan, false); r != nil {

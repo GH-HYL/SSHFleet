@@ -270,11 +270,6 @@ func argumentRefusal(p *contract.Plan) Refusal {
 		return refuse(message.RefuseCommandEmpty())
 	}
 
-	// 改密的新密码只有空白（形态与解密由解析站判，闸门只管这一句）。
-	if passwd != nil && strings.TrimSpace(passwd.Raw) == "" {
-		return refuse(message.RefusePasswdEmpty())
-	}
-
 	// 下面两条是 `-a` 的：老版把它们放在材料自检之后（`-s` 那一段读完才轮到代填），
 	// 所以位置也在这段末尾。
 	// -a 的搭配冲突已由 shapeRefusal 判过；这里只剩 su 提示语碰撞与额度两条，同样读形状声明。

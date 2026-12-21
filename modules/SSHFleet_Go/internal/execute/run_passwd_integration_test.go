@@ -41,8 +41,9 @@ func passwdTarget(t *testing.T, admin contract.Node) (contract.Node, string) {
 func TestRunPasswdChangesPassword(t *testing.T) {
 	admin, _ := integrationTarget(t)
 	node, old := passwdTarget(t, admin)
+	node.NewPassword = passwdNewPassword
 
-	p := planFor(t, []contract.Node{node}, "--change-password", passwdNewPassword)
+	p := planFor(t, []contract.Node{node}, "--change-password")
 	item := runOne(t, context.Background(), p)
 
 	if !item.Connected {
@@ -83,8 +84,9 @@ func TestRunPasswdChangesPassword(t *testing.T) {
 // 这一条同时钉住方向：改密把「密码过期」当**入场信号**，带上中止词会在第 0 秒把自己杀掉。
 func TestRunPasswdNotExpired(t *testing.T) {
 	node, _ := integrationTarget(t)
+	node.NewPassword = passwdNewPassword
 
-	p := planFor(t, []contract.Node{node}, "--change-password", passwdNewPassword)
+	p := planFor(t, []contract.Node{node}, "--change-password")
 	item := runOne(t, context.Background(), p)
 
 	if !strings.Contains(item.ErrorText, "sshfleet.passwd.not_expired: ") {

@@ -31,24 +31,23 @@ const confirmTitle = "           SSHFleet - 执行选项/参数确认           
 
 // ConfirmScreen 是确认那一屏：横幅 + 一张两列表。
 //
-// manifest 与 maskedPassword 都是**已经遮过**的：内联清单里就写着密码、新密码更是凭据本身，
-// 都不能原样上屏。遮法住 mask，由调用方（闸门）取一次递进来——`message` 的依赖白名单里
-// 只有契约，不新开一条叶子之间的边。
-func ConfirmScreen(p *contract.Plan, manifest, maskedPassword string, concurrencyAdopted bool) Line {
+// manifest 是**已经遮过**的：内联清单里就写着密码，不能原样上屏。遮法住 mask，由调用方
+// （闸门）取一次递进来——`message` 的依赖白名单里只有契约，不新开一条叶子之间的边。
+func ConfirmScreen(p *contract.Plan, manifest string, concurrencyAdopted bool) Line {
 	border := strings.Repeat("═", len([]rune(confirmTitle))+10)
 
 	var b strings.Builder
 	b.WriteString("\n" + ansiCyan + "╔" + border + "╗" + ansiReset + "\n")
 	b.WriteString(ansiCyan + "║  " + confirmTitle + "  ║" + ansiReset + "\n")
 	b.WriteString(ansiCyan + "╚" + border + "╝" + ansiReset + "\n\n")
-	b.WriteString(infoTable(confirmRows(p, manifest, maskedPassword, concurrencyAdopted)))
+	b.WriteString(infoTable(confirmRows(p, manifest, concurrencyAdopted)))
 	return Line{s: b.String()}
 }
 
 // confirmRows 是那张表的行，次序照老版：模式与内容 → 清单与台数 → 执行参数。
 //
 // 空的一行（两列都空）在排版里落成一个换行，用来把表分块。
-func confirmRows(p *contract.Plan, manifest, maskedPassword string, concurrencyAdopted bool) [][2]string {
+func confirmRows(p *contract.Plan, manifest string, concurrencyAdopted bool) [][2]string {
 	var t [][2]string
 
 	// 执行身份行只在上传／下载／改密出现，外加命令与脚本加了 `--su` 的那一趟：
@@ -96,16 +95,16 @@ func confirmRows(p *contract.Plan, manifest, maskedPassword string, concurrencyA
 			[2]string{"本地路径", p.Task.Path},
 			[2]string{"", ""})
 	case contract.ModePasswd:
-		// 新密码是明确知道身份的凭据：按下确认之前看得见形态，但只看得到脱敏形态。
-		// 取解析后那份明文去遮（加密模式下原值是一份密文文件的路径，遮出来是一串路径，
-		// 屏上核不到这次到底要设什么）。
-		t = append(t, [2]string{modeRowLabel, modeTitle(p.Mode)},
-			[2]string{"新密码", maskedPassword})
+		// 新密码逐台在清单第 5 列，不再有单值行；由下方 `清单列义` 行的「新密码」列体现。
+		t = append(t, [2]string{modeRowLabel, modeTitle(p.Mode)})
 	}
 
 	t = append(t, answerRows(p)...)
+	legend, status := manifestColumnRows(p)
 	t = append(t,
 		[2]string{"节点清单", manifest},
+		[2]string{"清单列义", legend},
+		[2]string{"填写状态", status},
 		[2]string{"节点数量", strconv.Itoa(len(p.Nodes))},
 		[2]string{"并发数", concurrencyText(p, concurrencyAdopted)},
 		[2]string{"", ""},
@@ -290,10 +289,10 @@ func infoTable(rows [][2]string) string {
 			continue
 		}
 		label := r[0] + strings.Repeat(" ", maxLabel-DisplayWidth(r[0]))
-		// 值默认套橙色；自带样式的（以加粗开头，如「已按建议修改」那一行）原样输出，
+		// 值默认套橙色；自带样式的（以 ANSI 转义开头，如「已按建议修改」与填写状态行）原样输出，
 		// 免得外面再套一层——两层叠起来转义序列就与老版对不上。
 		value := ansiBrightOrange + r[1] + ansiReset
-		if strings.HasPrefix(r[1], ansiBold) {
+		if strings.HasPrefix(r[1], "\x1b[") {
 			value = r[1]
 		}
 		b.WriteString(ansiBrightCyan + "▶ " + label + "-→" + ansiReset + "   " + value + "\n")

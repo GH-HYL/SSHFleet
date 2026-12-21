@@ -81,7 +81,7 @@ func TestRefuseArguments(t *testing.T) {
 		{
 			name: "改密配 -p",
 			plan: planOf(contract.ModePasswd, func(p *contract.Plan) {
-				p.Task.Passwd = &contract.PasswdTask{Raw: "pw"}
+				p.Task.Passwd = &contract.PasswdTask{}
 				p.Task.Path = "/tmp"
 			}),
 			want: "选项/参数合规性检查未通过：--change-password 不能和 -p 一起用",

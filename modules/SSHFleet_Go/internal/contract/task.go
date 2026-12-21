@@ -99,12 +99,7 @@ type DownloadTask struct {
 	RemotePath string
 }
 
-// PasswdTask 改密模式：命令行给的新密码原值，以及解析出来的明文。
+// PasswdTask 改密模式：只剩模式标记这一格。
 //
-// Raw 是**原值**（加密开着时它是密文文件的绝对路径）：报告要印的是使用者敲了什么。
-// NewPassword 是 `credential` 解出来的明文，执行站拿它喂远端；报告站印之前自己调 `mask`
-// 现算遮好的形态——把已经遮好的值装进纸等于凭空多一格（ADR-0032 那条结构决定）。
-type PasswdTask struct {
-	Raw         string
-	NewPassword string
-}
+// 新密码逐台写在 `Node.NewPassword` 上（来源清单第 5 列），命令行不再带值、纸上不留单值副本。
+type PasswdTask struct{}

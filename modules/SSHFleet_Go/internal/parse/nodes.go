@@ -24,9 +24,10 @@ import (
 //
 // 私钥只带走路径，正文与口令到执行站认证那一步再读（那里才用得上 SSH 库）；
 // 老版在清单这一步就验 PEM，两版的差别记在 06 号单的 Comments 里。
+// 改密模式的新密码也从清单第 5 列逐行解出，同样在预检里一次校验完。
 
 // nodeColumns 清单的列语义：1 IP、2 端口、3 用户名、4 登录材料（密码登录＝密码、密钥登录＝
-// 私钥路径）、5 su 目标账号、6 su 目标口令、7 私钥口令。
+// 私钥路径）、5 su 目标账号（改密时＝新密码）、6 su 目标口令、7 私钥口令。
 //
 // 判据是「常用在前、稀有殿后」：前六列是常用面，第 7 列只服务「密钥登录且私钥带口令」。
 const nodeColumns = 7
@@ -37,6 +38,7 @@ const nodeColumns = 7
 // 放在同一格里，逐行补全时不必再判断「这个值解过没有」。
 type rowCred struct {
 	password        string
+	newPassword     string
 	keyPass         string
 	suPass          string
 	defaultPassword string
@@ -44,20 +46,20 @@ type rowCred struct {
 	configSuPass    string
 }
 
-// buildNodes 把清单补成一台台的机器。返回节点、要打给使用者的提示、以及「起不来」。
+// buildNodes 把清单补成一台台的机器。返回节点与「起不来」。
 //
-// useKey 定第 4 列的分义（密钥登录＝私钥路径，密码登录＝密码），su 定要不要补 su 账号与口令。
-// 两者都是「这次怎么跑」的一部分，所以由调用方给，不在这里回看命令行。
-func buildNodes(rows [][]string, cfg *settings, useKey, su bool) ([]contract.Node, []contract.Notice, *contract.CannotStart) {
-	creds, fail := precheckCredentials(rows, cfg, useKey, su)
+// useKey 定第 4 列的分义（密钥登录＝私钥路径，密码登录＝密码），su 定要不要补 su 账号与口令，
+// mode 定第 5 列在改密时按新密码读。它们都是「这次怎么跑」的一部分，所以由调用方给，
+// 不在这里回看命令行。
+func buildNodes(rows [][]string, cfg *settings, mode contract.Mode, useKey, su bool) ([]contract.Node, *contract.CannotStart) {
+	creds, fail := precheckCredentials(rows, cfg, mode, useKey, su)
 	if fail != nil {
-		return nil, nil, fail
+		return nil, fail
 	}
 
 	var (
-		nodes  []contract.Node
-		bad    []contract.CannotStartRow
-		unused []int
+		nodes []contract.Node
+		bad   []contract.CannotStartRow
 	)
 	for idx, raw := range rows {
 		row := padRow(raw)
@@ -108,7 +110,6 @@ func buildNodes(rows [][]string, cfg *settings, useKey, su bool) ([]contract.Nod
 		}
 
 		// 私钥口令只与**清单里那个私钥**成对；私钥取自配置时它不参与。
-		// 没加 -k 却写了第 7 列：这一格这次用不上，开工前说一声。
 		keyPass := ""
 		if keyPath != "" {
 			if keyPath == strings.TrimSpace(row[3]) {
@@ -116,8 +117,6 @@ func buildNodes(rows [][]string, cfg *settings, useKey, su bool) ([]contract.Nod
 			} else {
 				keyPass = creds[idx].configKeyPass
 			}
-		} else if strings.TrimSpace(row[6]) != "" {
-			unused = append(unused, lineNo)
 		}
 
 		// su 账号与口令：账号逐台不同，只有清单第 5 列这一处（第 6 列 > 配置 credential.su_password）。
@@ -156,6 +155,7 @@ func buildNodes(rows [][]string, cfg *settings, useKey, su bool) ([]contract.Nod
 			Port:        strconv.Itoa(port),
 			User:        user,
 			Password:    password,
+			NewPassword: creds[idx].newPassword,
 			Key:         keyPath,
 			KeyPassword: keyPass,
 			SuUser:      suUser,
@@ -163,17 +163,113 @@ func buildNodes(rows [][]string, cfg *settings, useKey, su bool) ([]contract.Nod
 		})
 	}
 
-	var notices []contract.Notice
-	if len(unused) > 0 {
-		notices = append(notices, contract.Notice{Kind: contract.NoticeUnusedKey, Rows: unused})
-	}
 	if len(bad) > 0 {
-		return nil, nil, cannotStartReason("nodelist", contract.CannotStartReason{
+		return nil, cannotStartReason("nodelist", contract.CannotStartReason{
 			Kind: contract.CannotStartNodeRows,
 			Rows: bad,
 		})
 	}
-	return nodes, notices, nil
+	return nodes, nil
+}
+
+// manifestFactsOf 读清单时一次汇总每列的角色、填写状态与本次要遮的列。
+//
+// 只装汇总事实：每格去掉空白后非空算有值；用不到的列若任一行有值记作「用不到却有值」。
+func manifestFactsOf(rows [][]string, mode contract.Mode, useKey, su bool) contract.ManifestFacts {
+	roles := [nodeColumns]contract.ColumnRole{
+		contract.ColumnRoleIP,
+		contract.ColumnRolePort,
+		contract.ColumnRoleUser,
+	}
+	if useKey {
+		roles[3] = contract.ColumnRoleKeyPath
+	} else {
+		roles[3] = contract.ColumnRoleLoginPassword
+	}
+	switch {
+	case mode == contract.ModePasswd:
+		roles[4] = contract.ColumnRoleNewPassword
+	case su:
+		roles[4] = contract.ColumnRoleSuUser
+	}
+	if su {
+		roles[5] = contract.ColumnRoleSuPassword
+	}
+	if useKey {
+		roles[6] = contract.ColumnRoleKeyPassword
+	}
+
+	var filled [nodeColumns]int
+	for _, raw := range rows {
+		row := padRow(raw)
+		for i := 0; i < nodeColumns; i++ {
+			if strings.TrimSpace(row[i]) != "" {
+				filled[i]++
+			}
+		}
+	}
+
+	facts := contract.ManifestFacts{Columns: make([]contract.ManifestColumn, nodeColumns)}
+	for i := 0; i < nodeColumns; i++ {
+		fill := contract.ColumnFillEmpty
+		if filled[i] > 0 {
+			switch {
+			case roles[i] == contract.ColumnRoleNone:
+				fill = contract.ColumnFillUnusedFilled
+			case filled[i] == len(rows):
+				fill = contract.ColumnFillFull
+			default:
+				fill = contract.ColumnFillPartial
+			}
+		}
+		facts.Columns[i] = contract.ManifestColumn{Role: roles[i], Fill: fill}
+	}
+	if mode == contract.ModePasswd {
+		facts.MaskColumns = []int{3, 4, 5, 6}
+	} else {
+		facts.MaskColumns = []int{3, 5, 6}
+	}
+	return facts
+}
+
+// unusedColumnNotices 把本次用不到却写了值的列转成提示事实。
+//
+// 按列各生成一条，带行号与用不到的原因；第 7 列没加 -k 仍归 NoKey，其余看模式定原因。
+func unusedColumnNotices(rows [][]string, facts contract.ManifestFacts, mode contract.Mode) []contract.Notice {
+	var out []contract.Notice
+	for i, col := range facts.Columns {
+		if col.Role != contract.ColumnRoleNone || col.Fill != contract.ColumnFillUnusedFilled {
+			continue
+		}
+		var lines []int
+		for idx, raw := range rows {
+			if strings.TrimSpace(padRow(raw)[i]) != "" {
+				lines = append(lines, idx+1)
+			}
+		}
+		role := contract.ColumnRoleSuUser
+		switch i {
+		case 5:
+			role = contract.ColumnRoleSuPassword
+		case 6:
+			role = contract.ColumnRoleKeyPassword
+		}
+		cause := contract.UnusedByMode
+		switch {
+		case i == 6:
+			cause = contract.UnusedNoKey
+		case mode == contract.ModeCommand || mode == contract.ModeScript:
+			cause = contract.UnusedNoSu
+		}
+		out = append(out, contract.Notice{
+			Kind:   contract.NoticeUnusedColumn,
+			Column: i + 1,
+			Role:   role,
+			Cause:  cause,
+			Rows:   lines,
+		})
+	}
+	return out
 }
 
 // suUserBad 账号名里 su 认不了的东西：以 `-` 开头（会被当选项）、含空白（这一格被拆成了两段）。
@@ -186,13 +282,15 @@ func suUserBad(name string) bool {
 // precheckCredentials 第一遍：把每一行与配置里的密码／口令解成明文，一处不对就整批停。
 //
 // 只解这一趟真会用到的格子：密码登录才解第 4 列（密钥登录时那一格是私钥路径，永远明文），
-// 密钥登录才解第 7 列，加了 `--su` 才解第 6 列。用不到的格子写着密文文件名也不该拦下这一趟。
+// 密钥登录才解第 7 列，加了 `--su` 才解第 6 列，改密才解第 5 列新密码。用不到的格子写着
+// 密文文件名也不该拦下这一趟。
 //
 // 报错格式照老版：先一句「CSV凭据预检查失败，共 N 处错误：」，再一行一处。
 // 回显的值像路径就原样给（排查要看的就是它），不像路径的遮起来——加密刚打开时清单常
 // 还是明文密码，而这段字要进终端与工具日志。
-func precheckCredentials(rows [][]string, cfg *settings, useKey, su bool) ([]rowCred, *contract.CannotStart) {
+func precheckCredentials(rows [][]string, cfg *settings, mode contract.Mode, useKey, su bool) ([]rowCred, *contract.CannotStart) {
 	creds := make([]rowCred, len(rows))
+	passwd := mode == contract.ModePasswd
 
 	defaultPassword, defErr := resolveSecret(cfg.account.Password, cfg)
 	configKeyPass, confErr := resolveSecret(cfg.credentialCfg.KeyPassword, cfg)
@@ -205,6 +303,32 @@ func precheckCredentials(rows [][]string, cfg *settings, useKey, su bool) ([]row
 		creds[idx].defaultPassword = defaultPassword
 		creds[idx].configKeyPass = configKeyPass
 		creds[idx].configSuPass = configSuPass
+
+		if passwd {
+			rawNew := row[4]
+			if strings.TrimSpace(rawNew) == "" {
+				bad = append(bad, contract.CannotStartRow{
+					Line:  lineNo,
+					IP:    row[0],
+					Items: []contract.CannotStartReason{{Kind: contract.CannotStartRowNewPasswordMissing}},
+				})
+				continue
+			}
+			plain, err := resolveSecret(rawNew, cfg)
+			if err != nil {
+				bad = append(bad, credRow(lineNo, row[0], "第 5 列新密码", rawNew, err))
+				continue
+			}
+			if kind := passwdShapeProblem(plain); kind != "" {
+				bad = append(bad, contract.CannotStartRow{
+					Line:  lineNo,
+					IP:    row[0],
+					Items: []contract.CannotStartReason{{Kind: kind}},
+				})
+				continue
+			}
+			creds[idx].newPassword = plain
+		}
 
 		if !useKey {
 			// 判空看去空白后的值，送出去的是原值：口令首尾的空格也是口令的一部分。
@@ -349,7 +473,7 @@ func credKind(err error) contract.CannotStartKind {
 //
 // 加密关着：那一格就是密码本身，原样交回（不修剪空白——本程序不替使用者改凭据）。
 // 加密开着：那一格是密文文件的路径；相对名先拼 `secret_dir`（只服务清单第 4 列密码登录时、
-// 第 6、7 列与配置里的凭据字段，别处不用它），再交给凭据包解。
+// 第 5 列改密新密码时、第 6、7 列与配置里的凭据字段，别处不用它），再交给凭据包解。
 func resolveSecret(raw string, cfg *settings) (string, error) {
 	if !cfg.credentialCfg.Encrypt {
 		return raw, nil

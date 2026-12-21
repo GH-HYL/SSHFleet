@@ -94,7 +94,7 @@ func runMetaBodyOf(p *contract.Plan, argv []string, cfg *settings) contract.RunM
 		body.Source = p.Task.Download.RemotePath
 		body.Target = p.Task.Path
 	case p.Task.Passwd != nil:
-		body.NewPassword = p.Task.Passwd.NewPassword
+		// 新密码逐台在节点上，报告只写固定来源说明，不封具体密码值。
 	}
 	return body
 }

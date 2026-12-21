@@ -137,7 +137,7 @@ func StatisticsLine(l contract.Ledger, showTips bool, keywordsPath string) Line 
 //
 // 输入全来自第三张纸与运行上下文那段密文：报告站是唯一解得开的地方，解出来的
 // 命令行与清单路径**已经遮过秘密**，这里只管排版。
-func ReportText(l contract.Ledger, body contract.RunMetaBody, maskedArgv []string, maskedManifest, maskedPassword string) string {
+func ReportText(l contract.Ledger, body contract.RunMetaBody, maskedArgv []string, maskedManifest string) string {
 	var b strings.Builder
 
 	b.WriteString(reportHeadline + "\n")
@@ -160,9 +160,8 @@ func ReportText(l contract.Ledger, body contract.RunMetaBody, maskedArgv []strin
 		fmt.Fprintf(&b, "  远程路径： %s\n", body.Source)
 		fmt.Fprintf(&b, "  本地路径： %s\n", body.Target)
 	case contract.ModePasswd:
-		// 新密码是明确知道身份的凭据：报告属归档产物，只留脱敏形态。
-		// 印之前由报告站自己调 mask 现算——密文里装的是明文（遮不是一格字段）。
-		fmt.Fprintf(&b, "  新密码： %s\n", maskedPassword)
+		// 新密码逐台在清单第 5 列，报告只记固定来源说明，不印任何具体密码值。
+		fmt.Fprintf(&b, "  新密码： 清单第 5 列（每台各自）\n")
 	}
 	fmt.Fprintf(&b, "  节点清单： %s\n", maskedManifest)
 	fmt.Fprintf(&b, "  节点数量： %d\n", l.Total)

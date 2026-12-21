@@ -101,7 +101,7 @@ func planForTweaked(t *testing.T, nodes []contract.Node, tweak func(string) stri
 	manifest := filepath.Join(dir, "nodes.csv")
 	var b strings.Builder
 	for _, n := range nodes {
-		fmt.Fprintf(&b, "%s,%s,%s,%s\n", n.IP, n.Port, n.User, n.Password)
+		fmt.Fprintf(&b, "%s,%s,%s,%s,%s\n", n.IP, n.Port, n.User, n.Password, n.NewPassword)
 	}
 	if err := os.WriteFile(manifest, []byte(b.String()), 0o644); err != nil {
 		t.Fatalf("写临时清单失败：%v", err)

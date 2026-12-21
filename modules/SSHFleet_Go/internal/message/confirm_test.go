@@ -18,16 +18,24 @@ func stripANSI(s string) string { return ansi.ReplaceAllString(s, "") }
 
 func confirmTestPlan() *contract.Plan {
 	return &contract.Plan{
-		Mode:      contract.ModeCommand,
-		Task:      contract.Task{Command: &contract.CommandTask{Text: "uptime"}},
-		Resources: contract.Resources{Manifest: "ok.csv"},
-		Nodes:     []contract.Node{{IP: "10.0.0.1"}},
-		Run:       contract.RunParams{TimeoutConnect: 10, TimeoutExecute: 60, Remark: "uptime"},
+		Mode: contract.ModeCommand,
+		Task: contract.Task{Command: &contract.CommandTask{Text: "uptime"}},
+		Resources: contract.Resources{
+			Manifest: "ok.csv",
+			ManifestFacts: contract.ManifestFacts{Columns: []contract.ManifestColumn{
+				{Role: contract.ColumnRoleIP, Fill: contract.ColumnFillFull},
+				{Role: contract.ColumnRolePort, Fill: contract.ColumnFillFull},
+				{Role: contract.ColumnRoleUser, Fill: contract.ColumnFillFull},
+				{Role: contract.ColumnRoleLoginPassword, Fill: contract.ColumnFillFull},
+			}},
+		},
+		Nodes: []contract.Node{{IP: "10.0.0.1"}},
+		Run:   contract.RunParams{TimeoutConnect: 10, TimeoutExecute: 60, Remark: "uptime"},
 	}
 }
 
 func TestConfirmScreenLooksLikeOldTool(t *testing.T) {
-	got := stripANSI(ConfirmScreen(confirmTestPlan(), "ok.csv", "", false).Text())
+	got := stripANSI(ConfirmScreen(confirmTestPlan(), "ok.csv", false).Text())
 
 	want := "\n" +
 		"╔════════════════════════════════════════════════════╗\n" +
@@ -38,6 +46,8 @@ func TestConfirmScreenLooksLikeOldTool(t *testing.T) {
 		"▶ 命令内容-→   uptime\n" +
 		"\n" +
 		"▶ 节点清单-→   ok.csv\n" +
+		"▶ 清单列义-→   IP     端口   用户名 登录密码\n" +
+		"▶ 填写状态-→   已填写 已填写 已填写 已填写\n" +
 		"▶ 节点数量-→   1\n" +
 		"▶ 并发数  -→   1（全部并行）\n" +
 		"\n" +
@@ -55,7 +65,7 @@ func TestConfirmScreenSaysAllParallelWhenUnset(t *testing.T) {
 	p := confirmTestPlan()
 	p.Nodes = []contract.Node{{IP: "a"}, {IP: "b"}, {IP: "c"}}
 
-	if got := stripANSI(ConfirmScreen(p, "ok.csv", "", false).Text()); !strings.Contains(got, "▶ 并发数  -→   3（全部并行）") {
+	if got := stripANSI(ConfirmScreen(p, "ok.csv", false).Text()); !strings.Contains(got, "▶ 并发数  -→   3（全部并行）") {
 		t.Fatalf("没标「全部并行」：\n%s", got)
 	}
 }
@@ -67,7 +77,7 @@ func TestConfirmScreenShowsGivenConcurrency(t *testing.T) {
 	p.Nodes = []contract.Node{{IP: "a"}, {IP: "b"}, {IP: "c"}, {IP: "d"}, {IP: "e"}}
 	p.Run.Concurrency = 4
 
-	got := stripANSI(ConfirmScreen(p, "ok.csv", "", false).Text())
+	got := stripANSI(ConfirmScreen(p, "ok.csv", false).Text())
 	if !strings.Contains(got, "▶ 并发数  -→   4\n") {
 		t.Fatalf("并发数不对：\n%s", got)
 	}
@@ -83,7 +93,7 @@ func TestConfirmScreenCapsConcurrencyAtNodeCount(t *testing.T) {
 	p.Nodes = []contract.Node{{IP: "a"}, {IP: "b"}, {IP: "c"}, {IP: "d"}, {IP: "e"}}
 	p.Run.Concurrency = 100
 
-	got := stripANSI(ConfirmScreen(p, "ok.csv", "", false).Text())
+	got := stripANSI(ConfirmScreen(p, "ok.csv", false).Text())
 	if !strings.Contains(got, "▶ 并发数  -→   5\n") {
 		t.Fatalf("`-n 100` 配五台该印 5：\n%s", got)
 	}
@@ -97,7 +107,7 @@ func TestConfirmScreenOmitsEmptyRemark(t *testing.T) {
 	p := confirmTestPlan()
 	p.Run.Remark = ""
 
-	if got := stripANSI(ConfirmScreen(p, "ok.csv", "", false).Text()); strings.Contains(got, "备注") {
+	if got := stripANSI(ConfirmScreen(p, "ok.csv", false).Text()); strings.Contains(got, "备注") {
 		t.Fatalf("空备注不该占一行：\n%s", got)
 	}
 }

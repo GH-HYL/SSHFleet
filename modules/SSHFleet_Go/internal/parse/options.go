@@ -19,7 +19,7 @@ type option struct {
 	batchOrder int
 }
 
-// options 二十一条：十三条带值、八条开关。顺序即帮助显示顺序（老版同序，`--su` 排在两个
+// options 二十一条：十二条带值、九条开关。顺序即帮助显示顺序（老版同序，`--su` 排在两个
 // 身份开关之后）。
 var options = []option{
 	{"-c", "--command", true, 1},
@@ -37,7 +37,7 @@ var options = []option{
 	{"-r", "--remark", true, 9},
 	{"", "--no-shell", false, 13},
 	{"", "--yes", false, 0},
-	{"", "--change-password", true, 5},
+	{"", "--change-password", false, 5},
 	{"-a", "--answer", true, 0},
 	{"-k", "--key", false, 12},
 	{"", "--gen-key", false, 0},

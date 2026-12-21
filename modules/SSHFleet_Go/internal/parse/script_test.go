@@ -105,7 +105,7 @@ func TestScriptBodyTrimmedOnce(t *testing.T) {
 // 命令模式仍取命令解释器；上传、下载、改密三支的解释器为空。
 func TestInterpreterOnlyForCommandAndScript(t *testing.T) {
 	dir := writeTempConfig(t)
-	manifest := writeFile(t, dir, "ok.csv", "10.0.0.1,22,root,pw\n")
+	manifest := writeFile(t, dir, "ok.csv", "10.0.0.1,22,root,pw,NewPass#1\n")
 	target := filepath.Join(dir, "logs")
 	if err := os.Mkdir(target, 0o755); err != nil {
 		t.Fatalf("造目录失败：%v", err)
@@ -124,7 +124,7 @@ func TestInterpreterOnlyForCommandAndScript(t *testing.T) {
 		{"命令模式", []string{"-c", "uptime"}, "bash"},
 		{"上传", []string{"-u", upload, "-p", "/tmp/"}, ""},
 		{"下载", []string{"-d", "/tmp/x", "-p", target}, ""},
-		{"改密", []string{"--change-password", "pw"}, ""},
+		{"改密", []string{"--change-password"}, ""},
 	}
 	for _, c := range cases {
 		p, _, fail := buildPlan(cfg, scan(append([]string{"sshfleet", "-f", manifest}, c.argv...)))

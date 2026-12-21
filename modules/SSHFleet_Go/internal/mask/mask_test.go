@@ -5,6 +5,9 @@ import (
 	"testing"
 )
 
+// 默认的凭据列：第 4 列密码或私钥路径、第 6 列 su 口令、第 7 列私钥口令。
+var testColumns = []int{3, 5, 6}
+
 // 遮秘密那一件事：遮过之后找不到原值，没遮的部分一字不变。
 func TestSecretKeepsShapeNotContent(t *testing.T) {
 	cases := []struct{ in, want string }{
@@ -24,7 +27,7 @@ func TestSecretKeepsShapeNotContent(t *testing.T) {
 	}
 }
 
-// 内联清单：只遮凭据那几段，其余原样；读不成一条记录的不动。
+// 内联清单：只遮给定的凭据列，其余原样；读不成一条记录的不动。
 func TestInlineRecordMasksCredentialColumns(t *testing.T) {
 	cases := []struct{ in, want string }{
 		{"10.0.0.1,22,root,pw", "10.0.0.1,22,root,****"},
@@ -35,16 +38,28 @@ func TestInlineRecordMasksCredentialColumns(t *testing.T) {
 		{"10.0.0.1,22,root,\"p,w\",/k,kp", "10.0.0.1,22,root,****,/k,****"}, // 引号里的逗号不算分列
 	}
 	for _, c := range cases {
-		if got := InlineRecordIf(c.in, false); got != c.want {
+		if got := InlineRecordIf(c.in, testColumns, false); got != c.want {
 			t.Fatalf("InlineRecordIf(%q)\n got=%q\nwant=%q", c.in, got, c.want)
 		}
+	}
+}
+
+// 改密模式在第 5 列写新密码：列集合含下标 4 时第 5 列也得遮；不含时它是 su账号，原样留着。
+func TestManifestMaskColumns(t *testing.T) {
+	const inline = "10.0.0.1,22,root,rootpw,newpass,supw,keypw"
+	passwdCols := []int{3, 4, 5, 6}
+	if got := InlineRecordIf(inline, passwdCols, false); got != "10.0.0.1,22,root,ro****pw,ne****ss,****,ke****pw" {
+		t.Fatalf("改密模式第 5 列没遮：%q", got)
+	}
+	if got := InlineRecordIf(inline, testColumns, false); got != "10.0.0.1,22,root,ro****pw,newpass,****,ke****pw" {
+		t.Fatalf("非改密模式第 5 列不该遮：%q", got)
 	}
 }
 
 // 遮过之后原文不许出现在结果里——这条是这一整件事的目的。
 func TestInlineRecordHidesPassword(t *testing.T) {
 	const in = "10.0.0.1,22,root,hunter2,/k/id_rsa,secretpass"
-	got := InlineRecord(in, false)
+	got := InlineRecord(in, testColumns, false)
 	for _, secret := range []string{"hunter2", "secretpass"} {
 		if strings.Contains(got, secret) {
 			t.Fatalf("%q 还在结果里：%s", secret, got)
@@ -55,7 +70,7 @@ func TestInlineRecordHidesPassword(t *testing.T) {
 	}
 }
 
-// 命令行脱敏：三个位置会带秘密，其余段一个字都不许动。
+// 命令行脱敏：内联清单那几段按给定列遮，其余段一个字都不许动。
 //
 // 期望值写成字面量：遮只有一种形态（前二后二），内联记录那几段也一样（建站 07 第六节）。
 func TestCommandLineMasksCredentialPositions(t *testing.T) {
@@ -75,14 +90,9 @@ func TestCommandLineMasksCredentialPositions(t *testing.T) {
 			want: []string{"sshfleet", "-f=10.0.0.1,22,root,hu****r2", "-c", "uptime"},
 		},
 		{
-			name: "改密的新密码（空格写法）",
-			argv: []string{"sshfleet", "--change-password", "Ne#wpass", "-f", "u1.csv"},
-			want: []string{"sshfleet", "--change-password", "Ne****ss", "-f", "u1.csv"},
-		},
-		{
-			name: "改密的新密码（等号写法）",
-			argv: []string{"sshfleet", "--change-password=Ne#wpass"},
-			want: []string{"sshfleet", "--change-password=Ne****ss"},
+			name: "改密裸开关后面跟的是 -f 不是密码",
+			argv: []string{"sshfleet", "--change-password", "-f", "u1.csv"},
+			want: []string{"sshfleet", "--change-password", "-f", "u1.csv"},
 		},
 		{
 			name: "命令正文里长得像内联清单的那一段不动",
@@ -91,7 +101,7 @@ func TestCommandLineMasksCredentialPositions(t *testing.T) {
 		},
 	}
 	for _, c := range cases {
-		got := CommandLine(c.argv, false)
+		got := CommandLine(c.argv, testColumns, false)
 		if len(got) != len(c.want) {
 			t.Fatalf("%s：段数不对：%v", c.name, got)
 		}
@@ -106,7 +116,7 @@ func TestCommandLineMasksCredentialPositions(t *testing.T) {
 // 遮完不该动调用方的切片：报告与日志各拿一份，谁改都不该影响对方。
 func TestCommandLineDoesNotTouchCallerSlice(t *testing.T) {
 	argv := []string{"sshfleet", "-f", "10.0.0.1,22,root,hunter2"}
-	_ = CommandLine(argv, false)
+	_ = CommandLine(argv, testColumns, false)
 	if argv[2] != "10.0.0.1,22,root,hunter2" {
 		t.Fatalf("原切片被改了：%v", argv)
 	}
@@ -136,21 +146,20 @@ func TestScrubUsesSameForm(t *testing.T) {
 // 期望值是字面量：同一组输入在加密关着时必须遮，开着时不许动——两档并排放在一起，
 // 谁把开关接反了立刻红。
 func TestEncryptedKeepsPathsAndStillMasksPlaintext(t *testing.T) {
-	const inline = "10.0.0.1,22,root,/mnt/c/keys/pw.txt,/k/id_rsa,pass.txt"
-	if got := InlineRecordIf(inline, true); got != inline {
+	const inline = "10.0.0.1,22,root,/mnt/c/keys/pw.txt,newpass,/k/id_rsa,pass.txt"
+	if got := InlineRecordIf(inline, testColumns, true); got != inline {
 		t.Fatalf("加密开着不该遮路径：\n got=%q\nwant=%q", got, inline)
 	}
 	// 关着时同一条记录就是明文，照遮（前二后二）。
-	if got := InlineRecordIf(inline, false); !strings.Contains(got, "/m****xt") {
+	if got := InlineRecordIf(inline, testColumns, false); !strings.Contains(got, "/m****xt") {
 		t.Fatalf("加密关着该照遮：%q", got)
 	}
 
-	const argv = "sshfleet,--change-password,/mnt/c/keys/new.txt,-f,10.0.0.1,22,root,/mnt/c/keys/pw.txt"
-	in := strings.Split(argv, ",")
-	if got := CommandLine(in, true); strings.Join(got, ",") != argv {
+	argv := []string{"sshfleet", "--change-password", "-f", "10.0.0.1,22,root,/mnt/c/keys/pw.txt,newpass"}
+	if got := CommandLine(argv, testColumns, true); strings.Join(got, "\n") != strings.Join(argv, "\n") {
 		t.Fatalf("加密开着不该遮路径：%v", got)
 	}
-	if got := CommandLine(in, false); strings.Join(got, ",") == argv {
+	if got := CommandLine(argv, testColumns, false); strings.Join(got, "\n") == strings.Join(argv, "\n") {
 		t.Fatalf("加密关着必须遮，实际原样：%v", got)
 	}
 }
@@ -159,16 +168,13 @@ func TestEncryptedKeepsPathsAndStillMasksPlaintext(t *testing.T) {
 func TestEmptyCredentialCellStaysEmpty(t *testing.T) {
 	for _, encrypted := range []bool{false, true} {
 		const in = "10.0.0.1,22,root,,/k/id_rsa,"
-		if got := InlineRecordIf(in, encrypted); got != in {
+		if got := InlineRecordIf(in, testColumns, encrypted); got != in {
 			t.Fatalf("encrypted=%v：空段被动过了 %q", encrypted, got)
 		}
 	}
 }
 
 // 引号不成对的值不遮、原样返回：读不出就不是内联清单。
-//
-// 这四条与 `criterion.ReadCSVRows` 那条用例是同一组输入——取值侧读不出、遮罩侧也不认，
-// 两边同一把尺子（本议题 `audit.md` §三·1 里的那四条）。
 func TestInlineRecordIfLeavesMalformedAlone(t *testing.T) {
 	for _, raw := range []string{
 		`10.0.0.1,22,root,p"w`,
@@ -176,18 +182,17 @@ func TestInlineRecordIfLeavesMalformedAlone(t *testing.T) {
 		`10.0.0.1,22,root,pw"`,
 		`10.0.0.1,22,ro"ot,pw`,
 	} {
-		if got := InlineRecordIf(raw, false); got != raw {
+		if got := InlineRecordIf(raw, testColumns, false); got != raw {
 			t.Errorf("畸形值不该被遮：%q → %q", raw, got)
 		}
 	}
 }
 
-// TestInlineRecordMasksSeventhColumn 七列的行：第 4 列（登录材料）、第 6 列（su 口令）、
-// 第 7 列（私钥口令）三段凭据都遮。
+// 七列的行：第 4 列（登录材料）、第 6 列（su 口令）、第 7 列（私钥口令）三段凭据都遮。
 func TestInlineRecordMasksSeventhColumn(t *testing.T) {
 	in := "10.0.0.1,22,root,rootpass,/k/id_rsa,supass,keypass"
 	want := "10.0.0.1,22,root,ro****ss,/k/id_rsa,su****ss,ke****ss"
-	if got := InlineRecordIf(in, false); got != want {
+	if got := InlineRecordIf(in, testColumns, false); got != want {
 		t.Fatalf("七列的内联记录没遮全\n got=%q\nwant=%q", got, want)
 	}
 }

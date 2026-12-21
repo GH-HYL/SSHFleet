@@ -26,7 +26,7 @@ const goldenHelp = `SSHFleet - 批量 SSH 运维工具（命令/脚本执行、�
     -s --script                           在多台服务器上执行一个本地脚本
     -u --upload                           把本地文件或目录上传到服务器
     -d --download                         从服务器下载文件或目录到本地
-       --change-password                  批量改密：把清单里密码过期的账号改成同一个新密码
+       --change-password                  批量改密：把清单里密码过期的账号改成清单第 5 列写的各自新密码
 
   清单与目标路径
     -f --csv-file                         节点清单：CSV 文件路径，或直接写一行节点信息（必填）
@@ -56,7 +56,7 @@ const goldenHelp = `SSHFleet - 批量 SSH 运维工具（命令/脚本执行、�
   执行命令:   PROG -f nodes.csv -c "ls -l"
   执行脚本:   PROG -f nodes.csv -s deploy.sh
   代填执行:   PROG -f nodes.csv -s deploy.sh -a "y,是否继续"
-  批量改密:   PROG -f nodes.csv --change-password "新密码"
+  批量改密:   PROG -f nodes.csv --change-password
   上传文件:   PROG -f nodes.csv -u ./dist/app -p /opt/app/
   下载文件:   PROG -f nodes.csv -d /var/log/app -p ./logs/
   用密钥登录: PROG -f nodes.csv -c "uptime" -k
