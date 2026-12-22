@@ -354,9 +354,10 @@ func materials(p *contract.Plan, cfg *settings, given map[string]bool, vals map[
 			return fail
 		}
 		p.Nodes = nodes
-		facts := manifestFactsOf(m.rows, p.Mode, given["--key"], given["--su"])
+		rules := columnRules(p.Mode, given["--key"], given["--su"])
+		facts := manifestFactsWithRules(m.rows, rules)
 		p.Resources.ManifestFacts = facts
-		p.Notices = append(p.Notices, unusedColumnNoticesAt(m.rows, m.lines, facts, p.Mode)...)
+		p.Notices = append(p.Notices, unusedColumnNoticesAt(m.rows, m.lines, facts, rules)...)
 	}
 
 	// 上传源清点（第六层）：逐项可读、特殊文件、过滤后一个不剩——排在清单之后。

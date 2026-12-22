@@ -216,7 +216,7 @@ func TestBuildNodesWarnsUnusedKey(t *testing.T) {
 	if facts.Columns[6].Fill != contract.ColumnFillUnusedFilled {
 		t.Fatalf("第 7 列该记「用不到却有值」：%+v", facts.Columns[6])
 	}
-	notices := unusedColumnNotices(rows, facts, contract.ModeCommand)
+	notices := unusedColumnNotices(rows, facts, columnRules(contract.ModeCommand, false, false))
 	if len(notices) != 1 || notices[0].Kind != contract.NoticeUnusedColumn ||
 		notices[0].Column != 7 || notices[0].Role != contract.ColumnRoleKeyPassword {
 		t.Fatalf("没提醒「配了私钥口令没用上」：%v", notices)
