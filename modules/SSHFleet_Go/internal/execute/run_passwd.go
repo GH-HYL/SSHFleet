@@ -37,7 +37,8 @@ func (c *client) passwd(ctx context.Context, p *contract.Plan, res *contract.Nod
 
 	// 见过入场信号这一格只服务分类：见过的会话里，那句「密码必须马上改」是前提而不是失败
 	// 原因，不该拿它认分类（ADR-0005 修订段）。判定那一步在 `visit`，事实从这里递出去。
-	c.expiryPromptSeen = hook.sawEnter()
+	sawExpiry := hook.sawEnter()
+	c.expiryPromptSeen = sawExpiry
 
 	// 采集全文与「最后一次喂入之后」那一段都要脱敏：远端关回显的时机不由我们定，
 	// 密码回显可能落在任意一处。
@@ -67,8 +68,10 @@ func (c *client) passwd(ctx context.Context, p *contract.Plan, res *contract.Nod
 	}
 
 	// 收尾时说清这一摊是怎么结束的（干净收场一个字都不写）。
-	clean := isCleanStop(res)
-	switch {
+	//
+	// 收尾与定分类共用 passwdEnding 这一个三态判断：干净且见过信号、干净但没见过信号、
+	// 不干净。`ErrorText` 只装给人看的话，成败不再从它反推。
+	switch ending := passwdEnding(res, sawExpiry); {
 	case res.Cancelled:
 		// 次序照老版：原文 → 中断报文 → 服务端提示在最后。上一段只有「无退出码」那条路
 		// 把提示接过一次，正好是这一档——从原文重拼一遍，别让提示卡在报文前面。
@@ -77,25 +80,25 @@ func (c *client) passwd(ctx context.Context, p *contract.Plan, res *contract.Nod
 		} else {
 			res.ErrorText = appendText(res.ErrorText, abortMessage(true))
 		}
-	case outcome.err == nil && f.exitCode == nil:
-		// 连接层就失败了：connect.* 报文已在上一步写好，这里没有可补充的事实。
-	case clean && !hook.sawEnter():
-		// 干净收场、整场没见过过期信号：这台机器本来就不用改。
-		res.ErrorText = appendText(res.ErrorText, msg(envPasswd, "not_expired", "no password-expiry prompt seen"))
-	case clean:
+	case ending == passwdCleanSignaled:
 		// 干净收场且见过信号：一个字都不写。
 		//
 		// 「一个字都不写」也包括把进场那句服务端提示撤掉——`You are required to change your
-		// password immediately` 在改密里是**前提**（它就是入场信号），不是失败原因。留着它，
-		// 分类会按「密码过期」认领，干净成功也成了失败；判定那一条要求报错原文为空才算法干净
-		// （`ranClean`），两处对不上。
-		//
+		// password immediately` 在改密里是**前提**（它就是入场信号），不是失败原因。
 		// 只撤那一句：`ErrorText` 里若还有别的东西（断连、EOF 那类 `:` 拿不到退出码的形态），
 		// 照旧留着——整格清空会把真失败抹成成功。
 		if res.ErrorText == strings.TrimSpace(c.banner) {
 			res.ErrorText = ""
 		}
+	case ending == passwdCleanUnsignaled:
+		// 干净收场、整场没见过过期信号：这台机器本来就不用改。
+		res.ErrorText = appendText(res.ErrorText, msg(envPasswd, "not_expired", "no password-expiry prompt seen"))
 	default:
+		// 会话自己有错且没拿到退出码（断连、EOF、命令被拒等）：上一段已写好真实报文，
+		// 这里没有可补充的猜测句——尤其不能当成「本来不用改」。
+		if outcome.err != nil && f.exitCode == nil && !f.timedOut && !f.cancelled {
+			break
+		}
 		res.ErrorText = appendText(res.ErrorText, passwdStuckMessage(passwdShape{
 			FedAny:     hook.fedAny(),
 			EarlyClose: outcome.aborted,
@@ -120,17 +123,43 @@ func failedStep(steps []contract.Step, name string) bool {
 	return false
 }
 
-// isCleanStop 这次改密是不是「干净收场」：没超时、没中断、没早收场、`:` 也是 0 收场。
-func isCleanStop(res *contract.NodeResult) bool {
-	if res.TimedOut || res.Cancelled {
-		return false
+// passwdEnd 是一台改密会话的收场形态。
+type passwdEnd int
+
+const (
+	// passwdCleanSignaled 干净收场，且整场见过密码过期入场信号。
+	passwdCleanSignaled passwdEnd = iota
+	// passwdCleanUnsignaled 干净收场，但整场没见过信号（这台本来不用改）。
+	passwdCleanUnsignaled
+	// passwdFailed 不干净：没连上、超时、取消、冒号步骤没有退出码或非 0。
+	passwdFailed
+)
+
+// passwdEnding 按事实判这一台改密收场的形态，收尾话术与成功分类共用它，不读报错原文。
+//
+// 干净的两态都要求连接成立、没超时、没取消，且冒号步骤确实以退出码 0 收场；缺那一步
+// （会话断开、命令被拒、异常结束）或退出码非 0 都算不干净。
+func passwdEnding(res *contract.NodeResult, sawExpiry bool) passwdEnd {
+	if !res.Connected || res.TimedOut || res.Cancelled {
+		return passwdFailed
 	}
+	done := false
 	for _, s := range res.Steps {
-		if s.Name == contract.StepPasswd && s.ExitCode != nil && *s.ExitCode != 0 {
-			return false
+		if s.Name != contract.StepPasswd {
+			continue
 		}
+		if s.ExitCode == nil || *s.ExitCode != 0 {
+			return passwdFailed
+		}
+		done = true
 	}
-	return true
+	if !done {
+		return passwdFailed
+	}
+	if sawExpiry {
+		return passwdCleanSignaled
+	}
+	return passwdCleanUnsignaled
 }
 
 // passwdShape 收尾判定要的几样事实。

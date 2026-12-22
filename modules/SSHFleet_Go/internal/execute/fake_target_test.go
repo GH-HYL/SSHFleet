@@ -74,6 +74,24 @@ type fakeTarget struct {
 
 	// conns 是来过几条 TCP 连接：兜底那次「只补一次」靠它数（认证在握手期，服务端看得见）。
 	conns int
+
+	// exitMissingOn 置真后，exec 请求跑完只关通道、不发 exit-status：客户端拿到
+	// `ssh.ExitMissingError`，用来造「会话断了、没拿到退出码」的改密异常收场。
+	exitMissingOn bool
+}
+
+// omitExitStatus 让接下来的 exec 都不发 exit-status：会话结束却拿不到退出码。
+func (f *fakeTarget) omitExitStatus() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.exitMissingOn = true
+}
+
+// exitMissing exec 结束时要不要漏掉 exit-status。
+func (f *fakeTarget) exitMissing() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.exitMissingOn
 }
 
 // lieAboutSize 让接下来的 n 次枚举报出偏移 size 的大小。
@@ -398,6 +416,9 @@ func (f *fakeTarget) handleSession(ch ssh.Channel, reqs <-chan *ssh.Request) {
 			}
 			if errOut != "" {
 				_, _ = io.WriteString(ch.Stderr(), errOut)
+			}
+			if f.exitMissing() {
+				return
 			}
 			_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Status uint32 }{code}))
 			return

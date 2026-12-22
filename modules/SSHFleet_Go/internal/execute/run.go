@@ -217,7 +217,7 @@ func visit(ctx context.Context, p *contract.Plan, idx int, ag *aggregator) contr
 
 	// 事实收齐了才定分类：两条路都要定，不然连不上的那些台在结算站那里没有名字。
 	// 哪一截提示不参与匹配由本站定，判定层只管照它剔（见 client.ignoredHint）。
-	closeNode(p, idx, &res, ag, c.ignoredHint())
+	closeNode(p, idx, &res, ag, c.ignoredHint(), c.expiryPromptSeen)
 	return res
 }
 
@@ -226,17 +226,17 @@ func visit(ctx context.Context, p *contract.Plan, idx int, ag *aggregator) contr
 // 面板的「完成／成功／失败」靠这一次回填，不回填它就永远是 0。成败用的是分类那一步
 // 已经在用的同一个干净判据：判成功 ⇔ 分类落在本模式的成功那一类，所以面板与结算对
 // 同一台不会给出两个答案。结算仍拿分类去对（ADR-0035 决定四），不读这一格。
-func closeNode(p *contract.Plan, idx int, res *contract.NodeResult, ag *aggregator, ignoredHint string) {
+func closeNode(p *contract.Plan, idx int, res *contract.NodeResult, ag *aggregator, ignoredHint string, sawExpiry bool) {
 	tables := p.Tables
 	if p.Run.Su {
 		tables = withSuCategories(tables)
 	}
 	// 成不成先算：判据里有「报错原文里有没有工具报文」，口令恰好是 `run` 一类的词时，
 	// 先擦会把 `sshfleet.run.…` 遮成非报文，一台失败就被判成成功。
-	clean := ranClean(p.Mode, res)
+	clean := ranClean(p.Mode, res, sawExpiry)
 	// 分类拿未遮的原文算：口令与关键词撞字时（1 位口令 `x` 让 `exist` 变 `e****ist`），
 	// 先擦会把判据一起擦掉。擦只服务交出去的那两格与兜底分类名。
-	res.Category = categoryOf(p.Mode, tables, res, ignoredHint)
+	res.Category = categoryOf(p.Mode, tables, res, ignoredHint, sawExpiry)
 	scrubSuSecret(p, idx, res)
 	if ag == nil {
 		return

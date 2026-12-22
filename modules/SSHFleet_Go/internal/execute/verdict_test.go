@@ -135,7 +135,7 @@ func TestCategoryOfCommandMode(t *testing.T) {
 
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if got := categoryOf(contract.ModeCommand, tables, &c.res, ""); got != c.want {
+			if got := categoryOf(contract.ModeCommand, tables, &c.res, "", false); got != c.want {
 				t.Fatalf("分类名该是 %q，实际 %q", c.want, got)
 			}
 		})
@@ -150,13 +150,13 @@ func TestCategoryGroupDependsOnExitCode(t *testing.T) {
 
 	// 没有退出码：第一组里没有这条关键词，认不出 → 分类名是原文本身。
 	noCode := contract.NodeResult{ErrorText: "connection reset by peer"}
-	if got := categoryOf(contract.ModeCommand, tables, &noCode, ""); got != "connection reset by peer" {
+	if got := categoryOf(contract.ModeCommand, tables, &noCode, "", false); got != "connection reset by peer" {
 		t.Fatalf("没有退出码该走第一组、认不出就显示原文，实际 %q", got)
 	}
 
 	// 有退出码：第二组命中，拿的是第二组那个同名分类。
 	withCode := contract.NodeResult{ExitCode: intPtr(1), ErrorText: "connection reset by peer"}
-	if got := categoryOf(contract.ModeCommand, tables, &withCode, ""); got != "连接失败" {
+	if got := categoryOf(contract.ModeCommand, tables, &withCode, "", false); got != "连接失败" {
 		t.Fatalf("有退出码该走第二组，实际 %q", got)
 	}
 }
@@ -165,7 +165,7 @@ func TestCategoryGroupDependsOnExitCode(t *testing.T) {
 func TestCategoryFallbackIsTruncated(t *testing.T) {
 	long := strings.Repeat("a", 250)
 	res := contract.NodeResult{ErrorText: long}
-	got := categoryOf(contract.ModeCommand, classifyTables(), &res, "")
+	got := categoryOf(contract.ModeCommand, classifyTables(), &res, "", false)
 
 	want := strings.Repeat("a", 200) + "…"
 	if got != want {
@@ -177,7 +177,7 @@ func TestCategoryFallbackIsTruncated(t *testing.T) {
 // TestCategoryEmptyTables 判据表一句都没配时不 panic：有退出码的按退出码兜底，其余的退回原文。
 func TestCategoryEmptyTables(t *testing.T) {
 	res := contract.NodeResult{ExitCode: intPtr(1), ErrorText: "sshfleet.run.rejected: rejected"}
-	if got := categoryOf(contract.ModeCommand, contract.Tables{}, &res, ""); got != "执行失败(退出码1)" {
+	if got := categoryOf(contract.ModeCommand, contract.Tables{}, &res, "", false); got != "执行失败(退出码1)" {
 		t.Fatalf("判据表空时该按退出码兜底，实际 %q", got)
 	}
 }
@@ -212,7 +212,7 @@ func TestCategoryOfPasswdUsesOwnTableFirst(t *testing.T) {
 	}
 	for _, c := range cases {
 		res := contract.NodeResult{Connected: true, ErrorText: c.text}
-		if got := categoryOf(contract.ModePasswd, tables, &res, ""); got != c.want {
+		if got := categoryOf(contract.ModePasswd, tables, &res, "", false); got != c.want {
 			t.Fatalf("%s：期望 %q，实际 %q", c.name, c.want, got)
 		}
 	}
@@ -226,7 +226,7 @@ func TestCategoryOfCommandIgnoresPasswdTable(t *testing.T) {
 	const text = "sshfleet.passwd.not_expired: no password-expiry prompt seen"
 	res := contract.NodeResult{Connected: true, ErrorText: text}
 
-	if got := categoryOf(contract.ModeCommand, passwdTables(), &res, ""); got != text {
+	if got := categoryOf(contract.ModeCommand, passwdTables(), &res, "", false); got != text {
 		t.Fatalf("命令模式该认不出、回落原文，实际 %q", got)
 	}
 }
@@ -244,10 +244,10 @@ func TestCategoryOfIgnoredHint(t *testing.T) {
 	res := contract.NodeResult{Connected: true, Cancelled: true,
 		ErrorText: "context canceled\nsshfleet.abort.canceled: interrupted after session established\n" + hint}
 
-	if got := categoryOf(contract.ModePasswd, tables, &res, hint); got != "任务已取消" {
+	if got := categoryOf(contract.ModePasswd, tables, &res, hint, false); got != "任务已取消" {
 		t.Fatalf("递了提示该把它剔掉、归「任务已取消」，实际 %q", got)
 	}
-	if got := categoryOf(contract.ModePasswd, tables, &res, ""); got != "密码过期" {
+	if got := categoryOf(contract.ModePasswd, tables, &res, "", false); got != "密码过期" {
 		t.Fatalf("没递提示时该照旧按原文认，实际 %q", got)
 	}
 }
@@ -309,7 +309,7 @@ func TestCategoryOfAbort(t *testing.T) {
 
 	for _, c := range cases {
 		res := c.res
-		if got := categoryOf(contract.ModeCommand, tables, &res, ""); got != c.want {
+		if got := categoryOf(contract.ModeCommand, tables, &res, "", false); got != c.want {
 			t.Fatalf("%s：期望 %q，实际 %q", c.name, c.want, got)
 		}
 	}

@@ -96,7 +96,7 @@ func TestSuVerdict(t *testing.T) {
 	}
 	for _, c := range cases {
 		res := contract.NodeResult{ErrorText: c.text}
-		if got := categoryOf(contract.ModeCommand, withSuCategories(tables), &res, ""); got != c.want {
+		if got := categoryOf(contract.ModeCommand, withSuCategories(tables), &res, "", false); got != c.want {
 			t.Errorf("%s：得到 %q，想要 %q", c.name, got, c.want)
 		}
 	}
@@ -108,7 +108,7 @@ func TestSuVerdictWithoutExitCodeStaysOutOfCommandFailure(t *testing.T) {
 	res := contract.NodeResult{
 		ErrorText: "sshfleet.run.su_not_started: no startup marker seen, identity not switched\nsu: Authentication failure",
 	}
-	got := categoryOf(contract.ModeCommand, withSuCategories(tables), &res, "")
+	got := categoryOf(contract.ModeCommand, withSuCategories(tables), &res, "", false)
 	if strings.HasPrefix(got, "执行失败") {
 		t.Fatalf("没有退出码不该报执行失败：%q", got)
 	}
@@ -123,7 +123,7 @@ func TestSuPasswordExpiredBeatsPasswordExpired(t *testing.T) {
 	res := contract.NodeResult{
 		ErrorText: "sshfleet.run.su_password_expired: change-password conversation detected, session closed\nChanging password for ops\nYou are required to change your password immediately",
 	}
-	if got := categoryOf(contract.ModeCommand, withSuCategories(tables), &res, ""); got != "su 目标账号口令已过期" {
+	if got := categoryOf(contract.ModeCommand, withSuCategories(tables), &res, "", false); got != "su 目标账号口令已过期" {
 		t.Fatalf("su 的过期类该排在「密码过期」之前：%q", got)
 	}
 }
@@ -155,10 +155,10 @@ func TestSuCategoriesOnlyUnderSu(t *testing.T) {
 	tables := suCategories()
 	res := contract.NodeResult{ErrorText: "incorrect password"}
 
-	if got := categoryOf(contract.ModeCommand, tables, &res, ""); got != "incorrect password" {
+	if got := categoryOf(contract.ModeCommand, tables, &res, "", false); got != "incorrect password" {
 		t.Fatalf("普通命令不该报 su 的类：%q", got)
 	}
-	if got := categoryOf(contract.ModeCommand, withSuCategories(tables), &res, ""); got != "su 认证失败" {
+	if got := categoryOf(contract.ModeCommand, withSuCategories(tables), &res, "", false); got != "su 认证失败" {
 		t.Fatalf("su 那一趟该落「su 认证失败」：%q", got)
 	}
 }
@@ -250,7 +250,7 @@ func TestCloseNodeClassifiesBeforeScrubbing(t *testing.T) {
 		ErrorText: "sshfleet.run.su_not_started: no startup marker seen, identity not switched\nsu: user ghost does not exist",
 		Output:    "exist",
 	}
-	closeNode(p, 0, res, nil, "")
+	closeNode(p, 0, res, nil, "", false)
 
 	if res.Category != "su 目标账号不存在" {
 		t.Fatalf("分类该按未遮原文算：%q", res.Category)
@@ -272,7 +272,7 @@ func TestCloseNodeScrubsFallbackCategory(t *testing.T) {
 		Nodes:  []contract.Node{{IP: "10.0.0.1", SuPassword: "x"}},
 	}
 	res := &contract.NodeResult{IP: "10.0.0.1", ErrorText: "boom x"}
-	closeNode(p, 0, res, nil, "")
+	closeNode(p, 0, res, nil, "", false)
 
 	if strings.Contains(res.Category, "x") {
 		t.Fatalf("兜底分类名里还留着口令：%q", res.Category)

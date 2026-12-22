@@ -24,7 +24,7 @@ func TestCloseNodeFeedsAggregatorOnSuccess(t *testing.T) {
 		Transfer:  contract.TransferStat{TotalFiles: 2, SuccessFiles: 2, TotalBytes: 100},
 	}
 
-	closeNode(uploadPlan(), 0, res, ag, "")
+	closeNode(uploadPlan(), 0, res, ag, "", false)
 
 	snap := ag.snapshotLocked()
 	if snap.Completed != 1 || snap.Succeeded != 1 || snap.Failed != 0 {
@@ -47,7 +47,7 @@ func TestCloseNodeFeedsAggregatorOnFailure(t *testing.T) {
 		Transfer:  contract.TransferStat{TotalFiles: 2, FailFiles: 2},
 	}
 
-	closeNode(uploadPlan(), 1, res, ag, "")
+	closeNode(uploadPlan(), 1, res, ag, "", false)
 
 	snap := ag.snapshotLocked()
 	if snap.Completed != 1 || snap.Succeeded != 0 || snap.Failed != 1 {
@@ -60,7 +60,7 @@ func TestCloseNodeWithoutAggregator(t *testing.T) {
 	p := &contract.Plan{Mode: contract.ModeCommand}
 	res := &contract.NodeResult{IP: "10.0.0.3", Connected: true, ExitCode: intPtr(0)}
 
-	closeNode(p, 0, res, nil, "")
+	closeNode(p, 0, res, nil, "", false)
 
 	if res.Category == "" {
 		t.Fatal("没有聚合器时分类也该落下来")

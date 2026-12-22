@@ -25,14 +25,15 @@ import (
 const fallbackMaxLen = 200
 
 // categoryOf 这一台的分类名。入参是收齐了事实的那一条结果，ignoredHint 是这段原文里不该
-// 参与匹配的一截——递不递由执行侧按事实定（见 client.ignoredHint），判定层不知道它跟模式的关系。
+// 参与匹配的一截——递不递由执行侧按事实定（见 client.ignoredHint），sawExpiry 是整场见没见过
+// 密码过期入场信号（改密成败要它，其它模式不读）；判定层不知道它们跟模式的关系。
 //
 // 三步，顺序照老版：
 //  1. 按本模式的成功规则干净走完 → 成功那一类；
 //  2. 有退出码 → 先查第二组；没认出、且退出码非 0 → 按退出码给「执行失败(退出码N)」；
 //  3. 其余 → 查第一组；没认出就把原文当分类名（保留具体失败内容），两段都空才兜底「原因未知」。
-func categoryOf(mode contract.Mode, t contract.Tables, r *contract.NodeResult, ignoredHint string) string {
-	if ranClean(mode, r) {
+func categoryOf(mode contract.Mode, t contract.Tables, r *contract.NodeResult, ignoredHint string, sawExpiry bool) string {
+	if ranClean(mode, r, sawExpiry) {
 		return message.SuccessCategory(mode)
 	}
 
@@ -86,10 +87,10 @@ func categoryOf(mode contract.Mode, t contract.Tables, r *contract.NodeResult, i
 //
 // 上传与下载共用一条：连上了、失败文件数为 0、成功文件数 > 0、没超时没取消。
 //
-// 改密单列一条：干净收场（没超时没取消、报错原文为空、下发的 `:` 不是非 0）**且**整场
-// 出现过入场信号——没见过信号的那些台，收尾时已经写了一句「密码未过期」，报错原文不为空，
-// 于是自然落不进成功那一类。
-func ranClean(mode contract.Mode, r *contract.NodeResult) bool {
+// 改密单列一条：只有「干净收场且整场见过入场信号」那一态才算法干净（passwdEnding，事实里
+// 包含退出码、超时、取消与是否见过信号，不看报错原文）；干净但没见过信号的台收尾会照实
+// 说「密码未过期」，不归成功。
+func ranClean(mode contract.Mode, r *contract.NodeResult, sawExpiry bool) bool {
 	switch mode {
 	case contract.ModeCommand, contract.ModeScript:
 		return r.ExitCode != nil && *r.ExitCode == 0 && !r.TimedOut && !r.Cancelled &&
@@ -98,15 +99,7 @@ func ranClean(mode contract.Mode, r *contract.NodeResult) bool {
 		return r.Connected && r.Transfer.FailFiles == 0 && r.Transfer.SuccessFiles > 0 &&
 			!r.TimedOut && !r.Cancelled
 	case contract.ModePasswd:
-		if !r.Connected || r.TimedOut || r.Cancelled || r.ErrorText != "" {
-			return false
-		}
-		for _, s := range r.Steps {
-			if s.Name == contract.StepPasswd && s.ExitCode != nil && *s.ExitCode != 0 {
-				return false
-			}
-		}
-		return true
+		return passwdEnding(r, sawExpiry) == passwdCleanSignaled
 	}
 	return false
 }
