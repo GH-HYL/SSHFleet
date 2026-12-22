@@ -9,11 +9,12 @@ import (
 // 清单七列的规则：只吃模式、`-k` 与 `--su`，一处给出每格的角色、要不要遮与用不到的原因。
 //
 // 列义与填写状态、遮罩下标、未用提示、凭据预检、配置兜底与节点补全都从这里取；改一列的含义
-// 或加一种模式，只动 columnRules 这一张表。
+// 或加一种模式，只动本文件的规则表与它旁边那条兜底原因。
 
 // columnRule 是一列本次的规则。
 type columnRule struct {
-	// slotRole 是这一位置固定的角色名，供「本次用不到」的提示称呼那一列。
+	// slotRole 是这一位置在本次模式下称呼那一列的名字，供「本次用不到」的提示用
+	// （第 5 列改密时是新密码，其余位置固定为 su 账号；若本列有用，它通常与 role 同名）。
 	slotRole contract.ColumnRole
 	// role 是本次这一列的角色；本次用不到时为 ColumnRoleNone。
 	role contract.ColumnRole
@@ -89,15 +90,9 @@ func maskColumnsOf(rules [nodeColumns]columnRule) []int {
 	return out
 }
 
-// manifestFactsOf 读清单时一次汇总每列的角色、填写状态与本次要遮的列。
+// manifestFactsWithRules 读清单时按同一张规则表汇总每列的角色、填写状态与本次要遮的列。
 //
 // 只装汇总事实：每格去掉空白后非空算有值；用不到的列若任一行有值记作「用不到却有值」。
-func manifestFactsOf(rows [][]string, mode contract.Mode, useKey, su bool) contract.ManifestFacts {
-	return manifestFactsWithRules(rows, columnRules(mode, useKey, su))
-}
-
-// manifestFactsWithRules 是 manifestFactsOf 的按表版本：同一趟已经算出规则时直接复用，
-// 不把表再算一遍。
 func manifestFactsWithRules(rows [][]string, rules [nodeColumns]columnRule) contract.ManifestFacts {
 	var filled [nodeColumns]int
 	for _, raw := range rows {
@@ -128,14 +123,9 @@ func manifestFactsWithRules(rows [][]string, rules [nodeColumns]columnRule) cont
 	return facts
 }
 
-// unusedColumnNotices 把本次用不到却写了值的列转成提示事实。
+// unusedColumnNoticesAt 把本次用不到却写了值的列转成提示事实；lines 是每条数据行的物理行号。
 //
 // 按列各生成一条，带行号；列名与原因取同一张规则表。
-func unusedColumnNotices(rows [][]string, facts contract.ManifestFacts, rules [nodeColumns]columnRule) []contract.Notice {
-	return unusedColumnNoticesAt(rows, nil, facts, rules)
-}
-
-// unusedColumnNoticesAt 同 unusedColumnNotices；lines 是每条数据行的物理行号。
 func unusedColumnNoticesAt(rows [][]string, lines []int, facts contract.ManifestFacts, rules [nodeColumns]columnRule) []contract.Notice {
 	var out []contract.Notice
 	for i, col := range facts.Columns {

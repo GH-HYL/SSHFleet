@@ -131,7 +131,7 @@ func buildNodesAt(rows [][]string, lines []int, cfg *settings, mode contract.Mod
 		}
 
 		// su 账号与口令：账号逐台不同，只有清单第 5 列这一处（第 6 列 > 配置 credential.su_password）。
-		// 这张纸里角色为 su账号/su口令 时才判这两列。
+		// 规则表里角色为 su账号/su口令 时才判这两列。
 		suUser, suPass := "", ""
 		if suUserCol >= 0 {
 			suUser = strings.TrimSpace(row[suUserCol])

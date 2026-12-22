@@ -21,10 +21,7 @@ func passwdFakePlan(t *testing.T, ft *fakeTarget) *contract.Plan {
 	p.Nodes = []contract.Node{{IP: host, Port: port, User: "tester", Password: "secret", NewPassword: "newsecret"}}
 	p.Run = contract.RunParams{TimeoutExecute: 10, Interpreter: "bash"}
 	p.RunFacts = contract.RunFacts{SuPassword: contract.SuPasswordNotSent}
-	p.Tables.PasswdCategories = []contract.Category{
-		{Name: "密码未过期", Keywords: []string{"sshfleet.passwd.not_expired"}},
-		{Name: "改密未完成", Keywords: []string{"sshfleet.passwd.give_up"}},
-	}
+	p.Tables = passwdTables()
 	p.Tables.Categories = append(p.Tables.Categories, contract.Category{
 		Name:     "会话被中断",
 		Keywords: []string{"sshfleet.session.exit_missing"},

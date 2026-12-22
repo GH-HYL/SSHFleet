@@ -96,6 +96,17 @@ func TestColumnRulesMatrix(t *testing.T) {
 			causes: map[int]contract.UnusedCause{4: causeMode, 5: causeMode},
 		},
 		{
+			name: "上传·无-k·有--su（闸门会拒，表仍有定义）", mode: contract.ModeUpload, su: true,
+			roles:  [7]c{ip, port, user, login, suu, sup, none},
+			mask:   []int{3, 5, 6},
+			causes: map[int]contract.UnusedCause{6: causeNoKey},
+		},
+		{
+			name: "上传·有-k·有--su（闸门会拒，表仍有定义）", mode: contract.ModeUpload, useKey: true, su: true,
+			roles: [7]c{ip, port, user, key, suu, sup, keyp},
+			mask:  []int{3, 5, 6},
+		},
+		{
 			name: "下载·无-k", mode: contract.ModeDownload,
 			roles:  [7]c{ip, port, user, login, none, none, none},
 			mask:   []int{3, 5, 6},
@@ -106,6 +117,17 @@ func TestColumnRulesMatrix(t *testing.T) {
 			roles:  [7]c{ip, port, user, key, none, none, keyp},
 			mask:   []int{3, 5, 6},
 			causes: map[int]contract.UnusedCause{4: causeMode, 5: causeMode},
+		},
+		{
+			name: "下载·无-k·有--su（闸门会拒，表仍有定义）", mode: contract.ModeDownload, su: true,
+			roles:  [7]c{ip, port, user, login, suu, sup, none},
+			mask:   []int{3, 5, 6},
+			causes: map[int]contract.UnusedCause{6: causeNoKey},
+		},
+		{
+			name: "下载·有-k·有--su（闸门会拒，表仍有定义）", mode: contract.ModeDownload, useKey: true, su: true,
+			roles: [7]c{ip, port, user, key, suu, sup, keyp},
+			mask:  []int{3, 5, 6},
 		},
 		{
 			name: "改密·无-k", mode: contract.ModePasswd,
@@ -119,6 +141,17 @@ func TestColumnRulesMatrix(t *testing.T) {
 			mask:   []int{3, 4, 5, 6},
 			causes: map[int]contract.UnusedCause{5: causeMode},
 		},
+		{
+			name: "改密·无-k·有--su（闸门会拒，表仍有定义）", mode: contract.ModePasswd, su: true,
+			roles:  [7]c{ip, port, user, login, newp, sup, none},
+			mask:   []int{3, 4, 5, 6},
+			causes: map[int]contract.UnusedCause{6: causeNoKey},
+		},
+		{
+			name: "改密·有-k·有--su（闸门会拒，表仍有定义）", mode: contract.ModePasswd, useKey: true, su: true,
+			roles: [7]c{ip, port, user, key, newp, sup, keyp},
+			mask:  []int{3, 4, 5, 6},
+		},
 	}
 
 	for _, tc := range cases {
@@ -127,6 +160,20 @@ func TestColumnRulesMatrix(t *testing.T) {
 			for i := 0; i < nodeColumns; i++ {
 				if got[i].role != tc.roles[i] {
 					t.Errorf("第 %d 列角色：got %q want %q", i+1, got[i].role, tc.roles[i])
+				}
+				wantSlot := tc.roles[i]
+				if wantSlot == none {
+					switch i {
+					case 4:
+						wantSlot = suu
+					case 5:
+						wantSlot = sup
+					case 6:
+						wantSlot = keyp
+					}
+				}
+				if got[i].slotRole != wantSlot {
+					t.Errorf("第 %d 列提示称呼：got %q want %q", i+1, got[i].slotRole, wantSlot)
 				}
 				wantMasked := slices.Contains(tc.mask, i)
 				if got[i].masked != wantMasked {
