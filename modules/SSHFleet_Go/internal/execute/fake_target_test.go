@@ -17,6 +17,7 @@ package execute
 // 服务端按 Windows／POSIX 各自的规则落回同一个临时目录。
 
 import (
+	"bufio"
 	"crypto/ed25519"
 	"crypto/rand"
 	"errors"
@@ -79,6 +80,10 @@ type fakeTarget struct {
 	// exitMissingOn 置真后，exec 请求跑完只关通道、不发 exit-status：客户端拿到
 	// `ssh.ExitMissingError`，用来造「会话断了、没拿到退出码」的改密异常收场。
 	exitMissingOn bool
+
+	// promptExhaustedOn 置真后，改密那条 exec 会回放「密码过期 → 问当前密码 → 问新密码 →
+	// 答完仍追问新密码」：用来造提示词用完仍追问的早收场。
+	promptExhaustedOn bool
 }
 
 // omitExitStatus 让接下来的 exec 都不发 exit-status：会话结束却拿不到退出码。
@@ -93,6 +98,32 @@ func (f *fakeTarget) exitMissing() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.exitMissingOn
+}
+
+// exhaustPasswdPrompts 让改密那条 exec 回放「答完仍追问」的提示词序列。
+func (f *fakeTarget) exhaustPasswdPrompts() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.promptExhaustedOn = true
+}
+
+// promptsExhausted 改密那条 exec 要不要回放提示词用完的序列。
+func (f *fakeTarget) promptsExhausted() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.promptExhaustedOn
+}
+
+// playPasswdPrompts 按真 sshd 的顺序回放改密对话：先说密码过期，再问当前密码与新密码，
+// 收到答复后仍再问一次新密码；之后等客户端因早收场关掉通道。
+func playPasswdPrompts(ch ssh.Channel) {
+	r := bufio.NewReader(ch)
+	_, _ = io.WriteString(ch, "password expired\nCurrent password: ")
+	_, _ = r.ReadString('\n')
+	_, _ = io.WriteString(ch, "New password: ")
+	_, _ = r.ReadString('\n')
+	_, _ = io.WriteString(ch, "New password: ")
+	_, _ = io.Copy(io.Discard, ch)
 }
 
 // lieAboutSize 让接下来的 n 次枚举报出偏移 size 的大小。
@@ -411,6 +442,10 @@ func (f *fakeTarget) handleSession(ch ssh.Channel, reqs <-chan *ssh.Request) {
 				<-gate
 			}
 			_ = req.Reply(true, nil)
+			if f.promptsExhausted() && strings.TrimSpace(p.Command) == ":" {
+				playPasswdPrompts(ch)
+				return
+			}
 			out, errOut, code := f.run(p.Command)
 			if out != "" {
 				_, _ = io.WriteString(ch, out)

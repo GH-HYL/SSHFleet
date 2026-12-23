@@ -50,7 +50,10 @@ func (c *client) passwd(ctx context.Context, p *contract.Plan, res *contract.Nod
 	res.TimedOut = f.timedOut
 	res.Cancelled = f.cancelled
 	// 下发的 `:` 是中间步骤：它的退出码进 Steps，不顶成结果退出码（改密没有「目的命令」）。
-	if f.exitCode != nil {
+	//
+	// 早收场（提示词用完仍被追问）是我们自己关掉会话：这一步没跑完，`endFactsOf` 对空错误
+	// 补出的 0 不能记成它的退出码，否则三态判断会把早收场当成干净收场。
+	if f.exitCode != nil && !outcome.aborted {
 		res.Steps = append(res.Steps, contract.Step{Name: contract.StepPasswd, ExitCode: f.exitCode})
 	}
 
