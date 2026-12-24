@@ -31,7 +31,7 @@ import (
 
 // appVersion 是版本号的唯一出处：发布脚本按这一行改号（release.py 认这个字面量），
 // 不自行编号。
-const appVersion = "2.0.1"
+const appVersion = "2.0.2"
 
 func main() {
 	// 起跑准备 1：摆正控制台。Windows 出厂是 936 码页，我们写出去的是 UTF-8；
